@@ -528,7 +528,7 @@ function registerInstancesRoutes(api) {
       animation: spin 0.8s linear infinite;
     }
     @keyframes spin { 100% { transform: rotate(360deg); } }
-    .bot-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
+    .bot-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; padding-right: 2.75rem; }
     .bot-icon { width: 48px; height: 48px; background: var(--green); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; flex-shrink: 0; }
     .bot-title h1 { font-size: 1.2rem; font-weight: 700; }
     .bot-title p { font-size: 0.82rem; color: var(--text-muted); margin-top: 0.2rem; }
@@ -548,7 +548,7 @@ function registerInstancesRoutes(api) {
     #qr-img.refreshing { opacity: 0.4; }
     .pairing-section h2 { font-size: 1rem; font-weight: 600; color: var(--text-muted); text-align: center; margin-bottom: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
     #pairing-code { font-family: 'Courier New', monospace; font-size: 2.2rem; font-weight: 700; letter-spacing: 0.1em; color: var(--green); text-align: center; padding: 1rem; background: rgba(37,211,102,0.08); border: 1px solid rgba(37,211,102,0.2); border-radius: 0.75rem; min-height: 4rem; display: flex; align-items: center; justify-content: center; }
-    #pairing-code.waiting { font-size: 0.9rem; font-weight: 500; letter-spacing: 0; color: var(--text-muted); }
+    #pairing-code.waiting { font-family: inherit; font-size: 0.9rem; font-weight: 500; letter-spacing: 0; color: var(--text-muted); }
     .help-box {
       background: rgba(79, 142, 247, 0.08);
       border: 1px solid rgba(79, 142, 247, 0.2);
