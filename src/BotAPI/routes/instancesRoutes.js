@@ -690,8 +690,8 @@ function registerInstancesRoutes(api) {
     <div id="config-status" class="config-status" role="status" aria-live="polite"></div>
     <div id="config-body"><p class="config-note">Carregando configuração...</p></div>
     <div class="btn-row">
-      <button class="btn-secondary" onclick="loadConfig()">Recarregar</button>
-      <button class="btn-primary" id="config-save" onclick="saveConfig()" disabled>Salvar</button>
+      <button class="btn-config btn-secondary" onclick="loadConfig()">Recarregar</button>
+      <button class="btn-config btn-primary" id="config-save" onclick="saveConfig()" disabled>Salvar</button>
     </div>
   </div>
   <div class="footer">RavenaBot AI &bull; WhatsApp Connection Manager</div>
