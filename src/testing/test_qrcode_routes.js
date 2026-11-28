@@ -9,6 +9,7 @@ const axios = require("axios");
 const BotAPI = require("../BotAPI");
 const FakeBot = require("./FakeBot");
 const EventHandler = require("../EventHandler");
+const { pairingCode, sanitizePairing } = require("../utils/pairingCode");
 
 async function main() {
 	console.log("=== INICIANDO TESTES DO /qrcode E AÇÕES DE CONEXÃO ===");
@@ -119,6 +120,10 @@ async function main() {
 			htmlDisconn.includes("Código de Pareamento"),
 			"HTML DEVE conter seção Código de Pareamento"
 		);
+		assert(
+			htmlDisconn.includes("Aguardando código..."),
+			"HTML DEVE começar com 'Aguardando código...' enquanto não chega um código válido"
+		);
 
 		// Deve conter botões Tentar Reconectar, Recriar, Desconectar
 		assert(htmlDisconn.includes("Tentar Reconectar"), "HTML deve conter botão Tentar Reconectar");
@@ -133,6 +138,27 @@ async function main() {
 			"HTML deve conter a descrição mesmo quando desconectado"
 		);
 		console.log("✓ /qrcode quando DESCONECTADO exibe connect-area, QR code, botões e descrição");
+
+		console.log("\n5. O parser de pareamento só aceita código de 6 caracteres alfanuméricos...");
+		assert.strictEqual(pairingCode("AB12CD"), "AB12CD");
+		assert.strictEqual(pairingCode(" AB12cd "), "AB12cd");
+		assert.strictEqual(pairingCode("https://wa.me/5511999990001?code=AB12CD"), "");
+		assert.strictEqual(pairingCode("ABCD1234"), "");
+		assert.strictEqual(pairingCode("AB12C"), "");
+		assert.strictEqual(pairingCode("AB12CD-"), "");
+		assert.strictEqual(pairingCode(""), "");
+		assert.strictEqual(pairingCode(undefined), "");
+		assert.deepStrictEqual(
+			sanitizePairing({
+				type: "qr_update",
+				code: "https://call.whatsapp.com/verification/xyz",
+				qrCode: "base64"
+			}),
+			{ type: "qr_update", code: "", qrCode: "base64" }
+		);
+		assert.deepStrictEqual(sanitizePairing({ pairingCode: "AB12CD" }), { pairingCode: "AB12CD" });
+		assert.deepStrictEqual(sanitizePairing({ type: "connected" }), { type: "connected" });
+		console.log("✓ link e código fora do formato viram 'sem código'; a página mostra a espera");
 
 		console.log("\n=== TODOS OS TESTES PASSARAM COM SUCESSO! ===");
 		if (botApi.server) {

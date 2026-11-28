@@ -527,6 +527,7 @@ function registerInstancesRoutes(api) {
     #qr-img.refreshing { opacity: 0.4; }
     .pairing-section h2 { font-size: 1rem; font-weight: 600; color: var(--text-muted); text-align: center; margin-bottom: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
     #pairing-code { font-family: 'Courier New', monospace; font-size: 2.2rem; font-weight: 700; letter-spacing: 0.1em; color: var(--green); text-align: center; padding: 1rem; background: rgba(37,211,102,0.08); border: 1px solid rgba(37,211,102,0.2); border-radius: 0.75rem; min-height: 4rem; display: flex; align-items: center; justify-content: center; }
+    #pairing-code.waiting { font-size: 0.9rem; font-weight: 500; letter-spacing: 0; color: var(--text-muted); }
     .help-box {
       background: rgba(79, 142, 247, 0.08);
       border: 1px solid rgba(79, 142, 247, 0.2);
@@ -598,7 +599,7 @@ function registerInstancesRoutes(api) {
       </div>
       <div class="pairing-section">
         <h2>Código de Pareamento</h2>
-        <div id="pairing-code">—</div>
+        <div id="pairing-code" class="waiting">Aguardando código...</div>
       </div>
     </div>`
 		}
@@ -638,19 +639,27 @@ function registerInstancesRoutes(api) {
     let instanceExists = ${instanceExists};
     let acting = false;
     const statusBox = document.getElementById('status-msg');
+    let pairCode = '';
+
+    function applyPairing(d) {
+      const pc = document.getElementById('pairing-code');
+      if (!pc) return;
+      const arrived = d.pairingCode || d.code || '';
+      if (/^[A-Za-z0-9]{6}$/.test(arrived)) pairCode = arrived;
+      pc.textContent = pairCode || 'Aguardando código...';
+      pc.classList.toggle('waiting', !pairCode);
+    }
 
     function applyConnectData(d) {
       if (!d) return;
       const qri = document.getElementById('qr-img');
       const qrp = document.getElementById('qr-placeholder');
-      const pc = document.getElementById('pairing-code');
       if (d.qrCode && qri) {
         qri.src = d.qrCode.startsWith('data:') ? d.qrCode : 'data:image/png;base64,' + d.qrCode;
         qri.style.display = 'inline-block';
         if (qrp) qrp.style.display = 'none';
       }
-      const code = d.pairingCode || d.code || '';
-      if (code && pc) { pc.textContent = code; }
+      applyPairing(d);
     }
 
     function startSSE() {
