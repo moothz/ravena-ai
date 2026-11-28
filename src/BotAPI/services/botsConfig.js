@@ -45,6 +45,15 @@ function findLiveBot(bots, botConfig) {
 	);
 }
 
+function findBotConfig(bots, botId, phoneNumber) {
+	return (
+		bots.find((b) => b && b.nome === botId) ||
+		(phoneNumber
+			? bots.find((b) => b && b.numero && String(b.numero) === String(phoneNumber))
+			: undefined)
+	);
+}
+
 function syncLiveBot(liveBot, botConfig) {
 	liveBot.enabled = Boolean(botConfig.enabled);
 	liveBot.nomeExibir = botConfig.nomeExibir || botConfig.nome;
@@ -97,4 +106,11 @@ function syncLiveBot(liveBot, botConfig) {
 	liveBot.extras = botConfig.extras ? JSON.parse(JSON.stringify(botConfig.extras)) : {};
 }
 
-module.exports = { botsJsonPath, readBotsConfig, updateBotsConfig, findLiveBot, syncLiveBot };
+module.exports = {
+	botsJsonPath,
+	readBotsConfig,
+	updateBotsConfig,
+	findLiveBot,
+	findBotConfig,
+	syncLiveBot
+};
