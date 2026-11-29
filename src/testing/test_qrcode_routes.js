@@ -139,11 +139,14 @@ async function main() {
 		);
 		console.log("✓ /qrcode quando DESCONECTADO exibe connect-area, QR code, botões e descrição");
 
-		console.log("\n5. O parser de pareamento só aceita código de 6 caracteres alfanuméricos...");
+		console.log("\n5. O parser de pareamento só aceita código de pareamento...");
 		assert.strictEqual(pairingCode("AB12CD"), "AB12CD");
 		assert.strictEqual(pairingCode(" AB12cd "), "AB12cd");
+		assert.strictEqual(pairingCode("ABCD-1234"), "ABCD-1234", "formato da WhatsGoAPI (whatsmeow)");
+		assert.strictEqual(pairingCode("ABCD1234"), "ABCD1234");
 		assert.strictEqual(pairingCode("https://wa.me/5511999990001?code=AB12CD"), "");
-		assert.strictEqual(pairingCode("ABCD1234"), "");
+		assert.strictEqual(pairingCode("2@AbCdEf123,XyZ456,QwE789="), "");
+		assert.strictEqual(pairingCode("ABCD-12345"), "");
 		assert.strictEqual(pairingCode("AB12C"), "");
 		assert.strictEqual(pairingCode("AB12CD-"), "");
 		assert.strictEqual(pairingCode(""), "");

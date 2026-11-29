@@ -1,4 +1,4 @@
-const CODE_RE = /^[A-Za-z0-9]{6}$/;
+const CODE_RE = /^(?:[A-Za-z0-9]{6}|[A-Za-z0-9]{4}-?[A-Za-z0-9]{4})$/;
 
 function pairingCode(value) {
 	const code = typeof value === "string" ? value.trim() : "";

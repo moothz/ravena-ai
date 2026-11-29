@@ -70,8 +70,7 @@ async function novoCenario({ existe, ...opcoes }) {
 		if (estado.falhaNoStatus) return res.status(500).json({ error: "erro" });
 		res.json({ data: sessao });
 	});
-	// O código de pareamento precisa ter 6 caracteres alfanuméricos para ser mostrado.
-	app.post("/instance/pair", (req, res) => res.json({ data: { PairingCode: "AB12CD" } }));
+	app.post("/instance/pair", (req, res) => res.json({ data: { PairingCode: "ABCD-1234" } }));
 	app.get("/instance/qr", (req, res) => res.json({ data: { Code: "2@ficticio" } }));
 	app.put("/instance/:id/advanced-settings", (req, res) =>
 		res.status(estado.falhaNosAjustes ? 500 : 200).json({ message: "ajustes" })
@@ -193,7 +192,7 @@ const cenarios = {
 		const conexao = await pedir("qrcode-initconnect");
 		assert.strictEqual(conexao.status, 200);
 		assert.strictEqual(conexao.corpo.instanceExists, true);
-		assert.strictEqual(conexao.corpo.extra.connectData.pairingCode, "AB12CD");
+		assert.strictEqual(conexao.corpo.extra.connectData.pairingCode, "ABCD-1234");
 	},
 	"criar com a marca sem valor também não apaga": async () => {
 		const { estado } = await novoCenario({ existe: true });
