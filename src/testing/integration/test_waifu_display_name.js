@@ -1,3 +1,4 @@
+require("../guard").integration();
 // src/testing/test_waifu_display_name.js
 // Nome de exibição de jogadores nas mensagens de waifu (resolveDisplayName):
 // - usa só o apelido do grupo atual + apelido global (sem varrer a tabela de grupos)
@@ -8,9 +9,9 @@ process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const Database = require("../utils/Database");
-const WaifuCommands = require("../functions/WaifuCommands");
-const GeneralCommands = require("../functions/GeneralCommands");
+const Database = require("../../utils/Database");
+const WaifuCommands = require("../../functions/WaifuCommands");
+const GeneralCommands = require("../../functions/GeneralCommands");
 
 const USER_LOCAL = "5511900088001";
 const USER_GLOBAL = "5511900088002";

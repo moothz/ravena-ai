@@ -1,4 +1,5 @@
 "use strict";
+require("../guard").integration();
 
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
@@ -6,11 +7,11 @@ process.env.DISABLE_ACTIVITY = "true";
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
-const Database = require("../utils/Database");
-const FakeBot = require("./FakeBot");
-const EventHandler = require("../EventHandler");
-const { createMessage } = require("./FakeMessage");
-const GeneralCommands = require("../functions/GeneralCommands");
+const Database = require("../../utils/Database");
+const FakeBot = require("../FakeBot");
+const EventHandler = require("../../EventHandler");
+const { createMessage } = require("../FakeMessage");
+const GeneralCommands = require("../../functions/GeneralCommands");
 
 async function runTests() {
 	console.log("=== Iniciando testes de apelidos globais (SQLite) ===");
@@ -197,7 +198,7 @@ async function runTests() {
 	// 4. Teste de migração do arquivo legado global-nicks.json
 	// ---------------------------------------------------------
 	console.log("4. Testando auto-migração do arquivo legacy global-nicks.json...");
-	const legacyPath = path.join(__dirname, "../../data/global-nicks.json");
+	const legacyPath = path.join(__dirname, "../../../data/global-nicks.json");
 	const legacyUser = "554298756604";
 	const legacyNick = "cronos";
 

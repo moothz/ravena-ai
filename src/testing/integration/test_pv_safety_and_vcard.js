@@ -1,17 +1,18 @@
 "use strict";
+require("../guard").integration();
 
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const Database = require("../utils/Database");
-const FakeBot = require("./FakeBot");
-const { createMessage } = require("./FakeMessage");
-const EventHandler = require("../EventHandler");
-const PvSafetyService = require("../services/PvSafetyService");
-const WhatsAppBotGo = require("../WhatsAppBotGo");
-const WaifuCommands = require("../functions/WaifuCommands");
-const ShadowGardenClient = require("../services/ShadowGardenClient");
+const Database = require("../../utils/Database");
+const FakeBot = require("../FakeBot");
+const { createMessage } = require("../FakeMessage");
+const EventHandler = require("../../EventHandler");
+const PvSafetyService = require("../../services/PvSafetyService");
+const WhatsAppBotGo = require("../../WhatsAppBotGo");
+const WaifuCommands = require("../../functions/WaifuCommands");
+const ShadowGardenClient = require("../../services/ShadowGardenClient");
 
 async function waitUntil(predicate, maxMs = 4000) {
 	const start = Date.now();
@@ -651,7 +652,7 @@ async function runTests() {
 	assert.strictEqual(publicGo.calls.length, 0, "Nenhuma chamada HTTP deve ocorrer no bloqueio");
 
 	// Caminho genérico (sendReturnMessages) não lança: devolve o resultado marcado como bloqueado
-	const ReturnMessage = require("../models/ReturnMessage");
+	const ReturnMessage = require("../../models/ReturnMessage");
 	const coldResults = await publicGo.inst.sendReturnMessages(
 		new ReturnMessage({ chatId: coldTarget, content: "Aviso automático" })
 	);
@@ -662,7 +663,7 @@ async function runTests() {
 	assert.strictEqual(publicGo.calls.length, 0);
 
 	// Loop de fallback entre bots (ex.: gamesRoutes.sendGameNotice) deve pular o bot bloqueado
-	const { sendGameNotice } = require("../BotAPI/routes/gamesRoutes");
+	const { sendGameNotice } = require("../../BotAPI/routes/gamesRoutes");
 	const fallbackCold = createSpyBot({
 		id: "fallback-cold",
 		nomeExibir: "Fria",
@@ -1178,7 +1179,7 @@ async function runTests() {
 	}
 
 	// Lembrete no PV bloqueado: continua ativo (com a mídia) e é reagendado
-	const LembretesCommands = require("../functions/LembretesCommands");
+	const LembretesCommands = require("../../functions/LembretesCommands");
 	const lembBot = createSpyBot({
 		id: "lemb-pv-bot",
 		nomeExibir: "Lemb",
@@ -1236,11 +1237,11 @@ async function runTests() {
 	const axios = require("axios");
 	const originalAxiosGet = axios.get;
 	const originalCorreiosApi = process.env.CORREIOS_API;
-	const correiosPath = require.resolve("../functions/CorreiosCommands");
+	const correiosPath = require.resolve("../../functions/CorreiosCommands");
 	const cachedCorreios = require.cache[correiosPath];
 	delete require.cache[correiosPath];
 	process.env.CORREIOS_API = "http://correios.invalid";
-	const CorreiosCommands = require("../functions/CorreiosCommands");
+	const CorreiosCommands = require("../../functions/CorreiosCommands");
 	const corBot = createSpyBot({
 		id: "correios-pv-bot",
 		nomeExibir: "Cor",

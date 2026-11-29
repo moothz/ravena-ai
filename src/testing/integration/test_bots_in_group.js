@@ -1,3 +1,4 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 process.env.DEBUG = "false";
@@ -28,7 +29,7 @@ trace.setGlobalTracerProvider(
 	new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(spanExporter)] })
 );
 
-const DatabaseMappers = require("../utils/db/DatabaseMappers");
+const DatabaseMappers = require("../../utils/db/DatabaseMappers");
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "bots-in-group-"));
 const openConnection = DatabaseMappers.prototype.getConnection;
 DatabaseMappers.prototype.getConnection = function (name) {
@@ -36,7 +37,7 @@ DatabaseMappers.prototype.getConnection = function (name) {
 	return openConnection.call(this, name);
 };
 
-const BOTS_JSON_PATH = path.join(__dirname, "../../bots.json");
+const BOTS_JSON_PATH = path.join(__dirname, "../../../bots.json");
 const readFile = fs.promises.readFile;
 fs.promises.readFile = async (file, ...args) => {
 	if (path.resolve(String(file)) === BOTS_JSON_PATH) {
@@ -45,16 +46,16 @@ fs.promises.readFile = async (file, ...args) => {
 	return readFile(file, ...args);
 };
 
-const Database = require("../utils/Database");
+const Database = require("../../utils/Database");
 const database = Database.getInstance({ disableBackup: true, testMode: false });
-const CoreRepository = require("../utils/db/repositories/CoreRepository");
-const Group = require("../models/Group");
-const EventHandler = require("../EventHandler");
-const BotAPI = require("../BotAPI");
-const TelegramBot = require("../TelegramBot");
-const DiscordBot = require("../DiscordBot");
-const FakeBot = require("./FakeBot");
-const { createMessage } = require("./FakeMessage");
+const CoreRepository = require("../../utils/db/repositories/CoreRepository");
+const Group = require("../../models/Group");
+const EventHandler = require("../../EventHandler");
+const BotAPI = require("../../BotAPI");
+const TelegramBot = require("../../TelegramBot");
+const DiscordBot = require("../../DiscordBot");
+const FakeBot = require("../FakeBot");
+const { createMessage } = require("../FakeMessage");
 
 const eventHandler = new EventHandler();
 const bots = [];

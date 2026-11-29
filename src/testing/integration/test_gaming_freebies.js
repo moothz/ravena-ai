@@ -1,12 +1,13 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 process.env.DISABLE_FREE_GAMES_TIMER = "true";
 
 const assert = require("assert");
 const axios = require("axios");
-const FakeBot = require("./FakeBot");
-const { createMessage } = require("./FakeMessage");
-const Database = require("../utils/Database");
+const FakeBot = require("../FakeBot");
+const { createMessage } = require("../FakeMessage");
+const Database = require("../../utils/Database");
 const {
 	commands,
 	cleanEpicTitle,
@@ -18,7 +19,7 @@ const {
 	freeGamesNotificarCommand,
 	freeGamesFrequenciaCommand,
 	checkAndNotifyFreeGames
-} = require("../functions/GamingFreebies");
+} = require("../../functions/GamingFreebies");
 
 const database = Database.getInstance({ testMode: false });
 database.testMode = false;

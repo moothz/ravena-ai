@@ -1,3 +1,4 @@
+require("../guard").integration();
 // src/testing/test_waifu_rank_all.js
 // Testa !mu-rank zinthos all e !mu-rank casamentos all:
 // - não faz varredura por jogador em cmd_usage_log nem groups
@@ -8,10 +9,10 @@ process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const Database = require("../utils/Database");
-const WaifuCommands = require("../functions/WaifuCommands");
-const WhatsAppBotGo = require("../WhatsAppBotGo");
-const { createMessage } = require("./FakeMessage");
+const Database = require("../../utils/Database");
+const WaifuCommands = require("../../functions/WaifuCommands");
+const WhatsAppBotGo = require("../../WhatsAppBotGo");
+const { createMessage } = require("../FakeMessage");
 
 function makeSyntheticUsers(count) {
 	const rich = [];

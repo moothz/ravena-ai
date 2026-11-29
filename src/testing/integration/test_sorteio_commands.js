@@ -1,12 +1,13 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const FakeBot = require("./FakeBot");
-const { createMessage } = require("./FakeMessage");
-const ReturnMessage = require("../models/ReturnMessage");
-const SorteioCommands = require("../functions/SorteioCommands");
-const Database = require("../utils/Database");
+const FakeBot = require("../FakeBot");
+const { createMessage } = require("../FakeMessage");
+const ReturnMessage = require("../../models/ReturnMessage");
+const SorteioCommands = require("../../functions/SorteioCommands");
+const Database = require("../../utils/Database");
 
 const db = Database.getInstance();
 const DB_NAME = "sorteios";

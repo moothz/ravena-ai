@@ -1,3 +1,4 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 process.env.DEBUG = "false";
@@ -7,7 +8,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const DatabaseMappers = require("../utils/db/DatabaseMappers");
+const DatabaseMappers = require("../../utils/db/DatabaseMappers");
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "leave-fp-"));
 const openConnection = DatabaseMappers.prototype.getConnection;
 DatabaseMappers.prototype.getConnection = function (name) {
@@ -15,13 +16,13 @@ DatabaseMappers.prototype.getConnection = function (name) {
 	return openConnection.call(this, name);
 };
 
-const Database = require("../utils/Database");
+const Database = require("../../utils/Database");
 Database.getInstance({ disableBackup: true, testMode: false });
 
-const EventHandler = require("../EventHandler");
-const WhatsAppBotGo = require("../WhatsAppBotGo");
-const FakeBot = require("./FakeBot");
-const Group = require("../models/Group");
+const EventHandler = require("../../EventHandler");
+const WhatsAppBotGo = require("../../WhatsAppBotGo");
+const FakeBot = require("../FakeBot");
+const Group = require("../../models/Group");
 
 function makeRes() {
 	return {

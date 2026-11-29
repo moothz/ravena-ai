@@ -1,3 +1,4 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
@@ -9,11 +10,11 @@ process.env.DISABLE_ACTIVITY = "true";
  */
 
 const assert = require("assert");
-const FakeBot = require("./FakeBot");
-const EventHandler = require("../EventHandler");
-const Database = require("../utils/Database");
-const FishingGame = require("../functions/FishingGame");
-const { createMessage } = require("./FakeMessage");
+const FakeBot = require("../FakeBot");
+const EventHandler = require("../../EventHandler");
+const Database = require("../../utils/Database");
+const FishingGame = require("../../functions/FishingGame");
+const { createMessage } = require("../FakeMessage");
 
 const TEST_USER = "5511999997777";
 const TEST_USER_JID = `${TEST_USER}@s.whatsapp.net`;
@@ -59,7 +60,7 @@ async function runTests() {
 	eventHandler.commandHandler.cmdDebounceTime = 0;
 	const database = Database.getInstance();
 	database.testMode = false;
-	const BankService = require("../services/BankService");
+	const BankService = require("../../services/BankService");
 
 	const originalChances = FishingGame.RARE_FISH.map((f) => f.chance);
 	await cleanup(database);

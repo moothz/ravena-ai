@@ -1,13 +1,14 @@
+require("../guard").integration();
 // src/testing/test_list_commands_v2.js
 
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const FakeBot = require("./FakeBot");
-const { createMessage } = require("./FakeMessage");
-const ListCommands = require("../functions/ListCommands");
-const Database = require("../utils/Database");
+const FakeBot = require("../FakeBot");
+const { createMessage } = require("../FakeMessage");
+const ListCommands = require("../../functions/ListCommands");
+const Database = require("../../utils/Database");
 
 async function runTests() {
 	console.log("=== INICIANDO SUÍTE DE TESTES: ListCommands v2 ===");

@@ -1,4 +1,5 @@
 "use strict";
+require("../guard").integration();
 
 process.env.NODE_ENV = "test";
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";

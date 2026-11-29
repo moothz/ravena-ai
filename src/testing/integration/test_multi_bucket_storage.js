@@ -1,3 +1,4 @@
+require("../guard").integration();
 const storageService = require("../../services/StorageService");
 const assert = require("assert");
 

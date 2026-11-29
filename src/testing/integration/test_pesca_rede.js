@@ -1,12 +1,13 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const FakeBot = require("./FakeBot");
-const EventHandler = require("../EventHandler");
-const Database = require("../utils/Database");
-const FishingGame = require("../functions/FishingGame");
-const { createMessage } = require("./FakeMessage");
+const FakeBot = require("../FakeBot");
+const EventHandler = require("../../EventHandler");
+const Database = require("../../utils/Database");
+const FishingGame = require("../../functions/FishingGame");
+const { createMessage } = require("../FakeMessage");
 
 async function runTests() {
 	console.log("--- Iniciando testes de !pesca-rede ---");
