@@ -2,380 +2,251 @@
  * Painel administrativo do Jogo do Bicho (/admin#/bicho)
  * Permite configurar variáveis do jogo, horários de sorteio/corte, limites de aposta e
  * exibe em tempo real a tabela de cálculos (probabilidades reais, RTP, margem da banca, teto).
+ * Rotas: GET /api/admin/bicho e PUT /api/admin/bicho/config.
  */
 
-import {
-	h,
-	api,
-	send,
-	card,
-	dataTable,
-	pill,
-	toast,
-	errorNotice,
-	loading,
-	field,
-	form,
-	icon,
-	dateFmt,
-	fmt
-} from "../core.js";
+import { h, api, send, card, dataTable, tiles, toast, field, form, fmt } from "../core.js";
 
 const BASE = "/api/admin/bicho";
+
+const pad2 = (n) => String(n ?? 0).padStart(2, "0");
+
+const MODALITIES = [
+	{ key: "grupo", label: "Grupo", chance: 1 / 25 },
+	{ key: "dezena", label: "Dezena", chance: 1 / 100 },
+	{ key: "centena", label: "Centena", chance: 1 / 1000 },
+	{ key: "milhar", label: "Milhar", chance: 1 / 10000 }
+];
+
+const NUMBER_FIELDS = [
+	{ name: "minBet", label: "Aposta Mínima (ᚱ)", hint: "Mínimo permitido por bilhete" },
+	{ name: "maxBet", label: "Aposta Máxima (ᚱ)", hint: "Máximo permitido por bilhete" },
+	{
+		name: "maxPayoutMultiplier",
+		label: "Multiplicador do Teto",
+		hint: "Ex: 10 = prêmio máximo é 10x a aposta máxima"
+	},
+	{
+		name: "maxBetsPerDraw",
+		label: "Máximo de Apostas / Extração",
+		hint: "Limite por usuário em cada extração"
+	},
+	{ name: "drawHour", label: "Horário da Extração (Hora BRT)", min: 0, max: 23 },
+	{ name: "drawMinute", label: "Horário da Extração (Minuto)", min: 0, max: 59 },
+	{ name: "cutoffHour", label: "Horário de Corte (Hora BRT)", min: 0, max: 23 },
+	{ name: "cutoffMinute", label: "Horário de Corte (Minuto)", min: 0, max: 59 },
+	{ name: "grupo", label: "Cotação: Grupo (Cabeça)", mult: true },
+	{ name: "dezena", label: "Cotação: Dezena (Cabeça)", mult: true },
+	{ name: "centena", label: "Cotação: Centena (Cabeça)", mult: true },
+	{ name: "milhar", label: "Cotação: Milhar (Cabeça)", mult: true },
+	{
+		name: "cercadoDivisor",
+		label: "Divisor do Cercado",
+		hint: "Divisor para cálculo do 1º ao 5º prêmio (padrão 5)",
+		mult: true
+	}
+];
 
 export default {
 	id: "bicho",
 	group: "Jogos",
 	title: "Jogo do Bicho",
 	desc: "Configurações, limites e matemática do Jogo do Bicho em Runas.",
-	summary(p) {
-		return { text: "19:00 BRT · Diário", attention: false };
+	summary() {
+		return { text: "Extração diária em Runas", attention: false };
 	},
 
-	async render(ctx) {
-		const root = h("div", { class: "bicho-area" });
-		root.append(loading("Carregando configurações do Jogo do Bicho..."));
-
-		try {
-			const res = await api(`${BASE}`);
-			const data = res?.data;
-			root.replaceChildren(buildContent(data, ctx));
-		} catch (err) {
-			root.replaceChildren(errorNotice(err, "Falha ao carregar dados do Jogo do Bicho."));
-		}
-
-		return root;
+	async render(root) {
+		const res = await api(BASE, { fresh: true });
+		root.append(...buildContent(res?.data || {}));
 	}
 };
 
-function buildContent(data, ctx) {
-	const config = data?.config || {};
-	const stats = data?.stats || {};
-	const nextDrawDate = data?.nextDrawDate || "—";
-	const lastDraw = data?.lastDraw;
-
-	const container = h("div", { class: "stack" });
-
-	// 1. Resumo Operacional
-	const cardsRow = h(
-		"div",
-		{ class: "grid-cards" },
-		card(
-			h(
-				"div",
-				{ class: "stat" },
-				h("span", { class: "label", text: "Próxima Extração" }),
-				h("strong", {
-					class: "val",
-					text: `${nextDrawDate} às ${String(config.drawHour).padStart(2, "0")}:${String(config.drawMinute).padStart(2, "0")} BRT`
-				}),
-				h("span", {
-					class: "sub",
-					text: `Corte de apostas: ${String(config.cutoffHour).padStart(2, "0")}:${String(config.cutoffMinute).padStart(2, "0")} BRT`
-				})
-			)
-		),
-		card(
-			h(
-				"div",
-				{ class: "stat" },
-				h("span", { class: "label", text: "Total Apostado (Histórico)" }),
-				h("strong", { class: "val", text: `${fmt(stats.totalAmount || 0)} ᚱ` }),
-				h("span", { class: "sub", text: `${stats.totalBets || 0} bilhetes jogados` })
-			)
-		),
-		card(
-			h(
-				"div",
-				{ class: "stat" },
-				h("span", { class: "label", text: "Total Pago em Prêmios" }),
-				h("strong", { class: "val", text: `${fmt(stats.totalPayout || 0)} ᚱ` }),
-				h("span", { class: "sub", text: `${stats.totalWins || 0} bilhetes premiados` })
-			)
-		),
-		card(
-			h(
-				"div",
-				{ class: "stat" },
-				h("span", { class: "label", text: "Resultado da Banca" }),
-				h("strong", {
-					class: `val ${(stats.houseProfit || 0) >= 0 ? "good" : "bad"}`,
-					text: `${fmt(stats.houseProfit || 0)} ᚱ`
-				}),
-				h("span", {
-					class: "sub",
-					text: (stats.houseProfit || 0) >= 0 ? "Lucro retido" : "Prejuízo temporário"
-				})
-			)
-		)
-	);
-	container.append(cardsRow);
-
-	// 2. Formulário de Configuração & Tabela de Cálculos em Tempo Real
-	const configBox = h("div", { class: "bicho-config-layout" });
-
-	// Estado local dos inputs para recalcular tabela em tempo real
-	const state = {
-		active: config.active !== false,
-		minBet: config.minBet || 1000,
-		maxBet: config.maxBet || 500000,
-		maxPayoutMultiplier: config.maxPayoutMultiplier || 10,
-		maxBetsPerDraw: config.maxBetsPerDraw || 10,
-		drawHour: config.drawHour ?? 19,
-		drawMinute: config.drawMinute ?? 0,
-		cutoffHour: config.cutoffHour ?? 18,
-		cutoffMinute: config.cutoffMinute ?? 45,
-		multGrupo: config.multipliers?.grupo || 18,
-		multDezena: config.multipliers?.dezena || 60,
-		multCentena: config.multipliers?.centena || 600,
-		multMilhar: config.multipliers?.milhar || 4000,
-		cercadoDivisor: config.multipliers?.cercadoDivisor || 5
+/** Valores do formulário (strings) para o formato da rota PUT. */
+function toPayload(values) {
+	const num = (k) => Number(values[k]);
+	return {
+		active: values.active === true,
+		minBet: num("minBet"),
+		maxBet: num("maxBet"),
+		maxPayoutMultiplier: num("maxPayoutMultiplier"),
+		maxBetsPerDraw: num("maxBetsPerDraw"),
+		drawHour: num("drawHour"),
+		drawMinute: num("drawMinute"),
+		cutoffHour: num("cutoffHour"),
+		cutoffMinute: num("cutoffMinute"),
+		multipliers: {
+			grupo: num("grupo"),
+			dezena: num("dezena"),
+			centena: num("centena"),
+			milhar: num("milhar"),
+			cercadoDivisor: num("cercadoDivisor")
+		}
 	};
+}
 
-	const tableContainer = h("div", { class: "calc-table-wrap" });
-
-	function renderCalcTable() {
-		const maxPayout = state.maxBet * state.maxPayoutMultiplier;
-
-		// Modalidades:
-		// - Grupo: chance cabeça = 1/25 (4%), cercado = 5/25 (20%)
-		// - Dezena: chance cabeça = 1/100 (1%), cercado = 5/100 (5%)
-		// - Centena: chance cabeça = 1/1000 (0.1%), cercado = 5/1000 (0.5%)
-		// - Milhar: chance cabeça = 1/10000 (0.01%), cercado = 5/10000 (0.05%)
-		const rows = [
+function calcRows(cfg) {
+	const maxPayout = cfg.maxBet * cfg.maxPayoutMultiplier;
+	const divisor = cfg.multipliers.cercadoDivisor || 5;
+	const pct = (v) => `${(v * 100).toFixed(2)}%`;
+	const out = [];
+	for (const m of MODALITIES) {
+		const mult = cfg.multipliers[m.key] || 0;
+		const rtp = m.chance * mult;
+		const cercadoMult = mult / divisor;
+		out.push(
 			{
-				mod: "Grupo (Cabeça)",
-				chance: "4.00%",
-				mult: `${state.multGrupo}x`,
-				rtp: `${(0.04 * state.multGrupo * 100).toFixed(1)}%`,
-				margin: `${(100 - 0.04 * state.multGrupo * 100).toFixed(1)}%`,
-				payoutTeto: `${fmt(maxPayout)} ᚱ`,
-				betLimit: `${fmt(Math.floor(maxPayout / state.multGrupo))} ᚱ`
+				mod: `${m.label} (Cabeça)`,
+				chance: pct(m.chance),
+				mult: `${fmt(mult)}x`,
+				rtp: pct(rtp),
+				margin: pct(1 - rtp),
+				teto: `${fmt(maxPayout)} ᚱ`,
+				betLimit: mult > 0 ? `${fmt(Math.floor(maxPayout / mult))} ᚱ` : "—"
 			},
 			{
-				mod: `Grupo (Cercado 1-5)`,
-				chance: "20.00%",
-				mult: `${(state.multGrupo / state.cercadoDivisor).toFixed(1)}x por acerto`,
-				rtp: `${(0.04 * state.multGrupo * 100).toFixed(1)}%`,
-				margin: `${(100 - 0.04 * state.multGrupo * 100).toFixed(1)}%`,
-				payoutTeto: `${fmt(maxPayout)} ᚱ`,
-				betLimit: `${fmt(Math.floor(maxPayout / (state.multGrupo / state.cercadoDivisor)))} ᚱ`
-			},
-			{
-				mod: "Dezena (Cabeça)",
-				chance: "1.00%",
-				mult: `${state.multDezena}x`,
-				rtp: `${(0.01 * state.multDezena * 100).toFixed(1)}%`,
-				margin: `${(100 - 0.01 * state.multDezena * 100).toFixed(1)}%`,
-				payoutTeto: `${fmt(maxPayout)} ᚱ`,
-				betLimit: `${fmt(Math.floor(maxPayout / state.multDezena))} ᚱ`
-			},
-			{
-				mod: "Dezena (Cercado 1-5)",
-				chance: "5.00%",
-				mult: `${(state.multDezena / state.cercadoDivisor).toFixed(1)}x por acerto`,
-				rtp: `${(0.01 * state.multDezena * 100).toFixed(1)}%`,
-				margin: `${(100 - 0.01 * state.multDezena * 100).toFixed(1)}%`,
-				payoutTeto: `${fmt(maxPayout)} ᚱ`,
-				betLimit: `${fmt(Math.floor(maxPayout / (state.multDezena / state.cercadoDivisor)))} ᚱ`
-			},
-			{
-				mod: "Centena (Cabeça)",
-				chance: "0.10%",
-				mult: `${state.multCentena}x`,
-				rtp: `${(0.001 * state.multCentena * 100).toFixed(1)}%`,
-				margin: `${(100 - 0.001 * state.multCentena * 100).toFixed(1)}%`,
-				payoutTeto: `${fmt(maxPayout)} ᚱ`,
-				betLimit: `${fmt(Math.floor(maxPayout / state.multCentena))} ᚱ`
-			},
-			{
-				mod: "Centena (Cercado 1-5)",
-				chance: "0.50%",
-				mult: `${(state.multCentena / state.cercadoDivisor).toFixed(1)}x por acerto`,
-				rtp: `${(0.001 * state.multCentena * 100).toFixed(1)}%`,
-				margin: `${(100 - 0.001 * state.multCentena * 100).toFixed(1)}%`,
-				payoutTeto: `${fmt(maxPayout)} ᚱ`,
-				betLimit: `${fmt(Math.floor(maxPayout / (state.multCentena / state.cercadoDivisor)))} ᚱ`
-			},
-			{
-				mod: "Milhar (Cabeça)",
-				chance: "0.01%",
-				mult: `${state.multMilhar}x`,
-				rtp: `${(0.0001 * state.multMilhar * 100).toFixed(1)}%`,
-				margin: `${(100 - 0.0001 * state.multMilhar * 100).toFixed(1)}%`,
-				payoutTeto: `${fmt(maxPayout)} ᚱ`,
-				betLimit: `${fmt(Math.floor(maxPayout / state.multMilhar))} ᚱ`
-			},
-			{
-				mod: "Milhar (Cercado 1-5)",
-				chance: "0.05%",
-				mult: `${(state.multMilhar / state.cercadoDivisor).toFixed(1)}x por acerto`,
-				rtp: `${(0.0001 * state.multMilhar * 100).toFixed(1)}%`,
-				margin: `${(100 - 0.0001 * state.multMilhar * 100).toFixed(1)}%`,
-				payoutTeto: `${fmt(maxPayout)} ᚱ`,
-				betLimit: `${fmt(Math.floor(maxPayout / (state.multMilhar / state.cercadoDivisor)))} ᚱ`
+				mod: `${m.label} (Cercado 1-5)`,
+				chance: pct(m.chance * 5),
+				mult: `${cercadoMult.toFixed(1)}x por acerto`,
+				rtp: pct(m.chance * 5 * cercadoMult),
+				margin: pct(1 - m.chance * 5 * cercadoMult),
+				teto: `${fmt(maxPayout)} ᚱ`,
+				betLimit: cercadoMult > 0 ? `${fmt(Math.floor(maxPayout / cercadoMult))} ᚱ` : "—"
 			}
-		];
-
-		const table = dataTable({
-			columns: [
-				{ key: "mod", title: "Modalidade" },
-				{ key: "chance", title: "Chance Real" },
-				{ key: "mult", title: "Cotação Paga" },
-				{ key: "rtp", title: "RTP Esperado" },
-				{ key: "margin", title: "Margem da Casa" },
-				{ key: "payoutTeto", title: "Teto de Pagamento" },
-				{ key: "betLimit", title: "Aposta Efetiva Máxima" }
-			],
-			rows
-		});
-
-		tableContainer.replaceChildren(
-			h("h3", { text: "Tabela Matemática & Cálculos em Tempo Real" }),
-			h("p", {
-				class: "faint",
-				text: `Teto calculado atual: 10x maxBet = ${fmt(maxPayout)} ᚱ por bilhete.`
-			}),
-			table
 		);
 	}
+	return out;
+}
 
-	renderCalcTable();
+function calcTable(cfg) {
+	return dataTable(
+		[
+			{ label: "Modalidade", value: (r) => r.mod, primary: true },
+			{ label: "Chance Real", value: (r) => r.chance, num: true },
+			{ label: "Cotação Paga", value: (r) => r.mult, num: true },
+			{ label: "RTP Esperado", value: (r) => r.rtp, num: true },
+			{ label: "Margem da Casa", value: (r) => r.margin, num: true },
+			{ label: "Teto de Pagamento", value: (r) => r.teto, num: true },
+			{ label: "Aposta Efetiva Máxima", value: (r) => r.betLimit, num: true }
+		],
+		calcRows(cfg),
+		{ caption: "Tabela matemática do Jogo do Bicho" }
+	);
+}
 
-	// Inputs
-	const inMinBet = h("input", { type: "number", value: state.minBet });
-	const inMaxBet = h("input", { type: "number", value: state.maxBet });
-	const inMaxPayoutMult = h("input", { type: "number", value: state.maxPayoutMultiplier });
-	const inMaxBets = h("input", { type: "number", value: state.maxBetsPerDraw });
+function buildContent(data) {
+	const config = data.config || {};
+	const multipliers = config.multipliers || {};
+	const stats = data.stats || {};
+	const lastDraw = data.lastDraw;
+	const pending = Array.isArray(data.pendingBets) ? data.pendingBets : [];
+	const profit = Number(stats.houseProfit || 0);
 
-	const inDrawHour = h("input", { type: "number", min: 0, max: 23, value: state.drawHour });
-	const inDrawMin = h("input", { type: "number", min: 0, max: 59, value: state.drawMinute });
-	const inCutoffHour = h("input", { type: "number", min: 0, max: 23, value: state.cutoffHour });
-	const inCutoffMin = h("input", { type: "number", min: 0, max: 59, value: state.cutoffMinute });
+	const summary = tiles([
+		{
+			label: "Próxima Extração",
+			value: `${data.nextDrawDate || "—"} às ${pad2(config.drawHour)}:${pad2(config.drawMinute)}`,
+			detail: `Corte: ${pad2(config.cutoffHour)}:${pad2(config.cutoffMinute)} BRT · ${fmt(pending.length)} bilhetes abertos`
+		},
+		{
+			label: "Total Apostado",
+			value: `${fmt(stats.totalAmount || 0)} ᚱ`,
+			detail: `${fmt(stats.totalBets || 0)} bilhetes`
+		},
+		{
+			label: "Total Pago",
+			value: `${fmt(stats.totalPayout || 0)} ᚱ`,
+			detail: `${fmt(stats.totalWins || 0)} bilhetes premiados`
+		},
+		{
+			label: "Resultado da Banca",
+			value: `${fmt(profit)} ᚱ`,
+			detail: profit >= 0 ? "Lucro retido" : "Prejuízo",
+			attention: profit < 0
+		}
+	]);
 
-	const inMultGrupo = h("input", { type: "number", value: state.multGrupo });
-	const inMultDezena = h("input", { type: "number", value: state.multDezena });
-	const inMultCentena = h("input", { type: "number", value: state.multCentena });
-	const inMultMilhar = h("input", { type: "number", value: state.multMilhar });
-	const inCercadoDiv = h("input", { type: "number", value: state.cercadoDivisor });
+	const values = {
+		minBet: config.minBet,
+		maxBet: config.maxBet,
+		maxPayoutMultiplier: config.maxPayoutMultiplier,
+		maxBetsPerDraw: config.maxBetsPerDraw,
+		drawHour: config.drawHour,
+		drawMinute: config.drawMinute,
+		cutoffHour: config.cutoffHour,
+		cutoffMinute: config.cutoffMinute,
+		...multipliers
+	};
 
-	function onInputSync() {
-		state.minBet = Number(inMinBet.value) || 1000;
-		state.maxBet = Number(inMaxBet.value) || 500000;
-		state.maxPayoutMultiplier = Number(inMaxPayoutMult.value) || 10;
-		state.maxBetsPerDraw = Number(inMaxBets.value) || 10;
-		state.drawHour = Number(inDrawHour.value) || 19;
-		state.drawMinute = Number(inDrawMin.value) || 0;
-		state.cutoffHour = Number(inCutoffHour.value) || 18;
-		state.cutoffMinute = Number(inCutoffMin.value) || 45;
-		state.multGrupo = Number(inMultGrupo.value) || 18;
-		state.multDezena = Number(inMultDezena.value) || 60;
-		state.multCentena = Number(inMultCentena.value) || 600;
-		state.multMilhar = Number(inMultMilhar.value) || 4000;
-		state.cercadoDivisor = Number(inCercadoDiv.value) || 5;
+	const tableSlot = h("div", null, calcTable({ ...config, multipliers }));
 
-		renderCalcTable();
-	}
-
-	[
-		inMinBet,
-		inMaxBet,
-		inMaxPayoutMult,
-		inMaxBets,
-		inDrawHour,
-		inDrawMin,
-		inCutoffHour,
-		inCutoffMin,
-		inMultGrupo,
-		inMultDezena,
-		inMultCentena,
-		inMultMilhar,
-		inCercadoDiv
-	].forEach((el) => {
-		el.addEventListener("input", onInputSync);
-	});
+	const fields = [
+		field({
+			label: "Apostas abertas (desligado recusa novas apostas)",
+			name: "active",
+			type: "checkbox",
+			value: config.active !== false,
+			wide: true
+		}),
+		...NUMBER_FIELDS.map((f) =>
+			field({
+				label: f.label,
+				name: f.name,
+				type: "number",
+				value: values[f.name],
+				hint: f.hint,
+				required: true,
+				attrs: { min: f.min ?? (f.mult ? "0.01" : "1"), max: f.max ?? null, step: "any" }
+			})
+		)
+	];
 
 	const formEl = form({
-		title: "Configurações do Jogo",
-		fields: [
-			field("Aposta Mínima (ᚱ)", inMinBet, "Mínimo permitido por bilhete"),
-			field("Aposta Máxima (ᚱ)", inMaxBet, "Máximo permitido por bilhete"),
-			field(
-				"Multiplicador do Teto",
-				inMaxPayoutMult,
-				"Ex: 10 = prêmio máximo é 10x a aposta máxima"
-			),
-			field("Máximo de Apostas / Dia", inMaxBets, "Limite por usuário em cada extração"),
-			field("Horário da Extração (Hora BRT)", inDrawHour),
-			field("Horário da Extração (Minuto)", inDrawMin),
-			field("Horário de Corte (Hora BRT)", inCutoffHour),
-			field("Horário de Corte (Minuto)", inCutoffMin),
-			field("Cotação: Grupo (Cabeça)", inMultGrupo),
-			field("Cotação: Dezena (Cabeça)", inMultDezena),
-			field("Cotação: Centena (Cabeça)", inMultCentena),
-			field("Cotação: Milhar (Cabeça)", inMultMilhar),
-			field(
-				"Divisor do Cercado",
-				inCercadoDiv,
-				"Divisor para cálculo do 1º ao 5º prêmio (padrão 5)"
-			)
-		],
-		submitText: "Salvar Configurações",
-		async onSubmit() {
-			try {
-				await send(`${BASE}/config`, {
-					method: "PUT",
-					body: {
-						minBet: state.minBet,
-						maxBet: state.maxBet,
-						maxPayoutMultiplier: state.maxPayoutMultiplier,
-						maxBetsPerDraw: state.maxBetsPerDraw,
-						drawHour: state.drawHour,
-						drawMinute: state.drawMinute,
-						cutoffHour: state.cutoffHour,
-						cutoffMinute: state.cutoffMinute,
-						multipliers: {
-							grupo: state.multGrupo,
-							dezena: state.multDezena,
-							centena: state.multCentena,
-							milhar: state.multMilhar,
-							cercadoDivisor: state.cercadoDivisor
-						}
-					}
-				});
-				toast("Configurações do Jogo do Bicho salvas com sucesso!");
-			} catch (err) {
-				toast(`Erro ao salvar: ${err.message}`, "bad");
-			}
+		fields,
+		submitLabel: "Salvar Configurações",
+		async onSubmit(formValues) {
+			const res = await send("PUT", `${BASE}/config`, toPayload(formValues));
+			toast("Configurações do Jogo do Bicho salvas.", { kind: "ok" });
+			if (res?.data) tableSlot.replaceChildren(calcTable(res.data));
 		}
 	});
 
-	configBox.append(card(formEl), card(tableContainer));
-	container.append(configBox);
+	// Recalcula a tabela enquanto o admin digita (sem salvar)
+	formEl.addEventListener("input", () => {
+		const v = {};
+		for (const c of formEl.elements) {
+			if (c.name) v[c.name] = c.type === "checkbox" ? c.checked : c.value;
+		}
+		const cfg = toPayload(v);
+		if ([cfg.maxBet, cfg.maxPayoutMultiplier].every((n) => Number.isFinite(n) && n > 0)) {
+			tableSlot.replaceChildren(calcTable(cfg));
+		}
+	});
 
-	// 3. Última Extração Sorteada
-	if (lastDraw) {
-		const prizesBox = h(
-			"div",
-			{ class: "last-draw-box stack" },
-			h("h3", { text: `Última Extração Realizada (${lastDraw.draw_date})` }),
-			h(
-				"ul",
-				{ class: "prizes-list" },
-				lastDraw.prizes.map((p) =>
-					h(
-						"li",
-						null,
-						h("strong", { text: p.prize === 1 ? "1º Prêmio (Cabeça): " : `${p.prize}º Prêmio: ` }),
-						h("span", {
-							text: `${p.number} — Gr. ${String(p.group).padStart(2, "0")} ${p.animalEmoji} ${p.animalName}`
-						})
-					)
+	const out = [
+		summary,
+		card({ title: "Configurações do Jogo", body: formEl }),
+		card({ title: "Tabela Matemática & Cálculos em Tempo Real", body: tableSlot })
+	];
+
+	if (lastDraw && Array.isArray(lastDraw.prizes)) {
+		out.push(
+			card({
+				title: `Última Extração (${lastDraw.drawDate || lastDraw.draw_date || "—"})`,
+				body: dataTable(
+					[
+						{ label: "Prêmio", value: (p) => (p.prize === 1 ? "1º (Cabeça)" : `${p.prize}º`) },
+						{ label: "Milhar", value: (p) => p.number, num: true },
+						{
+							label: "Bicho",
+							value: (p) => `Gr. ${pad2(p.group)} ${p.animalEmoji || ""} ${p.animalName || ""}`
+						}
+					],
+					lastDraw.prizes
 				)
-			)
+			})
 		);
-		container.append(card(prizesBox));
 	}
 
-	return container;
+	return out;
 }
