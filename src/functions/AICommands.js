@@ -4,6 +4,7 @@ const Logger = require("../utils/Logger");
 const { getRecentMessages, formatMessagesForPrompt, storeMessage } = require("./SummaryCommands");
 const LLMService = require("../services/LLMService");
 const LayaService = require("../services/LayaService");
+const ServiceProviderService = require("../services/ServiceProviderService");
 const ReturnMessage = require("../models/ReturnMessage");
 const Command = require("../models/Command");
 const Database = require("../utils/Database");
@@ -552,7 +553,13 @@ async function aiCommand(bot, message, args, group) {
 		baseCtxContent = (await fs.readFile(ctxPath, "utf8")) || "";
 	}
 	const botCtxPath = path.join(database.databasePath, "textos", "llm_bot_context.txt");
-	const botCtxContent = (await fs.readFile(botCtxPath, "utf8")) || "";
+	let botCtxContent = (await fs.readFile(botCtxPath, "utf8")) || "";
+	const activeModel = ServiceProviderService.getInstance()
+		.getProviders("llm")
+		.find((p) => p?.model)?.model;
+	if (activeModel) {
+		botCtxContent += `\nModelo de IA atual: ${activeModel}`;
+	}
 
 	const { cmdSimpleList, cmdGerenciaSimplesList } = await getCommandLists(bot, group);
 
