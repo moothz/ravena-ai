@@ -1,11 +1,12 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const FakeBot = require("./FakeBot");
-const { createMessage } = require("./FakeMessage");
-const ReturnMessage = require("../models/ReturnMessage");
-const Database = require("../utils/Database");
+const FakeBot = require("../FakeBot");
+const { createMessage } = require("../FakeMessage");
+const ReturnMessage = require("../../models/ReturnMessage");
+const Database = require("../../utils/Database");
 const {
 	parseNameAndLink,
 	parseMediaTypes,
@@ -21,7 +22,7 @@ const {
 	HEADER_COOLDOWN_MS,
 	lastChannelForwardActivity,
 	resetForwardActivity
-} = require("../functions/CanaisCommands");
+} = require("../../functions/CanaisCommands");
 
 const database = Database.getInstance();
 const DB_NAME = "canais";
@@ -363,7 +364,7 @@ async function runTests() {
 	);
 
 	// Testa verCommand com limite de 10 posts mais recentes
-	const { commands } = require("../functions/CanaisCommands");
+	const { commands } = require("../../functions/CanaisCommands");
 	const cmdVer = commands.find((c) => c.name === "canal-ver");
 	assert.ok(cmdVer, "Comando canal-ver deve existir");
 
@@ -439,7 +440,7 @@ async function runTests() {
 	await refreshTrackedChannelsCache();
 
 	// Executa comando canal-encaminhar para ATIVAR
-	const AdminUtils = require("../utils/AdminUtils");
+	const AdminUtils = require("../../utils/AdminUtils");
 	const originalIsAdmin = AdminUtils.getInstance().isAdmin;
 	AdminUtils.getInstance().isAdmin = async () => true;
 

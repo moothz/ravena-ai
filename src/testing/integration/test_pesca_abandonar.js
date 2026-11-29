@@ -1,8 +1,9 @@
+require("../guard").integration();
 const assert = require("assert");
-const FakeBot = require("./FakeBot");
-const EventHandler = require("../EventHandler");
-const Database = require("../utils/Database");
-const { createMessage } = require("./FakeMessage");
+const FakeBot = require("../FakeBot");
+const EventHandler = require("../../EventHandler");
+const Database = require("../../utils/Database");
+const { createMessage } = require("../FakeMessage");
 
 async function runTests() {
 	console.log("--- Iniciando testes de !pesca-abandonar ---");

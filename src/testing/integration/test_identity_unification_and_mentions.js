@@ -1,3 +1,4 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
@@ -7,10 +8,10 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const Database = require("../utils/Database");
-const MemoryService = require("../services/MemoryService");
-const ProfilePictureHelper = require("../utils/ProfilePictureHelper");
-const { createMessage } = require("./FakeMessage");
+const Database = require("../../utils/Database");
+const MemoryService = require("../../services/MemoryService");
+const ProfilePictureHelper = require("../../utils/ProfilePictureHelper");
+const { createMessage } = require("../FakeMessage");
 
 const PESSOA = "5511999990001";
 const CRIADOR = "5511999990002";

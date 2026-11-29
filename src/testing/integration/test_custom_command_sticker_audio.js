@@ -1,12 +1,13 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 process.env.S3_ENABLED = "false";
 
-const FakeBot = require("./FakeBot");
-const CommandHandler = require("../CommandHandler");
-const AdminUtils = require("../utils/AdminUtils");
-const storageService = require("../services/StorageService");
-const { createMessage } = require("./FakeMessage");
+const FakeBot = require("../FakeBot");
+const CommandHandler = require("../../CommandHandler");
+const AdminUtils = require("../../utils/AdminUtils");
+const storageService = require("../../services/StorageService");
+const { createMessage } = require("../FakeMessage");
 const assert = require("assert");
 const fs = require("fs");
 const sharp = require("sharp");

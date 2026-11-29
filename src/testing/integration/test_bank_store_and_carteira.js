@@ -1,14 +1,15 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const Database = require("../utils/Database");
-const bankService = require("../services/BankService");
-const FishingGame = require("../functions/FishingGame");
-const SlotsGame = require("../functions/SlotsGame");
-const FakeBot = require("./FakeBot");
-const EventHandler = require("../EventHandler");
-const { createMessage } = require("./FakeMessage");
+const Database = require("../../utils/Database");
+const bankService = require("../../services/BankService");
+const FishingGame = require("../../functions/FishingGame");
+const SlotsGame = require("../../functions/SlotsGame");
+const FakeBot = require("../FakeBot");
+const EventHandler = require("../../EventHandler");
+const { createMessage } = require("../FakeMessage");
 
 async function main() {
 	console.log("=== Iniciando Testes da Loja RavenaBank e Carteira Furada ===");

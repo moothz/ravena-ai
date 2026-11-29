@@ -1,3 +1,4 @@
+require("../guard").integration();
 /**
  * Testes Unitários e de Integração do comando !resumo
  * Valida a entrega da visão geral seguida dos tópicos detalhados
@@ -6,11 +7,11 @@ process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const FakeBot = require("./FakeBot");
-const { createMessage } = require("./FakeMessage");
-const MemoryService = require("../services/MemoryService");
-const SummaryCommands = require("../functions/SummaryCommands");
-const LLMService = require("../services/LLMService");
+const FakeBot = require("../FakeBot");
+const { createMessage } = require("../FakeMessage");
+const MemoryService = require("../../services/MemoryService");
+const SummaryCommands = require("../../functions/SummaryCommands");
+const LLMService = require("../../services/LLMService");
 
 async function runTests() {
 	console.log("==========================================================");

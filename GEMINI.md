@@ -149,6 +149,8 @@ O projeto conta com uma infraestrutura própria para testes em `src/testing/`, p
   - `msgCustom(overrides)`: Mensagem com propriedades customizadas.
 - **`TestRunner.js`**: Executor de suíte de testes com gerenciamento de timeouts e relatório visual.
 - **`test_dossie_groups.js`**: Exemplo prático de teste unitário/integração usando `FakeBot` e `createMessage`.
+- **`npm test`** roda só `src/testing/test_*.js` (sem rede, sem serviço, `testMode` ligado). Teste que fala com serviço real ou desliga o `testMode` vai em `src/testing/integration/`, começa com `require("../guard").integration();` e roda com `RAVENA_INTEGRATION_TESTS=1 npm run test:integration`.
+- **`src/testing/guard.js`** pula a suíte (exit 0) onde há `bots.json`, `.env` ou `data/sqlites/core.db` real, ou seja, dentro do container de produção. Para rodar ali de propósito, `RAVENA_TESTS_ALLOW_REAL_DATA=1`.
 
 ### Exemplo Rápido de Teste com FakeBot e FakeMessage:
 ```javascript

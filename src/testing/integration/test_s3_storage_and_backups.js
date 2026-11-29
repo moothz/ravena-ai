@@ -1,3 +1,4 @@
+require("../guard").integration();
 /**
  * Teste de Validação do Storage S3, Desativação do Cache e Backup no S3
  */

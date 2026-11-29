@@ -1,13 +1,14 @@
 "use strict";
+require("../guard").integration();
 
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const FakeBot = require("./FakeBot");
-const { createMessage } = require("./FakeMessage");
-const FishingGame = require("../functions/FishingGame");
-const Database = require("../utils/Database");
+const FakeBot = require("../FakeBot");
+const { createMessage } = require("../FakeMessage");
+const FishingGame = require("../../functions/FishingGame");
+const Database = require("../../utils/Database");
 
 async function cleanup(database, uids) {
 	for (const uid of uids) {

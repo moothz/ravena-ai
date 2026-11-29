@@ -1,3 +1,4 @@
+require("../guard").integration();
 const assert = require("assert");
 const FakeBot = require("../FakeBot");
 const EventHandler = require("../../EventHandler");

@@ -1,13 +1,14 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const Database = require("../utils/Database");
-const FakeBot = require("./FakeBot");
-const EventHandler = require("../EventHandler");
-const CommandHandler = require("../CommandHandler");
-const GroupMonitoringService = require("../services/GroupMonitoringService");
-const { createMessage } = require("./FakeMessage");
+const Database = require("../../utils/Database");
+const FakeBot = require("../FakeBot");
+const EventHandler = require("../../EventHandler");
+const CommandHandler = require("../../CommandHandler");
+const GroupMonitoringService = require("../../services/GroupMonitoringService");
+const { createMessage } = require("../FakeMessage");
 
 async function runTests() {
 	console.log("=== INICIANDO TESTES DO SISTEMA DE MONITORAMENTO DE GRUPOS ===");

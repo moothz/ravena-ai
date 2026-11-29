@@ -1,3 +1,4 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
@@ -7,20 +8,20 @@ const os = require("os");
 const path = require("path");
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "dossie-slots-"));
-const Database = require("../utils/Database");
+const Database = require("../../utils/Database");
 const database = Database.getInstance({ disableBackup: true, testMode: false });
 function openNextDatabasesIn(dir) {
 	database.mappers.databasePath = dir;
 }
 openNextDatabasesIn(tmpDir);
 
-const FakeBot = require("./FakeBot");
-const { createMessage } = require("./FakeMessage");
-const SlotsGame = require("../functions/SlotsGame");
-const GameEventService = require("../services/GameEventService");
-const ShadowGardenBonusService = require("../services/ShadowGardenBonusService");
-const MemoryService = require("../services/MemoryService");
-const SuperAdmin = require("../commands/SuperAdmin");
+const FakeBot = require("../FakeBot");
+const { createMessage } = require("../FakeMessage");
+const SlotsGame = require("../../functions/SlotsGame");
+const GameEventService = require("../../services/GameEventService");
+const ShadowGardenBonusService = require("../../services/ShadowGardenBonusService");
+const MemoryService = require("../../services/MemoryService");
+const SuperAdmin = require("../../commands/SuperAdmin");
 
 const ADMIN = "5511999990009@s.whatsapp.net";
 const GROUP = "120363000000000099@g.us";
