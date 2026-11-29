@@ -34,7 +34,7 @@ function buildDailyPayload() {
 		currencyEmoji: "💜",
 		newBalance: 12345,
 		nextDailyAt: new Date(Date.now() + SIX_HOURS_MS).toISOString(),
-		streak: { current: 3, bonusPercent: 20, bonusAmount: 121, maxStreak: 7 },
+		streak: { current: 3, bonusPercent: 20, bonusAmount: 121, maxStreak: 15 },
 		wishlist: { count: 450, bonusAmount: 130, multiplier: 1.45 }
 	};
 }
@@ -168,7 +168,7 @@ async function testWaifuDailyCacheAndUnification() {
 		);
 		assert.ok(diarioText.includes("+721 Zinthos"), "Deveria trazer o valor resgatado no dia");
 		assert.ok(
-			diarioText.includes("Sequência Diária: *Dia 3/7* (+20% de bônus!)"),
+			diarioText.includes("Sequência Diária: *Dia 3/15* (+20% de bônus!)"),
 			"Deveria trazer a sequência do resgate"
 		);
 		assert.ok(

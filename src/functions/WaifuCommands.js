@@ -1862,12 +1862,13 @@ function buildDailyRewardDetailLines(dailyData) {
 	}
 
 	const lines = [`🎁 Você recebeu: *+${amount} Zinthos*`];
+	const maxStreak = streak?.maxStreak || 15;
 	if (streak && streak.current > 1) {
 		lines.push(
-			`🔥 Sequência Diária: *Dia ${streak.current}/7* (+${streak.bonusPercent}% de bônus!)`
+			`🔥 Sequência Diária: *Dia ${streak.current}/${maxStreak}* (+${streak.bonusPercent}% de bônus!)`
 		);
 	} else {
-		lines.push(`🌱 Sequência Diária: *Dia 1/7* (Resgate amanhã para +10% de bônus!)`);
+		lines.push(`🌱 Sequência Diária: *Dia 1/${maxStreak}* (Resgate amanhã para aumentar o bônus!)`);
 	}
 	if (dailyData?.wishlist?.bonusAmount > 0) {
 		lines.push(
@@ -7894,9 +7895,23 @@ async function handleWaifuMenuCallback(bot, callbackQuery, category, page = 0) {
 /**
  * Explica o jogo (clone não-oficial de Mudae), suas mecânicas e lista todos os comandos
  */
+/**
+ * Constantes públicas do Waifuletes (diário, hospedagem e ranking) para os textos de ajuda.
+ * @returns {Promise<Object|null>} null se a API não responder (o texto cai no genérico)
+ */
+async function getWaifuletesPublicConstants() {
+	try {
+		const { data } = await api.get("/public/calculator/constants", { timeout: 5000 });
+		return data?.success ? data.data?.constants || null : null;
+	} catch (_) {
+		return null;
+	}
+}
+
 async function ajudaWaifus(bot, message) {
 	const chatId = message.group ?? message.author;
-	const stats = await getDropRateStats();
+	const [stats, publicConstants] = await Promise.all([getDropRateStats(), getWaifuletesPublicConstants()]);
+	const fmtZ = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
 	const totalChars = (stats?.totalCharacters || 27480).toLocaleString("pt-BR");
 
 	let text = `🎲 *WAIFULETES (MUDAE)* — _Clone Não-Oficial do Mudae no WhatsApp_\n\n`;
@@ -7943,21 +7958,46 @@ async function ajudaWaifus(bot, message) {
 	text += `• Se você rolar um personagem que *já pertence a você*, você ganha *+1 Chave (Key)*!\n`;
 	text += `• Ao acumular *10 Chaves*, esse personagem é promovido a *💖 Soulmate definitivo*!\n`;
 	text += `• *Vantagens exclusivas de Soulmate:*\n`;
-	text += `  🏆 *Bônus no Rank:* Adiciona +25 pontos extras de valor da coleção no ranking geral!\n`;
+	{
+		// Ranking: chaves valem pela raridade a partir da 2ª; no Soulmate contam cheias com bônus
+		const k = publicConstants?.keyRankingFullPoints;
+		const bonus = Number(publicConstants?.soulmateRankingBonusRate || 0);
+		if (k) {
+			const soul = (v) => fmtZ(v * (1 + bonus));
+			text += `  🏆 *Bônus no Rank:* As chaves do Soulmate contam cheias com +${Math.round(bonus * 100)}%: ⚪ ${soul(k.COMMON)} | 🟢 ${soul(k.UNCOMMON)} | 🔵 ${soul(k.RARE)} | 🟣 ${soul(k.EPIC)} | ⭐ ${soul(k.LEGENDARY)} pts.\n`;
+		} else {
+			text += `  🏆 *Bônus no Rank:* As chaves do Soulmate contam cheias, com bônus extra no ranking geral!\n`;
+		}
+	}
 	text += `  📝 *Personalização Total:* Permite definir apelido afetuoso e nota carinhosa no painel web!\n`;
 	text += `  ✨ *Cristais Raros Turbinados:* Bônus massivo em Zinthos ao ser rolado por outros jogadores!\n`;
 	text += `  💰 *Divórcio Dourado:* Em caso de divórcio, devolve o valor integral de 4 cotas dinâmicas (450k a 6,3M Zinthos + inflação) + 30k por chave!\n\n`;
 
 	text += `💜 *4. Economia Zinthos*\n`;
 	text += `• *Zinthos (💜)* é a moeda oficial do jogo.\n`;
-	text += `• Resgate sua recompensa diária (reseta todos os dias às 04:00) usando \`!mu-diario\`.\n`;
+	{
+		const daily = publicConstants?.daily;
+		const maxDays = daily?.streakMaxDays ?? 15;
+		const penalty = daily?.streakMissPenalty ?? 3;
+		text += `• Resgate sua recompensa diária (reseta todos os dias às 04:00) usando \`!mu-diario\`.\n`;
+		text += `• O diário é influenciado pela quantidade de personagens no seu harém e pela raridade deles, e cresce com a sequência de dias seguidos até o *dia ${maxDays}*. Cada dia sem resgatar tira *${penalty} dias* da sequência (nunca fica negativa).\n`;
+	}
 	text += `• Quando alguém rola um personagem que já é seu, um cristal de Zinthos é gerado com base no valor da sua waifu.\n`;
 	text += `• Você também pode divorciar personagens com \`!mu-divorciar <id>\` para resgatar Zinthos: o valor considera a raridade base, bônus por chave escalonado (500 a 75k) e a inflação atual de mercado. Se for Soulmate, concede o Divórcio Dourado (4 cotas)! (Possui soft limite diário por raridade: 1º 100%, 2º 80%, 3º 50%, 4º 20%, 5º+ 5%; reseta às 04:00 BRT).\n\n`;
 
 	text += `🏠 *5. Sistema de Hospedagem & Inatividade*\n`;
 	text += `• Manter seu harém exige recursos! Todo dia às 04:00 BRT é cobrada uma taxa de hospedagem:\n`;
-	text += `  • *Jogadores Ativos:* ⚪ 1z | 🟢 3z | 🔵 8z | 🟣 15z | ⭐ 40z por waifu/dia.\n`;
-	text += `  • *Inativos (>72h sem jogar):* ⚪ 10z | 🟢 60z | 🔵 200z | 🟣 350z | ⭐ 1.000z por waifu/dia.\n`;
+	{
+		const h = publicConstants?.hosting;
+		if (h) {
+			const line = (r) => `⚪ ${fmtZ(r.COMMON)}z | 🟢 ${fmtZ(r.UNCOMMON)}z | 🔵 ${fmtZ(r.RARE)}z | 🟣 ${fmtZ(r.EPIC)}z | ⭐ ${fmtZ(r.LEGENDARY)}z | 💖 Soulmate ${fmtZ(r.SOULMATE)}z`;
+			text += `  • *Jogadores Ativos:* ${line(h.activeRates)} por waifu/dia.\n`;
+			text += `  • *Inativos (>${h.graceHours}h sem jogar):* ${line(h.inactiveRates)} por waifu/dia, +${h.inactiveDailySurchargePercent}% a cada dia extra (até ${h.inactiveMaxMultiplier}x).\n`;
+			text += `  • *Soulmate* paga a taxa do Lendário +${Math.round((h.soulmateMultiplier - 1) * 100)}%, qualquer que seja a raridade.\n`;
+		} else {
+			text += `  • A taxa depende da raridade de cada waifu (Soulmate paga como Lendário com acréscimo) e sobe para quem fica inativo.\n`;
+		}
+	}
 	text += `• *Sem saldo suficiente?* Waifus são confiscadas automaticamente da menor para a maior raridade para quitar a dívida (abatendo 30% do valor de divórcio da waifu). A sobra permanece com você!\n\n`;
 
 	text += `🌟 *6. Lista de Desejos (Wishlist)*\n`;
