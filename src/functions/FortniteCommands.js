@@ -313,6 +313,7 @@ async function fortnitePlayerCommand(bot, message, args) {
 		telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "missing_nick" });
 		return reply(message, "❌ Informe o nome Epic do jogador.\n*Exemplo:* !fortnite NomeEpic");
 	}
+	if (/^\.{1,2}$/.test(displayName) || displayName.length > 64) return reject(message, "not_found");
 	try {
 		const player = await getPlayer(displayName);
 		telemetry.setAttrs({

@@ -128,6 +128,12 @@ async function runTests() {
 	console.log("[3] !fortnite sem nick pede o nome Epic");
 	res = await Fortnite.fortnitePlayerCommand(bot, msg("!fortnite"), []);
 	assert.ok(res.content.includes("Informe o nome Epic"), res.content);
+	reset({});
+	for (const nick of [".", "..", "x".repeat(65)]) {
+		res = await Fortnite.fortnitePlayerCommand(bot, msg(`!fortnite ${nick}`), [nick]);
+		assert.ok(res.content.includes("Jogador não encontrado"), res.content);
+	}
+	assert.strictEqual(calls.length, 0, "nick . ou .. não pode virar outro caminho da API");
 
 	console.log("[4] !fortnite com nick: conta Epic, depois estatísticas");
 	reset({
