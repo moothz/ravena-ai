@@ -323,6 +323,8 @@ async function main() {
 		confirm: () => true
 	};
 	global.window = global;
+	const dica = new El("div", { class: "cmd-tip-row" });
+	dica.innerHTML = '<button type="button" class="cmd-tip-btn"></button>';
 	const ctx = vm.createContext(global);
 	vm.runInContext(codigo, ctx, { filename: "management.js" });
 	assert.ok(pronto, "management.js não registrou o DOMContentLoaded");
