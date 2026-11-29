@@ -2955,7 +2955,7 @@ Para fazer a configuração do grupo sem poluir aqui, envie \`!g-painel\`, ou me
 								// Auto-bloqueio se removido em menos de 7 dias e quem removeu não é doador
 								// blockRemovedores decide o tamanho da punição (src/utils/removalPunishment.js):
 								// "full" bloqueia quem removeu e os admins, "invites" só bloqueia convites,
-								// "none" não bloqueia nada. Sem o campo salvo, o bot se comporta como antes.
+								// "none" não bloqueia nada.
 								let blockLogsText = "";
 								const msgSubsequentCommands = "";
 								const removalPunishmentKind = removalPunishment(bot);
@@ -3005,8 +3005,8 @@ Para fazer a configuração do grupo sem poluir aqui, envie \`!g-painel\`, ou me
 								const cleanRespPhone = bot.numeroResponsavel
 									? String(bot.numeroResponsavel).replace(/\D/g, "").split("@")[0]
 									: null;
-								const isRemovedByAdminComunitaria = Boolean(
-									bot.comunitario &&
+								const isRemovedByResponsavel = Boolean(
+									(bot.comunitario || bot.privado) &&
 									cleanRespPhone &&
 									cleanRemoverPhone &&
 									(cleanRemoverPhone === cleanRespPhone ||
@@ -3025,7 +3025,7 @@ Para fazer a configuração do grupo sem poluir aqui, envie \`!g-painel\`, ou me
 									isLessThan7Days &&
 									cleanRemoverPhone &&
 									!isRemovedBySelf &&
-									!isRemovedByAdminComunitaria &&
+									!isRemovedByResponsavel &&
 									!isRemoverSuperAdmin &&
 									!isAmigavel
 								) {
@@ -3069,7 +3069,7 @@ Para fazer a configuração do grupo sem poluir aqui, envie \`!g-painel\`, ou me
 									isLessThan7Days &&
 									cleanRemoverPhone &&
 									!isRemovedBySelf &&
-									!isRemovedByAdminComunitaria &&
+									!isRemovedByResponsavel &&
 									!isRemoverSuperAdmin &&
 									!isRemoverDonator &&
 									!isAmigavel

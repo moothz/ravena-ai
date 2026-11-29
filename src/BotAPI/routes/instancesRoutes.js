@@ -607,9 +607,11 @@ function registerInstancesRoutes(api) {
       #pairing-code { background: rgba(18,135,74,0.08); border-color: rgba(18,135,74,0.25); }
     }
     .footer { margin-top: 1.5rem; text-align: center; font-size: 0.78rem; color: var(--text-muted); }
+    .auth-notice { max-width: 520px; width: 100%; margin-bottom: 1rem; padding: 0.85rem 1rem; border-radius: 0.75rem; background: rgba(245,158,66,0.15); border: 1px solid rgba(245,158,66,0.4); color: var(--text); font-size: 0.9rem; line-height: 1.4; }
   </style>
 </head>
 <body>
+  <div id="auth-notice" class="auth-notice" role="alert" hidden></div>
   <div class="card">
     <button id="btn-refresh" class="btn-refresh" onclick="refreshPage()" title="Atualizar">🔄</button>
     <div class="bot-header">
@@ -697,18 +699,45 @@ function registerInstancesRoutes(api) {
   <div class="footer">RavenaBot AI &bull; WhatsApp Connection Manager</div>
   <script>
     const botId = "${botId}";
-    const authQuery = "?auth=Basic " + "${authRaw}";
+    let authRaw = "${authRaw}";
+    const authUser = atob(authRaw).split(':')[0];
+    let authLost = false;
     let isConnected = ${isConnected};
     let instanceExists = ${instanceExists};
     let acting = false;
     const statusBox = document.getElementById('status-msg');
     let pairCode = '';
 
+    function authed(path) {
+      return path + (path.indexOf('?') === -1 ? '?' : '&') + 'auth=' + encodeURIComponent('Basic ' + authRaw);
+    }
+
+    function useNewPassword(password) {
+      const bytes = new TextEncoder().encode(password);
+      authRaw = btoa(authUser + ':' + Array.from(bytes, function (b) { return String.fromCharCode(b); }).join(''));
+    }
+
+    function loginAgain() {
+      if (authLost) return;
+      authLost = true;
+      const notice = document.getElementById('auth-notice');
+      notice.textContent = 'O usuário ou a senha desta página mudou. Entre de novo com o acesso atual.';
+      notice.hidden = false;
+      setTimeout(function () { window.location.reload(); }, 3000);
+    }
+
+    async function call(path, options) {
+      const r = await fetch(authed(path), Object.assign({ credentials: 'same-origin' }, options));
+      if (r.status !== 401) return r;
+      loginAgain();
+      return new Promise(function () {});
+    }
+
     function applyPairing(d) {
       const pc = document.getElementById('pairing-code');
       if (!pc) return;
       const arrived = d.pairingCode || d.code || '';
-      if (/^(?:[A-Za-z0-9]{6}|[A-Za-z0-9]{4}-?[A-Za-z0-9]{4})$/.test(arrived)) pairCode = arrived;
+      if (arrived) pairCode = arrived;
       pc.textContent = pairCode || 'Aguardando código...';
       pc.classList.toggle('waiting', !pairCode);
     }
@@ -726,7 +755,7 @@ function registerInstancesRoutes(api) {
     }
 
     function startSSE() {
-      const es = new EventSource('/qrcode-stream/' + botId + authQuery);
+      const es = new EventSource(authed('/qrcode-stream/' + botId));
       es.onmessage = function(e) {
         try {
           const d = JSON.parse(e.data);
@@ -740,7 +769,7 @@ function registerInstancesRoutes(api) {
     async function checkStatus() {
       if (acting) return;
       try {
-        const r = await fetch('/qrcode-status/' + botId + authQuery, { credentials: 'same-origin' });
+        const r = await call('/qrcode-status/' + botId);
         const d = await r.json();
         if (acting) return;
         const existsChanged = typeof d.instanceExists === 'boolean' && d.instanceExists !== instanceExists;
@@ -765,7 +794,7 @@ function registerInstancesRoutes(api) {
       const msg = document.getElementById('status-msg');
       if (msg) msg.textContent = 'Iniciando conexão...';
       try {
-        const r = await fetch('/qrcode-initconnect/' + botId + authQuery, { credentials: 'same-origin' });
+        const r = await call('/qrcode-initconnect/' + botId);
         const d = await r.json();
         if (d.connected || (d.extra && d.extra.ok) || d.instanceExists === false) {
           window.location.reload();
@@ -780,7 +809,7 @@ function registerInstancesRoutes(api) {
       const msg = document.getElementById('status-msg');
       if (msg) msg.textContent = 'Tentando reconectar sessão existente...';
       try {
-        const r = await fetch('/reconnect/' + botId + authQuery, { credentials: 'same-origin' });
+        const r = await call('/reconnect/' + botId);
         const d = await r.json();
         if (d.instanceExists === false) { window.location.reload(); return; }
         if (d.status === 'ok') {
@@ -802,7 +831,7 @@ function registerInstancesRoutes(api) {
       acting = true;
       statusBox.textContent = 'Criando instância na WhatsGoAPI...';
       try {
-        const r = await fetch('/recreate/' + botId + authQuery + '&onlyIfMissing=1', { credentials: 'same-origin' });
+        const r = await call('/recreate/' + botId + '?onlyIfMissing=1');
         const d = await r.json();
         if (d.status === 'ok') {
           statusBox.textContent = 'Instância criada com sucesso! Atualizando página...';
@@ -826,7 +855,7 @@ function registerInstancesRoutes(api) {
       const msg = document.getElementById('status-msg');
       if (msg) msg.textContent = 'Recriando instância na WhatsGoAPI...';
       try {
-        const r = await fetch('/recreate/' + botId + authQuery, { credentials: 'same-origin' });
+        const r = await call('/recreate/' + botId);
         const d = await r.json();
         if (d.status === 'ok') {
           if (msg) msg.textContent = 'Instância recriada com sucesso! Atualizando página...';
@@ -846,7 +875,7 @@ function registerInstancesRoutes(api) {
       const msg = document.getElementById('status-msg');
       if (msg) msg.textContent = 'Desconectando...';
       try {
-        const r = await fetch('/logout/' + botId + authQuery, { credentials: 'same-origin' });
+        const r = await call('/logout/' + botId);
         const d = await r.json();
         if (d.status === 'ok') { window.location.reload(); }
         else { if (msg) msg.textContent = 'Erro ao desconectar.'; }
@@ -955,7 +984,7 @@ function registerInstancesRoutes(api) {
     async function loadConfig() {
       configStatus('');
       try {
-        const r = await fetch('/qrcode-config/' + botId + authQuery, { credentials: 'same-origin' });
+        const r = await call('/qrcode-config/' + botId);
         const d = await r.json().catch(function () { return {}; });
         if (!r.ok) {
           configStatus(d.message || 'Não foi possível carregar a configuração.', 'error');
@@ -977,9 +1006,8 @@ function registerInstancesRoutes(api) {
       if (btn) btn.disabled = true;
       configStatus('Salvando...');
       try {
-        const r = await fetch('/qrcode-config/' + botId + authQuery, {
+        const r = await call('/qrcode-config/' + botId, {
           method: 'POST',
-          credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patch)
         });
@@ -987,8 +1015,14 @@ function registerInstancesRoutes(api) {
         if (!r.ok) {
           configStatus((d.field ? d.field + ': ' : '') + (d.message || 'Não foi possível salvar.'), 'error');
         } else {
+          if (patch.managementPW) useNewPassword(patch.managementPW);
           renderConfig(d);
-          configStatus('Configuração salva e aplicada.', 'ok');
+          configStatus(
+            patch.managementPW
+              ? 'Configuração salva e aplicada. Ao recarregar a página, entre com a senha nova.'
+              : 'Configuração salva e aplicada.',
+            'ok'
+          );
         }
       } catch(e) {
         configStatus('Erro de rede ao salvar.', 'error');

@@ -123,6 +123,7 @@ class WhatsAppBotGo {
 
 		// Acesso pelo painel por terceiros
 		this.privado = options.privado ?? false;
+		this.blockRemovedores = options.blockRemovedores;
 		this.extras = options.extras || {};
 		this.managementUser = options.managementUser ?? process.env.BOTAPI_USER ?? "admin";
 		this.managementPW = options.managementPW ?? process.env.BOTAPI_PASSWORD ?? "batata123";

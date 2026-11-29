@@ -139,16 +139,18 @@ async function main() {
 		);
 		console.log("✓ /qrcode quando DESCONECTADO exibe connect-area, QR code, botões e descrição");
 
-		console.log("\n5. O parser de pareamento só aceita código de pareamento...");
-		assert.strictEqual(pairingCode("AB12CD"), "AB12CD");
-		assert.strictEqual(pairingCode(" AB12cd "), "AB12cd");
+		console.log("\n5. O parser de pareamento só aceita o código de 8 caracteres XXXX-XXXX...");
+		assert.strictEqual(pairingCode("AB12-C3D4"), "AB12-C3D4");
 		assert.strictEqual(pairingCode("ABCD-1234"), "ABCD-1234", "formato da WhatsGoAPI (whatsmeow)");
-		assert.strictEqual(pairingCode("ABCD1234"), "ABCD1234");
-		assert.strictEqual(pairingCode("https://wa.me/5511999990001?code=AB12CD"), "");
+		assert.strictEqual(pairingCode(" ab12-c3d4 "), "ab12-c3d4");
+		assert.strictEqual(pairingCode("AB12C3D4"), "AB12-C3D4", "sem hífen sai como XXXX-XXXX");
+		assert.strictEqual(pairingCode("AB12CD"), "", "6 caracteres não é código de pareamento");
+		assert.strictEqual(pairingCode("https://wa.me/5511999990001?code=AB12-C3D4"), "");
 		assert.strictEqual(pairingCode("2@AbCdEf123,XyZ456,QwE789="), "");
 		assert.strictEqual(pairingCode("ABCD-12345"), "");
-		assert.strictEqual(pairingCode("AB12C"), "");
-		assert.strictEqual(pairingCode("AB12CD-"), "");
+		assert.strictEqual(pairingCode("AB1-2C3D4"), "");
+		assert.strictEqual(pairingCode("AB12C3D"), "");
+		assert.strictEqual(pairingCode("AB12-C3D4-"), "");
 		assert.strictEqual(pairingCode(""), "");
 		assert.strictEqual(pairingCode(undefined), "");
 		assert.deepStrictEqual(
@@ -159,7 +161,10 @@ async function main() {
 			}),
 			{ type: "qr_update", code: "", qrCode: "base64" }
 		);
-		assert.deepStrictEqual(sanitizePairing({ pairingCode: "AB12CD" }), { pairingCode: "AB12CD" });
+		assert.deepStrictEqual(sanitizePairing({ pairingCode: "AB12C3D4" }), {
+			pairingCode: "AB12-C3D4"
+		});
+		assert.deepStrictEqual(sanitizePairing({ pairingCode: "AB12CD" }), { pairingCode: "" });
 		assert.deepStrictEqual(sanitizePairing({ type: "connected" }), { type: "connected" });
 		console.log("✓ link e código fora do formato viram 'sem código'; a página mostra a espera");
 
