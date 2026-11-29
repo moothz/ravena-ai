@@ -267,7 +267,9 @@ async function main() {
 		assert.strictEqual(fakeAlfa.ignorePV, true);
 		console.log("✓ salvo no arquivo e aplicado na instância em tempo real");
 
-		console.log("\n[7] blockRemovedores aparece na comunitária e na privada, ligado por padrão");
+		console.log(
+			"\n[7] blockRemovedores aparece na comunitária e na privada, ligado por padrão só na comunitária"
+		);
 		const betaLeitura = await axios.get(`${base}/qrcode-config/ravena-beta`, admin);
 		const gamaLeitura = await axios.get(`${base}/qrcode-config/ravena-gama`, admin);
 		for (const leitura of [betaLeitura, gamaLeitura]) {
@@ -275,22 +277,31 @@ async function main() {
 				leitura.data.fields.some((f) => f.key === "blockRemovedores"),
 				"campo na página"
 			);
-			assert.strictEqual(leitura.data.values.blockRemovedores, true, "sem o campo salvo, bane");
 		}
-		assert.strictEqual(removalPunishment(fakeGama), "full");
-		const gamaDesligou = await axios.post(
+		assert.strictEqual(
+			betaLeitura.data.values.blockRemovedores,
+			true,
+			"comunitária sem o campo salvo bane"
+		);
+		assert.strictEqual(
+			gamaLeitura.data.values.blockRemovedores,
+			false,
+			"privada sem o campo salvo não bane"
+		);
+		assert.strictEqual(removalPunishment(fakeGama), "none");
+		const gamaLigou = await axios.post(
 			`${base}/qrcode-config/ravena-gama`,
-			{ blockRemovedores: false },
+			{ blockRemovedores: true },
 			as("gestor-gama", "senha-gama-123")
 		);
-		assert.strictEqual(gamaDesligou.status, 200);
-		assert.strictEqual(gamaDesligou.data.values.blockRemovedores, false);
+		assert.strictEqual(gamaLigou.status, 200);
+		assert.strictEqual(gamaLigou.data.values.blockRemovedores, true);
 		assert.strictEqual(
 			(await readFixture()).find((b) => b.nome === "ravena-gama").blockRemovedores,
-			false
+			true
 		);
-		assert.strictEqual(removalPunishment(fakeGama), "invites", "a punição segue o que foi salvo");
-		console.log("✓ o gerente da privada desliga o bloqueio, fica salvo e a punição obedece");
+		assert.strictEqual(removalPunishment(fakeGama), "full", "a punição segue o que foi salvo");
+		console.log("✓ o gerente da privada liga o bloqueio, fica salvo e a punição obedece");
 
 		console.log("\n[8] Trocar a senha da página pela página passa a valer na hora");
 		const trocou = await axios.post(
