@@ -120,6 +120,34 @@ async function main() {
 	assert.ok(tabelaReplies.length > 0, "Deve responder ao comando !bicho tabela");
 	assert.match(tabelaReplies[0].content, /TABELA OFICIAL/i);
 	assert.match(tabelaReplies[0].content, /Jacaré/i);
+	// Sem chatId o bot real descarta a resposta e só a reação aparece
+	assert.strictEqual(tabelaReplies[0].chatId, testGroup, "a resposta precisa ir para o grupo");
+	assert.ok(tabelaReplies[0].isValid(), "a resposta precisa ser uma ReturnMessage válida");
+	bot.resetCapture();
+
+	// 6.1b !bicho-info
+	const msgInfo = createMessage({
+		content: "!bicho-info",
+		group: testGroup,
+		author: `${testUser}@s.whatsapp.net`,
+		authorName: "Apostador1"
+	});
+	await eventHandler.commandHandler.processCommand(bot, msgInfo, "bicho-info", [], null);
+	const infoReply = bot.capturedMessages[0];
+	assert.ok(infoReply?.isValid(), "!bicho-info deve responder com mensagem válida");
+	assert.match(infoReply.content, /COMO FUNCIONA/);
+	assert.match(infoReply.content, /paga 18x, chance 4%, retorno médio 72%/);
+	assert.match(infoReply.content, /chance de acertar ao menos um 18,46%/);
+	bot.resetCapture();
+
+	// Em PV a resposta vai para o autor
+	const msgPv = createMessage({
+		content: "!bicho",
+		author: `${testUser}@s.whatsapp.net`,
+		authorName: "Apostador1"
+	});
+	await eventHandler.commandHandler.processCommand(bot, msgPv, "bicho", [], null);
+	assert.strictEqual(bot.capturedMessages[0]?.chatId, `${testUser}@s.whatsapp.net`);
 	bot.resetCapture();
 
 	// 6.2 !bicho resultado
