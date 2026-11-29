@@ -1,8 +1,8 @@
-const CODE_RE = /^(?:[A-Za-z0-9]{6}|[A-Za-z0-9]{4}-?[A-Za-z0-9]{4})$/;
+const CODE_RE = /^([A-Za-z0-9]{4})-?([A-Za-z0-9]{4})$/;
 
 function pairingCode(value) {
-	const code = typeof value === "string" ? value.trim() : "";
-	return CODE_RE.test(code) ? code : "";
+	const match = typeof value === "string" ? CODE_RE.exec(value.trim()) : null;
+	return match ? `${match[1]}-${match[2]}` : "";
 }
 
 function sanitizePairing(data) {

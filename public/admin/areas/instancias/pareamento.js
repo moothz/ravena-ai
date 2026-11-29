@@ -253,8 +253,7 @@ export async function renderPareamento(root, ctx, bot) {
 			qrWait.hidden = true;
 		}
 		const arrived = String(d.pairingCode || d.code || "");
-		if (/^(?:[A-Za-z0-9]{6}|[A-Za-z0-9]{4}-?[A-Za-z0-9]{4})$/.test(arrived))
-			shownPairCode = arrived;
+		if (arrived) shownPairCode = arrived;
 		pairCode.textContent = shownPairCode || "Aguardando código…";
 		pairCode.classList.toggle("waiting", !shownPairCode);
 	};

@@ -708,7 +708,7 @@ function registerInstancesRoutes(api) {
       const pc = document.getElementById('pairing-code');
       if (!pc) return;
       const arrived = d.pairingCode || d.code || '';
-      if (/^(?:[A-Za-z0-9]{6}|[A-Za-z0-9]{4}-?[A-Za-z0-9]{4})$/.test(arrived)) pairCode = arrived;
+      if (arrived) pairCode = arrived;
       pc.textContent = pairCode || 'Aguardando código...';
       pc.classList.toggle('waiting', !pairCode);
     }
