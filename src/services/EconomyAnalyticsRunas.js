@@ -139,6 +139,7 @@ function classifyRunasTx(row) {
 			break;
 		case "WITHDRAW":
 		case "STORE_BUY":
+		case "BICHO_BET":
 		case "TRANSFER_OUT":
 			dir = -1;
 			break;

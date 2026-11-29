@@ -81,6 +81,9 @@ const MAPPING = {
 		"STORE_BUY:fishing": "destruction", // iscas de pesca
 		"BONUS:donor_bonus": "creation", // DonorBonusService
 		"BONUS:slots_prize": "creation", // SlotsGame
+		"BICHO_BET:bicho": "destruction", // aposta no Jogo do Bicho (BichoService)
+		"BONUS:bicho_prize": "creation", // prêmio do Jogo do Bicho
+		"BONUS:bicho_refund": "creation", // estorno de aposta que não foi registrada
 		"BONUS:bonus": "creation", // creditRunas com recordTransaction sem source
 		"ADMIN_ADJUST:admin": "creation", // adminSetUserRunas (diferença com sinal)
 		"TRANSFER_IN:market": "transfer",
@@ -132,6 +135,9 @@ const LABELS = {
 		"STORE_BUY:fishing": "Loja: iscas",
 		"BONUS:donor_bonus": "Bônus de doador",
 		"BONUS:slots_prize": "Prêmio dos slots",
+		"BICHO_BET:bicho": "Jogo do Bicho: aposta",
+		"BONUS:bicho_prize": "Jogo do Bicho: prêmio",
+		"BONUS:bicho_refund": "Jogo do Bicho: aposta estornada",
 		"BONUS:bonus": "Bônus",
 		"ADMIN_ADJUST:admin": "Ajuste de admin",
 		"TRANSFER_IN:market": "Mercado: recebido de jogador",
