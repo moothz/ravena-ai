@@ -32,7 +32,11 @@ const USER_INPUT_SEGMENTS = [
 		to: "$1{user}/{tag}"
 	},
 	{ host: /(^|\.)reng\.ar$/i, path: /^(\/api\/rank\/)[^/]+(?:\/[^/]+)?/i, to: "$1{user}/{tag}" },
-	{ host: /(^|\.)wdapi2\.com\.br$/i, path: /^(\/consulta\/)[^/]+(?:\/[^/]+)?/i, to: "$1{placa}/***" },
+	{
+		host: /(^|\.)wdapi2\.com\.br$/i,
+		path: /^(\/consulta\/)[^/]+(?:\/[^/]+)?/i,
+		to: "$1{placa}/***"
+	},
 	{ path: /^(\/manage\/)[^/]+/i, to: "$1{token}" },
 	{ path: /^(\/api\/donates\/detail\/)[^/]+/i, to: "$1{user}" }
 ];

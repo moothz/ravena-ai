@@ -53,11 +53,7 @@ function unidade() {
 			"api.telegram.org",
 			"/bot***/sendMessage"
 		],
-		[
-			"/account/displayName/NickFicticio",
-			"outro.exemplo",
-			"/account/displayName/NickFicticio"
-		]
+		["/account/displayName/NickFicticio", "outro.exemplo", "/account/displayName/NickFicticio"]
 	];
 	for (const [entrada, host, esperado] of casos) {
 		assert.strictEqual(sanitizePath(entrada, host), esperado, `${host || "entrada"} ${entrada}`);
