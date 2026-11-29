@@ -271,7 +271,8 @@ class BotAPI {
 	 *    - GET  /classic, /legado                  -> Dashboard clássico/legado
 	 *    - GET  /admin, /admin.html                -> Painel de admin unificado (experimental)
 	 *    - GET  /dashboard, /dashboard.html        -> Redirecionamento para /instances
-	 *    - GET  /logout                            -> Limpeza de cookie de sessão de admin
+	 *    - GET  /logout                            -> Página com o botão de sair do admin
+	 *    - POST /logout                            -> Limpeza de cookie de sessão de admin
 	 *    - GET  /health                            -> Verificação de saúde em tempo real (RAM)
 	 *    - GET  /502                               -> Tela de manutenção/status offline
 	 *    - GET  /manage/:token                     -> Painel web de gerenciamento de grupo
@@ -910,6 +911,7 @@ class BotAPI {
 					this.webhookServer.close(() => {
 						this.webhookLogger.info("Webhook Server stopped");
 					});
+					this.webhookServer.closeAllConnections?.();
 				} catch (e) {}
 			}
 
@@ -921,11 +923,13 @@ class BotAPI {
 			this.destroy();
 
 			try {
-				this.server.close(() => {
+				const server = this.server;
+				server.close(() => {
 					this.logger.info("Servidor API parado");
 					this.server = null;
 					resolve();
 				});
+				server.closeAllConnections?.();
 			} catch (error) {
 				this.logger.error("Erro ao parar servidor API:", error);
 				reject(error);

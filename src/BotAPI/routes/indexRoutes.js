@@ -3,7 +3,7 @@ const fs = require("fs").promises;
 const express = require("express");
 const storageService = require("../../services/StorageService");
 const { getCommunityLinks } = require("../../utils/communityLinks");
-const { ADMIN_CSP } = require("../middleware/security");
+const { ADMIN_CSP, isCrossOrigin } = require("../middleware/security");
 const telemetry = require("../../telemetry");
 
 function isPlainFileName(name) {
@@ -25,7 +25,8 @@ function isPlainFileName(name) {
  * Rotas registradas:
  * - GET  /classic, /legado            - Dashboard clássico/legado
  * - GET  /dashboard, /dashboard.html  - Redireciona para /instances
- * - GET  /logout                      - Encerra sessão de admin
+ * - GET  /logout                      - Página com o botão para encerrar a sessão de admin
+ * - POST /logout                      - Encerra a sessão de admin (só da própria origem)
  * - GET  /, /os, /index.html          - Homepage desktop OS com suporte a ?admin
  * - GET  /health                      - Verificação de saúde em tempo real dos bots
  * - GET  /502                         - Pré-visualização da página de erro 502/manutenção
@@ -123,13 +124,22 @@ const LEGACY_ADMIN_ALIASES = {
 	"/groups-dossier.html": "/groups-dossier"
 };
 
+const LOGOUT_PAGE = `<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sair</title></head>
+<body style="font-family:sans-serif;display:flex;justify-content:center;padding-top:15vh">
+<form method="post" action="/logout"><button type="submit" style="font-size:1.1rem;padding:.6rem 1.4rem">Encerrar sessão de administrador</button></form>
+</body>
+</html>`;
+
 /**
- * Middleware: GET/HEAD numa tela antiga do mapa → 302 para /admin#/<área>, preservando ?auth=
- * (o /admin cria a sessão e tira a credencial da barra de endereço).
+ * Middleware: GET/HEAD numa tela antiga do mapa → 302 para /admin#/<área>. A credencial de
+ * ?auth= nunca vai para o Location: se for válida, a sessão é criada aqui mesmo no cookie.
  * @param {Object<string, string>} [map] - padrão: LEGACY_ADMIN_REDIRECTS (lido a cada pedido)
+ * @param {{ isAdmin?: Function, setAdminSessionCookie?: Function }} [api]
  * @returns {import("express").RequestHandler}
  */
-function createLegacyAdminRedirect(map = LEGACY_ADMIN_REDIRECTS) {
+function createLegacyAdminRedirect(map = LEGACY_ADMIN_REDIRECTS, api = {}) {
 	return (req, res, next) => {
 		if (req.method !== "GET" && req.method !== "HEAD") return next();
 		const raw = req.path.length > 1 ? req.path.replace(/\/+$/, "") : req.path;
@@ -138,9 +148,11 @@ function createLegacyAdminRedirect(map = LEGACY_ADMIN_REDIRECTS) {
 		const q = req.query || {};
 		if (q.legado === "1") return next();
 		const target = String(map[canonical]).replace(/^#?\/?/, "");
-		const auth = typeof q.auth === "string" && q.auth ? `?auth=${encodeURIComponent(q.auth)}` : "";
+		if (q.auth && typeof api.isAdmin === "function" && api.isAdmin(req)) {
+			api.setAdminSessionCookie?.(res);
+		}
 		res.setHeader("Cache-Control", "no-store");
-		return res.redirect(302, `/admin${auth}#/${target}`);
+		return res.redirect(302, `/admin#/${target}`);
 	};
 }
 
@@ -220,7 +232,7 @@ function registerIndexRoutes(api) {
 
 	// Telas antigas que já viraram área nativa do /admin (ver LEGACY_ADMIN_REDIRECTS). Antes de
 	// tudo: as rotas explícitas abaixo e o express.static de public/ também servem essas telas.
-	app.use(createLegacyAdminRedirect());
+	app.use(createLegacyAdminRedirect(LEGACY_ADMIN_REDIRECTS, api));
 
 	// Rota para o dashboard clássico legado
 	app.get(["/classic", "/legado"], (req, res) => {
@@ -240,19 +252,24 @@ function registerIndexRoutes(api) {
 		res.sendFile(path.join(__dirname, "../../../public/instances.html"));
 	});
 
-	// Rota para encerrar sessão de administrador
+	// Encerrar a sessão de admin só por POST da própria origem: um link de outro site não desloga.
 	app.get("/logout", (req, res) => {
+		res.setHeader("Cache-Control", "no-store");
+		res.type("html").send(LOGOUT_PAGE);
+	});
+
+	app.post("/logout", (req, res) => {
+		if (isCrossOrigin(req)) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "cross_origin" });
+			return res.status(403).json({ status: "error", message: "Origem recusada" });
+		}
 		api.clearAdminSessionCookie(res);
-		res.redirect("/");
+		res.setHeader("Cache-Control", "no-store");
+		return res.redirect(303, "/");
 	});
 
 	// Handler para index com suporte a parâmetro ?admin e manutenção de sessão
 	const handleIndex = (req, res, next) => {
-		if (req.query && "logout" in req.query) {
-			api.clearAdminSessionCookie(res);
-			return res.redirect(req.path || "/");
-		}
-
 		const wantsAdmin = req.query && "admin" in req.query;
 
 		if (wantsAdmin) {
