@@ -1053,6 +1053,9 @@ function registerInstancesRoutes(api) {
 	});
 
 	app.post("/qrcode-config/:botId", api.authenticateBasic, api.strictLimiter, async (req, res) => {
+		if (!req.is("application/json")) {
+			return refuseConfig(res, "invalid_body", { message: "Envie a configuração em JSON." });
+		}
 		const { botId } = req.params;
 		const { liveBot, phoneNumber } = managerConfigTarget(botId);
 		try {

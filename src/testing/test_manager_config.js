@@ -171,6 +171,13 @@ async function main() {
 		const vazio = await axios.post(`${base}/qrcode-config/ravena-alfa`, {}, gestorAlfa);
 		assert.strictEqual(vazio.status, 400);
 		assert.strictEqual(vazio.data.reason, "empty_patch");
+		const formulario = await axios.post(
+			`${base}/qrcode-config/ravena-alfa`,
+			new URLSearchParams({ managementPW: "senha-de-outro-site" }).toString(),
+			{ ...gestorAlfa, headers: { "Content-Type": "application/x-www-form-urlencoded" } }
+		);
+		assert.strictEqual(formulario.status, 400, "formulário de outro site não troca a senha");
+		assert.strictEqual(formulario.data.reason, "invalid_body");
 		assert.deepStrictEqual(await readFixture(), antes, "bots.json intocado nas recusas");
 		console.log("✓ field_not_allowed, invalid_value e empty_patch recusados sem gravar");
 
