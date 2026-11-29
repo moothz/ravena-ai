@@ -13,11 +13,12 @@
 const Command = require("../models/Command");
 const ReturnMessage = require("../models/ReturnMessage");
 const BichoService = require("../services/BichoService");
+const AdminUtils = require("../utils/AdminUtils");
 const { ANIMALS } = require("../services/bichoRules");
 
 const bichoService = BichoService.getInstance();
 
-async function handleBicho(bot, message, args) {
+async function handleBicho(bot, message, args, group) {
 	const userId = message.author;
 	const userName = message.authorName;
 	const groupId = message.group;
@@ -62,7 +63,7 @@ async function handleBicho(bot, message, args) {
 		return handleResultado(bot, message);
 	}
 	if (["avisos", "notificacao", "notificacoes"].includes(sub)) {
-		return handleAvisos(bot, message, args.slice(1));
+		return handleAvisos(bot, message, args.slice(1), group);
 	}
 
 	// É uma aposta!
@@ -146,7 +147,7 @@ async function handleResultado(bot, message) {
 	return [new ReturnMessage({ content: txt, options: { quotedMessageId: message.id } })];
 }
 
-async function handleAvisos(bot, message, subArgs) {
+async function handleAvisos(bot, message, subArgs, group) {
 	const isGroup =
 		message.group &&
 		(message.group.includes("@g.us") ||
@@ -156,6 +157,18 @@ async function handleAvisos(bot, message, subArgs) {
 		return [
 			new ReturnMessage({
 				content: "Os avisos automáticos só podem ser configurados dentro de grupos.",
+				options: { quotedMessageId: message.id }
+			})
+		];
+	}
+
+	// `!bicho avisos` não passa pelo adminOnly do `!bicho-avisos`: confere aqui
+	const chat = await message.origin.getChat().catch(() => null);
+	const isAdmin = await AdminUtils.getInstance().isAdmin(message.author, group, chat, bot);
+	if (!isAdmin) {
+		return [
+			new ReturnMessage({
+				content: "Só administradores do grupo podem ligar ou desligar os avisos do Jogo do Bicho.",
 				options: { quotedMessageId: message.id }
 			})
 		];
@@ -225,7 +238,7 @@ const commands = [
 		usage: "!bicho-avisos <on|off>",
 		category: "jogos",
 		adminOnly: true,
-		method: (bot, msg, args) => handleAvisos(bot, msg, args)
+		method: (bot, msg, args, group) => handleAvisos(bot, msg, args, group)
 	})
 ];
 

@@ -148,6 +148,115 @@ async function main() {
 	assert.match(apostasReplies[0].content, /SUAS ÚLTIMAS APOSTAS/i);
 	bot.resetCapture();
 
+	// 6.4 !bicho avisos on sem ser admin do grupo não liga os avisos
+	const msgAvisos = createMessage({
+		content: "!bicho avisos on",
+		group: testGroup,
+		author: `${testUser}@s.whatsapp.net`,
+		authorName: "Apostador1"
+	});
+	await eventHandler.commandHandler.processCommand(bot, msgAvisos, "bicho", ["avisos", "on"], null);
+	assert.match(bot.capturedMessages[0]?.content || "", /Só administradores/i);
+	const sub = await database.dbGet(
+		"bicho",
+		"SELECT enabled FROM bicho_subscriptions WHERE group_id = ?",
+		[testGroup]
+	);
+	assert.ok(!sub, "não-admin não pode inscrever o grupo nos avisos");
+	bot.resetCapture();
+
+	// 7. Extração reservada: aposta recusada e prêmio pago uma vez só, mesmo com duas execuções
+	const { getAnimalForNumber } = require("../services/bichoRules");
+	const fixedPrizes = ["1257", "0001", "0005", "0009", "0013"].map((number, i) => {
+		const { ten, animal } = getAnimalForNumber(number);
+		return {
+			prize: i + 1,
+			number,
+			ten,
+			group: animal.group,
+			animalName: animal.name,
+			animalEmoji: animal.emoji
+		};
+	});
+	const futureDate = "2099-01-01";
+	const realTarget = bichoService.calculateTargetDrawDate.bind(bichoService);
+	bichoService.calculateTargetDrawDate = () => ({ drawDate: futureDate, isToday: false });
+
+	const winner = "5511999990003";
+	await database.dbRun(
+		"bank",
+		"INSERT INTO bank_accounts (user_id, runas, total_deposited_runas, total_withdrawn_runas, created_at, updated_at) VALUES (?, 100000, 100000, 0, ?, ?) ON CONFLICT(user_id) DO UPDATE SET runas = 100000",
+		[winner, Date.now(), Date.now()]
+	);
+	const winBet = await bichoService.placeBet({
+		userId: winner,
+		userName: "Sortudo",
+		groupId: testGroup,
+		rawArgs: ["jacare", "1000"]
+	});
+	assert.strictEqual(winBet.success, true, winBet.error);
+	await database.dbRun(
+		"bicho",
+		"INSERT INTO bicho_draws (draw_date, prizes_json, status, created_at, executed_at) VALUES (?, ?, 'RUNNING', ?, ?)",
+		[futureDate, JSON.stringify(fixedPrizes), Date.now(), Date.now()]
+	);
+
+	const lateBet = await bichoService.placeBet({
+		userId: winner,
+		userName: "Sortudo",
+		groupId: testGroup,
+		rawArgs: ["jacare", "1000"]
+	});
+	assert.strictEqual(lateBet.success, false, "aposta numa extração já reservada é recusada");
+	assert.strictEqual((await bankService.getAccount(winner)).runas, 99000, "recusa não debita");
+
+	const [runA, runB] = await Promise.all([
+		bichoService.runDraw(futureDate),
+		bichoService.runDraw(futureDate)
+	]);
+	assert.strictEqual(
+		(await bankService.getAccount(winner)).runas,
+		99000 + 18000,
+		"prêmio de grupo na cabeça (18x) pago uma vez só"
+	);
+	assert.strictEqual([runA, runB].filter((r) => !r.alreadyRun).length, 1, "uma execução fecha");
+	assert.strictEqual(runA.prizes[0].number, "1257", "usa os prêmios guardados na reserva");
+	const closedDraw = await database.dbGet(
+		"bicho",
+		"SELECT status, total_payout, winners_count FROM bicho_draws WHERE draw_date = ?",
+		[futureDate]
+	);
+	assert.strictEqual(closedDraw.status, "COMPLETED");
+	assert.strictEqual(closedDraw.total_payout, 18000);
+	assert.strictEqual(closedDraw.winners_count, 1);
+
+	// 8. Extração perdida (bot fora do ar no horário) é liquidada pela rotina de pendentes
+	await database.dbRun(
+		"bicho",
+		"INSERT INTO bicho_bets (draw_date, user_id, modality, scope, pick, amount, status, created_at) VALUES ('2000-01-01', ?, 'grupo', 'cabeca', '15', 1000, 'OPEN', ?)",
+		[winner, Date.now()]
+	);
+	await bichoService.settlePendingDraws();
+	const stale = await database.dbGet(
+		"bicho",
+		"SELECT COUNT(*) AS n FROM bicho_bets WHERE draw_date = '2000-01-01' AND status = 'OPEN'",
+		[]
+	);
+	assert.strictEqual(stale.n, 0, "aposta de extração passada não fica aberta");
+	bichoService.calculateTargetDrawDate = realTarget;
+
+	// 9. Configuração inválida do /admin é recusada
+	await assert.rejects(
+		bichoService.updateConfig({ cutoffHour: 19, cutoffMinute: 30 }),
+		/antes do horário do sorteio/
+	);
+	await assert.rejects(
+		bichoService.updateConfig({ multipliers: { grupo: "abc" } }),
+		/maiores que zero/
+	);
+	await assert.rejects(bichoService.updateConfig({ maxBetsPerDraw: 0 }), /inteiro maior que zero/);
+	assert.strictEqual((await bichoService.getConfig()).multipliers.grupo, 18);
+
 	console.log("Todos os testes de test_bicho_game.js passaram com sucesso!");
 }
 

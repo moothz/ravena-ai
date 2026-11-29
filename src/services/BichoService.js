@@ -16,11 +16,19 @@ const { parseBetArgs, generateDrawNumbers, evaluateBet } = require("./bichoRules
 const logger = new Logger("bicho-service");
 const dbName = "bicho";
 
+// Hora/minuto salvos como texto: 0 vale, vazio ou inválido volta ao padrão
+const clockValue = (raw, fallback) => {
+	const n = Number(raw);
+	return raw === undefined || raw === null || raw === "" || !Number.isInteger(n) ? fallback : n;
+};
+
 class BichoService {
 	constructor() {
 		this.database = Database.getInstance();
 		this.bankService = BankService;
 		this.cronTasks = [];
+		this.cronGeneration = 0;
+		this.betLocks = new Map();
 		this._initDatabase();
 		this._setupCron();
 	}
@@ -134,10 +142,10 @@ class BichoService {
 			maxBet: Number(map.max_bet) || BICHO_LIMITS.maxBet,
 			maxPayoutMultiplier: Number(map.max_payout_multiplier) || BICHO_LIMITS.maxPayoutMultiplier,
 			maxBetsPerDraw: Number(map.max_bets_per_draw) || BICHO_LIMITS.maxBetsPerDraw,
-			drawHour: Number(map.draw_hour) ?? BICHO_LIMITS.drawHour,
-			drawMinute: Number(map.draw_minute) ?? BICHO_LIMITS.drawMinute,
-			cutoffHour: Number(map.cutoff_hour) ?? BICHO_LIMITS.cutoffHour,
-			cutoffMinute: Number(map.cutoff_minute) ?? BICHO_LIMITS.cutoffMinute,
+			drawHour: clockValue(map.draw_hour, BICHO_LIMITS.drawHour),
+			drawMinute: clockValue(map.draw_minute, BICHO_LIMITS.drawMinute),
+			cutoffHour: clockValue(map.cutoff_hour, BICHO_LIMITS.cutoffHour),
+			cutoffMinute: clockValue(map.cutoff_minute, BICHO_LIMITS.cutoffMinute),
 			multipliers: {
 				grupo: Number(map.mult_grupo) || BICHO_MULTIPLIERS.grupo,
 				dezena: Number(map.mult_dezena) || BICHO_MULTIPLIERS.dezena,
@@ -153,26 +161,58 @@ class BichoService {
 	 */
 	async updateConfig(patch = {}, updatedBy = "admin") {
 		const current = await this.getConfig();
-		const next = { ...current, ...patch };
+		const pick = (value, fallback) =>
+			value === undefined || value === null || value === "" ? fallback : Number(value);
+		const mults = patch.multipliers || {};
+		const next = {
+			active: patch.active === undefined ? current.active : patch.active === true,
+			minBet: pick(patch.minBet, current.minBet),
+			maxBet: pick(patch.maxBet, current.maxBet),
+			maxPayoutMultiplier: pick(patch.maxPayoutMultiplier, current.maxPayoutMultiplier),
+			maxBetsPerDraw: pick(patch.maxBetsPerDraw, current.maxBetsPerDraw),
+			drawHour: pick(patch.drawHour, current.drawHour),
+			drawMinute: pick(patch.drawMinute, current.drawMinute),
+			cutoffHour: pick(patch.cutoffHour, current.cutoffHour),
+			cutoffMinute: pick(patch.cutoffMinute, current.cutoffMinute),
+			multipliers: {
+				grupo: pick(mults.grupo, current.multipliers.grupo),
+				dezena: pick(mults.dezena, current.multipliers.dezena),
+				centena: pick(mults.centena, current.multipliers.centena),
+				milhar: pick(mults.milhar, current.multipliers.milhar),
+				cercadoDivisor: pick(mults.cercadoDivisor, current.multipliers.cercadoDivisor)
+			}
+		};
 
 		// Validações
-		if (next.minBet <= 0 || next.maxBet < next.minBet) {
+		const positives = [
+			next.minBet,
+			next.maxBet,
+			next.maxPayoutMultiplier,
+			...Object.values(next.multipliers)
+		];
+		if (!positives.every((v) => Number.isFinite(v) && v > 0)) {
+			throw new Error("Apostas, teto e cotações devem ser números maiores que zero.");
+		}
+		if (next.maxBet < next.minBet) {
 			throw new Error("A aposta mínima deve ser positiva e menor ou igual à aposta máxima.");
 		}
-		if (next.drawHour < 0 || next.drawHour > 23 || next.drawMinute < 0 || next.drawMinute > 59) {
+		if (!Number.isInteger(next.maxBetsPerDraw) || next.maxBetsPerDraw < 1) {
+			throw new Error("O limite de apostas por extração deve ser um inteiro maior que zero.");
+		}
+		const isClock = (h, m) =>
+			Number.isInteger(h) && Number.isInteger(m) && h >= 0 && h <= 23 && m >= 0 && m <= 59;
+		if (!isClock(next.drawHour, next.drawMinute)) {
 			throw new Error("Horário do sorteio inválido.");
 		}
-		if (
-			next.cutoffHour < 0 ||
-			next.cutoffHour > 23 ||
-			next.cutoffMinute < 0 ||
-			next.cutoffMinute > 59
-		) {
+		if (!isClock(next.cutoffHour, next.cutoffMinute)) {
 			throw new Error("Horário de corte das apostas inválido.");
+		}
+		if (next.cutoffHour * 60 + next.cutoffMinute >= next.drawHour * 60 + next.drawMinute) {
+			throw new Error("O corte das apostas precisa ser antes do horário do sorteio, no mesmo dia.");
 		}
 
 		const entries = [
-			["active", String(next.active !== false)],
+			["active", String(next.active)],
 			["min_bet", String(next.minBet)],
 			["max_bet", String(next.maxBet)],
 			["max_payout_multiplier", String(next.maxPayoutMultiplier)],
@@ -181,14 +221,11 @@ class BichoService {
 			["draw_minute", String(next.drawMinute)],
 			["cutoff_hour", String(next.cutoffHour)],
 			["cutoff_minute", String(next.cutoffMinute)],
-			["mult_grupo", String(next.multipliers?.grupo || current.multipliers.grupo)],
-			["mult_dezena", String(next.multipliers?.dezena || current.multipliers.dezena)],
-			["mult_centena", String(next.multipliers?.centena || current.multipliers.centena)],
-			["mult_milhar", String(next.multipliers?.milhar || current.multipliers.milhar)],
-			[
-				"mult_cercado_divisor",
-				String(next.multipliers?.cercadoDivisor || current.multipliers.cercadoDivisor)
-			]
+			["mult_grupo", String(next.multipliers.grupo)],
+			["mult_dezena", String(next.multipliers.dezena)],
+			["mult_centena", String(next.multipliers.centena)],
+			["mult_milhar", String(next.multipliers.milhar)],
+			["mult_cercado_divisor", String(next.multipliers.cercadoDivisor)]
 		];
 
 		const now = Date.now();
@@ -264,200 +301,244 @@ class BichoService {
 		return await telemetry.withSpan(
 			"bicho bet.place",
 			{
-				"ravena.user.id": telemetry.userIdAttr(userId),
-				"ravena.chat.id": telemetry.chatIdAttr(groupId)
+				attributes: {
+					"ravena.user.id": telemetry.userIdAttr(userId),
+					"ravena.chat.id": telemetry.chatIdAttr(groupId)
+				}
 			},
 			async (span) => {
+				const reject = (reason, error) => {
+					const attrs = { "app.outcome": "rejected", "app.reject.reason": reason };
+					telemetry.setAttrs(attrs, span);
+					telemetry.setAttrs(attrs, telemetry.currentCommandSpan());
+					return { success: false, error };
+				};
+
 				const config = await this.getConfig();
 
 				if (!config.active) {
-					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "bicho_disabled" });
-					return {
-						success: false,
-						error: "O Jogo do Bicho está temporariamente desativado pela moderação."
-					};
+					return reject(
+						"bicho_disabled",
+						"O Jogo do Bicho está temporariamente desativado pela moderação."
+					);
 				}
 
 				const parsed = parseBetArgs(rawArgs);
 				if (parsed.error) {
-					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "invalid_args" });
-					return { success: false, error: parsed.error };
+					return reject("invalid_args", parsed.error);
 				}
 
 				const { modality, pick, amount, scope } = parsed;
 
 				if (amount < config.minBet) {
-					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "bet_below_min" });
-					return {
-						success: false,
-						error: `A aposta mínima é de ${config.minBet.toLocaleString("pt-BR")} ᚱ. Você apostou ${amount.toLocaleString("pt-BR")} ᚱ.`
-					};
+					return reject(
+						"bet_below_min",
+						`A aposta mínima é de ${config.minBet.toLocaleString("pt-BR")} ᚱ. Você apostou ${amount.toLocaleString("pt-BR")} ᚱ.`
+					);
 				}
 
 				if (amount > config.maxBet) {
-					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "bet_above_max" });
-					return {
-						success: false,
-						error: `A aposta máxima permitida por bilhete é de ${config.maxBet.toLocaleString("pt-BR")} ᚱ.`
-					};
+					return reject(
+						"bet_above_max",
+						`A aposta máxima permitida por bilhete é de ${config.maxBet.toLocaleString("pt-BR")} ᚱ.`
+					);
 				}
 
 				const cleanUser = String(userId).replace(/\D/g, "") || String(userId);
-				const { drawDate, isToday } = this.calculateTargetDrawDate(config);
 
-				// Verifica limite de apostas por usuário nesta extração
-				const userBetsCountRow = await this.database.dbGet(
-					dbName,
-					"SELECT COUNT(*) as count FROM bicho_bets WHERE user_id = ? AND draw_date = ?",
-					[cleanUser, drawDate]
-				);
-				const userBetsCount = userBetsCountRow?.count || 0;
-				if (userBetsCount >= config.maxBetsPerDraw) {
-					telemetry.setAttrs({
-						"app.outcome": "rejected",
-						"app.reject.reason": "max_bets_exceeded"
-					});
-					return {
-						success: false,
-						error: `Você já atingiu o limite de ${config.maxBetsPerDraw} apostas para a extração de ${drawDate}.`
-					};
-				}
+				// Uma aposta por vez por usuário: o limite por extração não pode ser furado com mensagens simultâneas
+				return await this._withBetLock(cleanUser, async () => {
+					const { drawDate, isToday } = this.calculateTargetDrawDate(config);
 
-				// Calcula teto e prêmio potencial máximo
-				const maxPayout = config.maxBet * config.maxPayoutMultiplier;
-				const mult = config.multipliers[modality] || 0;
-				const unitMultiplier =
-					scope === "cercado" ? mult / config.multipliers.cercadoDivisor : mult;
-				const potentialRaw = amount * unitMultiplier * (scope === "cercado" ? 5 : 1);
-				const capped = potentialRaw > maxPayout;
-				const potentialPayout = capped ? maxPayout : Math.round(potentialRaw);
-
-				// Debita as Runas atomicamente via CAS
-				try {
-					await this.bankService.debitRunas(cleanUser, amount, {
-						type: "BICHO_BET",
-						source: "bicho",
-						details: { modality, pick, scope, drawDate, amount }
-					});
-				} catch (err) {
-					telemetry.setAttrs({
-						"app.outcome": "rejected",
-						"app.reject.reason": "insufficient_balance"
-					});
-					return { success: false, error: err.message };
-				}
-
-				// Grava a aposta no banco
-				const now = Date.now();
-				let betId = null;
-				try {
-					const insertRes = await this.database.dbRun(
+					const closed = await this.database.dbGet(
 						dbName,
-						`INSERT INTO bicho_bets (draw_date, user_id, user_name, group_id, modality, scope, pick, amount, potential_payout, capped, status, created_at)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)`,
-						[
-							drawDate,
-							cleanUser,
-							userName || "Apostador",
-							groupId || "",
-							modality,
-							scope,
-							pick,
-							amount,
-							potentialPayout,
-							capped ? 1 : 0,
-							now
-						]
+						"SELECT 1 AS closed FROM bicho_draws WHERE draw_date = ?",
+						[drawDate]
 					);
-					betId = insertRes?.lastID;
-				} catch (dbErr) {
-					// Estorno de segurança se a inserção falhar
-					logger.error("Erro ao inserir aposta no bicho.db, estornando:", dbErr);
-					await this.bankService.creditRunas(cleanUser, amount, {
-						recordTransaction: true,
-						source: "bicho_refund",
-						details: { reason: "db_insert_error", error: dbErr.message }
-					});
-					telemetry.recordError(span, dbErr);
-					return {
-						success: false,
-						error: "Ocorreu um erro interno ao registrar sua aposta. O valor foi estornado."
+					if (closed) {
+						return reject(
+							"draw_closed",
+							`A extração de ${drawDate} já foi sorteada. Aposte de novo para a próxima.`
+						);
+					}
+
+					// Verifica limite de apostas por usuário nesta extração
+					const userBetsCountRow = await this.database.dbGet(
+						dbName,
+						"SELECT COUNT(*) as count FROM bicho_bets WHERE user_id = ? AND draw_date = ?",
+						[cleanUser, drawDate]
+					);
+					const userBetsCount = userBetsCountRow?.count || 0;
+					if (userBetsCount >= config.maxBetsPerDraw) {
+						return reject(
+							"max_bets_exceeded",
+							`Você já atingiu o limite de ${config.maxBetsPerDraw} apostas para a extração de ${drawDate}.`
+						);
+					}
+
+					// Calcula teto e prêmio potencial máximo
+					const maxPayout = config.maxBet * config.maxPayoutMultiplier;
+					const mult = config.multipliers[modality] || 0;
+					const unitMultiplier =
+						scope === "cercado" ? mult / config.multipliers.cercadoDivisor : mult;
+					const potentialRaw = amount * unitMultiplier * (scope === "cercado" ? 5 : 1);
+					const capped = potentialRaw > maxPayout;
+					const potentialPayout = capped ? maxPayout : Math.round(potentialRaw);
+
+					// Debita as Runas atomicamente via CAS
+					try {
+						await this.bankService.debitRunas(cleanUser, amount, {
+							type: "BICHO_BET",
+							source: "bicho",
+							details: { modality, pick, scope, drawDate, amount }
+						});
+					} catch (err) {
+						return reject("insufficient_balance", err.message);
+					}
+
+					const refund = async (reason, extra = {}) => {
+						await this.bankService.creditRunas(cleanUser, amount, {
+							recordTransaction: true,
+							source: "bicho_refund",
+							details: { reason, drawDate, ...extra }
+						});
 					};
-				}
 
-				telemetry.setAttrs({
-					"ravena.bicho.bet_id": betId,
-					"ravena.bicho.modality": modality,
-					"ravena.bicho.scope": scope,
-					"ravena.bicho.amount": amount,
-					"ravena.bicho.draw_date": drawDate
+					// Grava a aposta só se a extração ainda não começou (a reserva do sorteio é um INSERT em bicho_draws)
+					const now = Date.now();
+					let betId = null;
+					try {
+						const insertRes = await this.database.dbRun(
+							dbName,
+							`INSERT INTO bicho_bets (draw_date, user_id, user_name, group_id, modality, scope, pick, amount, potential_payout, capped, status, created_at)
+							 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?
+							 WHERE NOT EXISTS (SELECT 1 FROM bicho_draws WHERE draw_date = ?)`,
+							[
+								drawDate,
+								cleanUser,
+								userName || "Apostador",
+								groupId || "",
+								modality,
+								scope,
+								pick,
+								amount,
+								potentialPayout,
+								capped ? 1 : 0,
+								now,
+								drawDate
+							]
+						);
+						if (!insertRes || insertRes.changes !== 1) {
+							await refund("draw_closed");
+							return reject(
+								"draw_closed",
+								`A extração de ${drawDate} acabou de ser sorteada. O valor foi estornado.`
+							);
+						}
+						betId = insertRes.lastID;
+					} catch (dbErr) {
+						// Estorno de segurança se a inserção falhar
+						logger.error("Erro ao inserir aposta no bicho.db, estornando:", dbErr);
+						await refund("db_insert_error", { error: dbErr.message });
+						telemetry.recordError(span, dbErr);
+						return {
+							success: false,
+							error: "Ocorreu um erro interno ao registrar sua aposta. O valor foi estornado."
+						};
+					}
+
+					telemetry.setAttrs(
+						{
+							"ravena.bicho.bet_id": betId,
+							"ravena.bicho.modality": modality,
+							"ravena.bicho.scope": scope,
+							"ravena.bicho.amount": amount,
+							"ravena.bicho.draw_date": drawDate
+						},
+						span
+					);
+
+					return {
+						success: true,
+						betId,
+						drawDate,
+						isToday,
+						modality,
+						scope,
+						pick,
+						amount,
+						potentialPayout,
+						capped,
+						cutoffHour: config.cutoffHour,
+						cutoffMinute: config.cutoffMinute
+					};
 				});
-
-				return {
-					success: true,
-					betId,
-					drawDate,
-					isToday,
-					modality,
-					scope,
-					pick,
-					amount,
-					potentialPayout,
-					capped,
-					cutoffHour: config.cutoffHour,
-					cutoffMinute: config.cutoffMinute
-				};
 			}
 		);
 	}
 
 	/**
+	 * Enfileira fn atrás da aposta anterior do mesmo usuário (neste processo)
+	 */
+	async _withBetLock(key, fn) {
+		const previous = this.betLocks.get(key) || Promise.resolve();
+		const run = previous.then(fn);
+		const tail = run.catch(() => {});
+		this.betLocks.set(key, tail);
+		try {
+			return await run;
+		} finally {
+			if (this.betLocks.get(key) === tail) this.betLocks.delete(key);
+		}
+	}
+	/**
 	 * Executa a extração (sorteio) para uma determinada data.
-	 * Idempotente: se a data já foi sorteada, retorna o sorteio existente.
+	 * Idempotente: a linha de bicho_draws reserva a data e guarda os prêmios, e cada aposta
+	 * só é liquidada (e paga) por quem a tira de OPEN. Duas execuções simultâneas, ou uma
+	 * retomada depois de queda, nunca pagam o mesmo bilhete duas vezes.
 	 */
 	async runDraw(targetDateStr = null) {
 		return await telemetry.withSpan("bicho draw.run", {}, async (span) => {
 			const config = await this.getConfig();
-			const now = new Date();
-			const dateStr = targetDateStr || this.getBrtDateParts(now).dateStr;
+			const dateStr = targetDateStr || this.getBrtDateParts(new Date()).dateStr;
+			const startedAt = Date.now();
 
-			// Verifica se já existe sorteio para a data
-			const existing = await this.database.dbGet(
+			await this.database.dbRun(
+				dbName,
+				`INSERT OR IGNORE INTO bicho_draws (draw_date, prizes_json, status, created_at, executed_at)
+				 VALUES (?, ?, 'RUNNING', ?, ?)`,
+				[dateStr, JSON.stringify(generateDrawNumbers()), startedAt, startedAt]
+			);
+			const draw = await this.database.dbGet(
 				dbName,
 				"SELECT * FROM bicho_draws WHERE draw_date = ?",
 				[dateStr]
 			);
-			if (existing) {
+			if (!draw) {
+				throw new Error(`Não foi possível reservar a extração de ${dateStr}.`);
+			}
+			const prizes = JSON.parse(draw.prizes_json);
+
+			if (draw.status === "COMPLETED") {
 				return {
 					alreadyRun: true,
-					drawDate: existing.draw_date,
-					prizes: JSON.parse(existing.prizes_json),
-					totalBets: existing.total_bets,
-					totalAmount: existing.total_amount,
-					totalPayout: existing.total_payout,
-					winnersCount: existing.winners_count
+					drawDate: draw.draw_date,
+					prizes,
+					totalBets: draw.total_bets,
+					totalAmount: draw.total_amount,
+					totalPayout: draw.total_payout,
+					winnersCount: draw.winners_count
 				};
 			}
 
-			// Gera os 5 prêmios oficiais
-			const prizes = generateDrawNumbers();
 			const maxPayout = config.maxBet * config.maxPayoutMultiplier;
-
-			// Busca todas as apostas abertas daquela data
 			const bets = await this.database.dbAll(
 				dbName,
 				"SELECT * FROM bicho_bets WHERE draw_date = ? AND status = 'OPEN'",
 				[dateStr]
 			);
 
-			const totalBets = bets.length;
-			let totalAmount = 0;
-			let totalPayout = 0;
-			let winnersCount = 0;
-			const settledAt = Date.now();
-
 			for (const b of bets) {
-				totalAmount += b.amount;
 				const evalResult = evaluateBet(
 					{
 						modality: b.modality,
@@ -473,69 +554,76 @@ class BichoService {
 				const hits = evalResult.hits || 0;
 				const status = evalResult.won ? "WON" : "LOST";
 
-				if (evalResult.won) {
-					winnersCount++;
-					totalPayout += payout;
-
-					// Credita prêmio na conta bancária do ganhador
-					try {
-						await this.bankService.creditRunas(b.user_id, payout, {
-							recordTransaction: true,
-							source: "bicho_prize",
-							details: {
-								betId: b.id,
-								drawDate: dateStr,
-								modality: b.modality,
-								scope: b.scope,
-								pick: b.pick,
-								hits,
-								payout
-							}
-						});
-					} catch (creditErr) {
-						logger.error(`Erro ao creditar prêmio do bicho para ${b.user_id}:`, creditErr);
-					}
-				}
-
-				// Atualiza aposta no banco
-				await this.database.dbRun(
+				// Tira a aposta de OPEN antes de pagar: só quem conseguiu a troca credita o prêmio
+				const claim = await this.database.dbRun(
 					dbName,
-					`UPDATE bicho_bets SET status = ?, payout = ?, hits = ?, settled_at = ? WHERE id = ?`,
-					[status, payout, hits, settledAt, b.id]
+					`UPDATE bicho_bets SET status = ?, payout = ?, hits = ?, settled_at = ?
+					 WHERE id = ? AND status = 'OPEN'`,
+					[status, payout, hits, Date.now(), b.id]
 				);
+				if (!claim || claim.changes !== 1 || !evalResult.won) continue;
+
+				try {
+					await this.bankService.creditRunas(b.user_id, payout, {
+						recordTransaction: true,
+						source: "bicho_prize",
+						details: {
+							betId: b.id,
+							drawDate: dateStr,
+							modality: b.modality,
+							scope: b.scope,
+							pick: b.pick,
+							hits,
+							payout
+						}
+					});
+				} catch (creditErr) {
+					logger.error(`Erro ao creditar prêmio do bilhete #${b.id} do bicho:`, creditErr);
+					telemetry.recordError(span, creditErr);
+				}
 			}
 
-			// Registra o sorteio consolidado
-			await this.database.dbRun(
+			const totals = await this.database.dbGet(
 				dbName,
-				`INSERT INTO bicho_draws (draw_date, prizes_json, status, total_bets, total_amount, total_payout, winners_count, created_at, executed_at)
-				 VALUES (?, ?, 'COMPLETED', ?, ?, ?, ?, ?, ?)`,
-				[
-					dateStr,
-					JSON.stringify(prizes),
-					totalBets,
-					totalAmount,
-					totalPayout,
-					winnersCount,
-					settledAt,
-					settledAt
-				]
+				`SELECT COUNT(*) AS total_bets,
+					COALESCE(SUM(amount), 0) AS total_amount,
+					COALESCE(SUM(payout), 0) AS total_payout,
+					COALESCE(SUM(CASE WHEN status = 'WON' THEN 1 ELSE 0 END), 0) AS winners_count
+				 FROM bicho_bets WHERE draw_date = ? AND status != 'OPEN'`,
+				[dateStr]
 			);
+			const totalBets = totals?.total_bets || 0;
+			const totalAmount = totals?.total_amount || 0;
+			const totalPayout = totals?.total_payout || 0;
+			const winnersCount = totals?.winners_count || 0;
+
+			// Só a execução que fecha a extração anuncia o resultado
+			const finish = await this.database.dbRun(
+				dbName,
+				`UPDATE bicho_draws SET status = 'COMPLETED', total_bets = ?, total_amount = ?, total_payout = ?,
+					winners_count = ?, executed_at = ?
+				 WHERE draw_date = ? AND status = 'RUNNING'`,
+				[totalBets, totalAmount, totalPayout, winnersCount, Date.now(), dateStr]
+			);
+			const finishedHere = Boolean(finish && finish.changes === 1);
 
 			logger.info(
 				`[BichoService] Extração ${dateStr} finalizada: ${totalBets} apostas, ${totalAmount} ᚱ apostados, ${winnersCount} ganhadores, ${totalPayout} ᚱ pagos.`
 			);
 
-			telemetry.setAttrs({
-				"ravena.bicho.draw_date": dateStr,
-				"ravena.bicho.total_bets": totalBets,
-				"ravena.bicho.total_amount": totalAmount,
-				"ravena.bicho.total_payout": totalPayout,
-				"ravena.bicho.winners_count": winnersCount
-			});
+			telemetry.setAttrs(
+				{
+					"ravena.bicho.draw_date": dateStr,
+					"ravena.bicho.total_bets": totalBets,
+					"ravena.bicho.total_amount": totalAmount,
+					"ravena.bicho.total_payout": totalPayout,
+					"ravena.bicho.winners_count": winnersCount
+				},
+				span
+			);
 
 			const drawResult = {
-				alreadyRun: false,
+				alreadyRun: !finishedHere,
 				drawDate: dateStr,
 				prizes,
 				totalBets,
@@ -544,15 +632,35 @@ class BichoService {
 				winnersCount
 			};
 
-			// Broadcast do resultado para grupos inscritos
-			this.broadcastDrawResult(drawResult).catch((err) => {
-				logger.error("[BichoService] Erro ao enviar avisos de resultado:", err);
-			});
+			if (finishedHere) {
+				this.broadcastDrawResult(drawResult).catch((err) => {
+					logger.error("[BichoService] Erro ao enviar avisos de resultado:", err);
+				});
+			}
 
 			return drawResult;
 		});
 	}
 
+	/**
+	 * Fecha extrações de dias anteriores que ficaram com apostas abertas ou pela metade
+	 * (bot fora do ar às 19:00, queda no meio da liquidação). O cron não recupera horário perdido.
+	 */
+	async settlePendingDraws(now = new Date()) {
+		const today = this.getBrtDateParts(now).dateStr;
+		const rows = await this.database.dbAll(
+			dbName,
+			`SELECT draw_date FROM bicho_bets WHERE status = 'OPEN' AND draw_date < ?
+			 UNION
+			 SELECT draw_date FROM bicho_draws WHERE status = 'RUNNING' AND draw_date < ?
+			 ORDER BY draw_date`,
+			[today, today]
+		);
+		for (const r of rows) {
+			await this.runDraw(r.draw_date);
+		}
+		return rows.length;
+	}
 	/**
 	 * Envia resultado da extração apenas para grupos inscritos (nunca PV)
 	 */
@@ -632,7 +740,7 @@ class BichoService {
 	async getLastDraw() {
 		const row = await this.database.dbGet(
 			dbName,
-			"SELECT * FROM bicho_draws ORDER BY executed_at DESC LIMIT 1"
+			"SELECT * FROM bicho_draws WHERE status = 'COMPLETED' ORDER BY draw_date DESC LIMIT 1"
 		);
 		if (!row) return null;
 		return {
@@ -677,25 +785,31 @@ class BichoService {
 	 * Configura o cron de extração diária
 	 */
 	async _setupCron() {
-		// Encerra tarefas anteriores
-		for (const t of this.cronTasks) {
-			if (t && typeof t.stop === "function") {
-				t.stop();
+		// Cada chamada invalida as anteriores: só a última agenda (evita dois sorteios no mesmo minuto)
+		const generation = ++this.cronGeneration;
+		const stopAll = () => {
+			for (const t of this.cronTasks) {
+				if (t && typeof t.stop === "function") {
+					t.stop();
+				}
 			}
-		}
-		this.cronTasks = [];
+			this.cronTasks = [];
+		};
 
 		if (
 			process.env.NODE_ENV === "test" ||
 			process.env.DISABLE_ACTIVITY === "true" ||
 			process.env.DISABLE_BICHO_TIMER === "true"
 		) {
+			stopAll();
 			return;
 		}
 
 		try {
 			const cron = require("node-cron");
 			const config = await this.getConfig();
+			if (generation !== this.cronGeneration) return;
+			stopAll();
 			const tz = "America/Sao_Paulo";
 			// Agendamento diário: minute hour * * *
 			const cronExpr = `${config.drawMinute} ${config.drawHour} * * *`;
@@ -706,6 +820,7 @@ class BichoService {
 					try {
 						logger.info("[BichoService] Disparando extração diária agendada...");
 						await this.runDraw();
+						await this.settlePendingDraws();
 					} catch (err) {
 						logger.error("[BichoService] Erro na execução da extração agendada:", err);
 					}
