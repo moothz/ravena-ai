@@ -83,7 +83,9 @@ async function novoCenario({ existe, ...opcoes }) {
 		phoneNumber: "5511999990001",
 		whatsgoApiUrl: `http://127.0.0.1:${await escutar(app)}`,
 		whatsgoApiKey: "chave-teste",
-		webhookHost: "127.0.0.1"
+		webhookHost: "127.0.0.1",
+		managementUser: "gestor-teste",
+		managementPW: "senha-gestor-teste"
 	});
 	botApi.bots.splice(0, botApi.bots.length, bot);
 	const webhook = (event) => bot._handleWebhook({ body: { event, data: {} } }, { sendStatus() {} });

@@ -11,6 +11,7 @@ const {
 } = require("../services/botsConfig");
 const { managerView, parseManagerPatch } = require("../services/managerConfig");
 const { requireSameOriginJson } = require("../middleware/security");
+const { hasManagerCredentials, createInstancePageToken } = require("../middleware/auth");
 
 const REFUSALS = {
 	no_instance: {
@@ -62,6 +63,41 @@ async function goInstanceExists(bot) {
 
 function postponePendingCleanup(bot) {
 	if (bot._disconnectTimer) bot._renewInstanceCleanup();
+}
+
+/** Renova o token da página /qrcode (cai junto com a credencial de gerente da instância). */
+function pageTokenFor(api, bot) {
+	return hasManagerCredentials(bot) ? { pageToken: createInstancePageToken(api, bot) } : {};
+}
+
+/** /qrcode/:botId de instância sem usuário e senha de gerente próprios. */
+function noManagerPage(botId) {
+	return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${botId} — Conexão WhatsApp</title>
+  <style>
+    body { font-family: -apple-system, 'Segoe UI', sans-serif; background: #0f1117; color: #e8eaf6; margin: 0; padding: 2rem 1rem; display: flex; justify-content: center; }
+    .card { max-width: 520px; width: 100%; background: #1a1d27; border: 1px solid #2d3149; border-radius: 1.25rem; padding: 2rem; line-height: 1.5; }
+    h1 { font-size: 1.2rem; margin: 0 0 1rem; }
+    p { margin: 0 0 0.75rem; color: #c3c8e0; }
+    @media (prefers-color-scheme: light) {
+      body { background: #f2f4fa; color: #1b2333; }
+      .card { background: #ffffff; border-color: #d3dae7; }
+      p { color: #3d4657; }
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>${botId}</h1>
+    <p>Esta página só abre para instâncias com usuário e senha de gerente próprios, e esta instância não tem.</p>
+    <p>Defina o usuário e a senha do painel na ficha da instância em /admin (Instâncias), ou faça o pareamento por lá.</p>
+  </div>
+</body>
+</html>`;
 }
 
 /**
@@ -374,7 +410,12 @@ function registerInstancesRoutes(api) {
 		try {
 			const instanceStatus = await bot._checkInstanceStatusAndConnect(true, false);
 			const instanceExists = await goInstanceExists(bot);
-			res.json({ ...instanceStatus, instanceExists, connected: Boolean(bot.isConnected) });
+			res.json({
+				...instanceStatus,
+				instanceExists,
+				connected: Boolean(bot.isConnected),
+				...pageTokenFor(api, bot)
+			});
 		} catch (e) {
 			api.logger.error("Error checking qrcode status:", e);
 			res.status(500).json({ status: "error", message: e.message });
@@ -472,13 +513,14 @@ function registerInstancesRoutes(api) {
 			second: "2-digit"
 		});
 
-		let user = api.apiUser;
-		let pass = api.apiPassword;
-		if (bot.managementUser && bot.managementPW) {
-			user = bot.managementUser;
-			pass = bot.managementPW;
+		if (!hasManagerCredentials(bot)) {
+			telemetry.setAttrs({
+				"app.outcome": "rejected",
+				"app.reject.reason": "no_manager_credentials"
+			});
+			return res.status(403).type("html").send(noManagerPage(botId));
 		}
-		const authRaw = Buffer.from(`${user}:${pass}`).toString("base64");
+		const pageToken = createInstancePageToken(api, bot);
 		const isConnected = bot.isConnected;
 
 		const instanceExists = await goInstanceExists(bot);
@@ -697,8 +739,7 @@ function registerInstancesRoutes(api) {
   <div class="footer">RavenaBot AI &bull; WhatsApp Connection Manager</div>
   <script>
     const botId = "${botId}";
-    let authRaw = "${authRaw}";
-    const authUser = atob(authRaw).split(':')[0];
+    let pageToken = "${pageToken}";
     let authLost = false;
     let isConnected = ${isConnected};
     let instanceExists = ${instanceExists};
@@ -706,26 +747,19 @@ function registerInstancesRoutes(api) {
     const statusBox = document.getElementById('status-msg');
     let pairCode = '';
 
-    function authed(path) {
-      return path + (path.indexOf('?') === -1 ? '?' : '&') + 'auth=' + encodeURIComponent('Basic ' + authRaw);
-    }
-
-    function useNewPassword(password) {
-      const bytes = new TextEncoder().encode(password);
-      authRaw = btoa(authUser + ':' + Array.from(bytes, function (b) { return String.fromCharCode(b); }).join(''));
-    }
-
     function loginAgain() {
       if (authLost) return;
       authLost = true;
       const notice = document.getElementById('auth-notice');
-      notice.textContent = 'O usuário ou a senha desta página mudou. Entre de novo com o acesso atual.';
+      notice.textContent = 'O acesso desta página expirou ou a senha mudou. Entre de novo com o acesso atual.';
       notice.hidden = false;
       setTimeout(function () { window.location.reload(); }, 3000);
     }
 
     async function call(path, options) {
-      const r = await fetch(authed(path), Object.assign({ credentials: 'same-origin' }, options));
+      const opts = Object.assign({ credentials: 'same-origin', cache: 'no-store' }, options);
+      opts.headers = Object.assign({ Authorization: 'Bearer ' + pageToken }, opts.headers);
+      const r = await fetch(path, opts);
       if (r.status !== 401) return r;
       loginAgain();
       return new Promise(function () {});
@@ -756,16 +790,37 @@ function registerInstancesRoutes(api) {
       applyPairing(d);
     }
 
-    function startSSE() {
-      const es = new EventSource(authed('/qrcode-stream/' + botId));
-      es.onmessage = function(e) {
-        try {
-          const d = JSON.parse(e.data);
-          if (d.type === 'qr_update') { applyConnectData(d); }
-          else if (d.type === 'connected' || d.type === 'instance_deleted') { window.location.reload(); }
-        } catch(err){}
-      };
-      es.onerror = function() { setTimeout(startSSE, 5000); es.close(); };
+    function onStreamEvent(raw) {
+      const data = raw.split('\\n').filter(function (l) { return l.indexOf('data:') === 0; })
+        .map(function (l) { return l.slice(5).trim(); }).join('\\n');
+      if (!data) return;
+      try {
+        const d = JSON.parse(data);
+        if (d.type === 'qr_update') { applyConnectData(d); }
+        else if (d.type === 'connected' || d.type === 'instance_deleted') { window.location.reload(); }
+      } catch(err){}
+    }
+
+    async function startSSE() {
+      try {
+        const r = await call('/qrcode-stream/' + botId, { headers: { Accept: 'text/event-stream' } });
+        if (r.ok && r.body) {
+          const reader = r.body.getReader();
+          const decoder = new TextDecoder();
+          let buf = '';
+          for (;;) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            buf += decoder.decode(chunk.value, { stream: true }).replace(/\\r/g, '');
+            let end;
+            while ((end = buf.indexOf('\\n\\n')) !== -1) {
+              onStreamEvent(buf.slice(0, end));
+              buf = buf.slice(end + 2);
+            }
+          }
+        }
+      } catch(err){}
+      setTimeout(startSSE, 5000);
     }
 
     async function checkStatus() {
@@ -773,6 +828,7 @@ function registerInstancesRoutes(api) {
       try {
         const r = await call('/qrcode-status/' + botId);
         const d = await r.json();
+        if (d.pageToken) pageToken = d.pageToken;
         if (acting) return;
         const existsChanged = typeof d.instanceExists === 'boolean' && d.instanceExists !== instanceExists;
         if ((d.connected && !isConnected) || (!d.connected && isConnected) || existsChanged) {
@@ -1017,7 +1073,7 @@ function registerInstancesRoutes(api) {
         if (!r.ok) {
           configStatus((d.field ? d.field + ': ' : '') + (d.message || 'Não foi possível salvar.'), 'error');
         } else {
-          if (patch.managementPW) useNewPassword(patch.managementPW);
+          if (d.pageToken) pageToken = d.pageToken;
           renderConfig(d);
           configStatus(
             patch.managementPW
@@ -1137,7 +1193,8 @@ function registerInstancesRoutes(api) {
 			res.json({
 				status: "ok",
 				message: "Configuração salva e aplicada em tempo real.",
-				...managerView(updated)
+				...managerView(updated),
+				...pageTokenFor(api, liveBot)
 			});
 		} catch (error) {
 			api.logger.error("Erro ao salvar a configuração da instância para o gerente:", error);

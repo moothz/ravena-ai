@@ -125,8 +125,9 @@ class WhatsAppBotGo {
 		this.privado = options.privado ?? false;
 		this.blockRemovedores = options.blockRemovedores;
 		this.extras = options.extras || {};
-		this.managementUser = options.managementUser ?? process.env.BOTAPI_USER ?? "admin";
-		this.managementPW = options.managementPW ?? process.env.BOTAPI_PASSWORD ?? "batata123";
+		// Sem usuário e senha próprios, só o admin geral gerencia a instância.
+		this.managementUser = options.managementUser || null;
+		this.managementPW = options.managementPW || null;
 
 		this.redisURL = options.redisURL;
 		this.redisDB = options.redisDB ?? 0;

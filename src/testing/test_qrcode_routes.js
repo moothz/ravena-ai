@@ -28,6 +28,10 @@ async function main() {
 		prefix: "!"
 	});
 	fakeBotDisconnected.isConnected = false;
+	for (const bot of [fakeBotConnected, fakeBotDisconnected]) {
+		bot.managementUser = `gestor-${bot.id}`;
+		bot.managementPW = "senha-gestor-teste";
+	}
 
 	const eventHandler = new EventHandler();
 	const botApi = new BotAPI({
