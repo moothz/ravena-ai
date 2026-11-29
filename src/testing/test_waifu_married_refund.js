@@ -292,6 +292,10 @@ async function runTests() {
 			multiText.includes("+5 Roll(s) Bônus de Soulmate!"),
 			`Multi-roll deveria resumir +5 rolls de soulmate. Texto:\n${multiText}`
 		);
+		assert.ok(
+			multiText.includes("roll(s) devolvido(s) já usado(s) neste lote"),
+			`Multi-roll deveria explicar que o roll devolvido foi reaproveitado no lote. Texto:\n${multiText}`
+		);
 		console.log("✓ 3. Multi-roll estende lote no refund, marca slots e exibe resumo.");
 	} finally {
 		resetFarmBonus({ rolls: 0, tickets: 0 });

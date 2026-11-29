@@ -2658,6 +2658,8 @@ function makeRollHandler(genderFilter) {
 			// ─── ROLLS MÚLTIPLOS (2 a 9) ──────────────────────────────────────────
 			const allRollResults = [firstRollData];
 			let totalFarmConsumedInBatch = consumedFarmBonus?.consumed ? 1 : 0;
+			// Rolls devolvidos (mítico/casado) que já viraram rolls extras dentro deste lote
+			let refundRerollsInBatch = 0;
 			const farmBonusesConsumedList = [];
 			if (consumedFarmBonus?.consumed && firstReservation?.type) {
 				farmBonusesConsumedList.push(firstReservation.type);
@@ -2707,6 +2709,7 @@ function makeRollHandler(genderFilter) {
 						}
 						if ((stepIsMythic || stepMarriedRefunded) && rollsToExecute < requestedRolls) {
 							rollsToExecute++;
+							refundRerollsInBatch++;
 						} else if (stepSoulmateBonus > 0 && rollsToExecute < requestedRolls) {
 							rollsToExecute = Math.min(requestedRolls, rollsToExecute + stepSoulmateBonus);
 						}
@@ -2997,6 +3000,7 @@ function makeRollHandler(genderFilter) {
 			if (telemetry && typeof telemetry.setAttrs === "function") {
 				telemetry.setAttrs({
 					"ravena.waifu.married_refunded_count": marriedRefundCount,
+					"ravena.waifu.refund_rerolls": refundRerollsInBatch,
 					"ravena.waifu.soulmate_bonus_rolls": soulmateBonusTotal
 				});
 			}
@@ -3007,6 +3011,10 @@ function makeRollHandler(genderFilter) {
 			}
 			if (marriedRefundCount > 0) {
 				text += `💔 *${marriedRefundCount} Roll(s) de Casado(s) devolvido(s)!*\n`;
+			}
+			if (refundRerollsInBatch > 0) {
+				// Sem isso, "N devolvidos" + "Rolls restantes: 0" parece estorno que não caiu
+				text += `♻️ *${refundRerollsInBatch} roll(s) devolvido(s) já usado(s) neste lote* para sortear mais personagens.\n`;
 			}
 			if (soulmateBonusTotal > 0) {
 				text += `💖 *+${soulmateBonusTotal} Roll(s) Bônus de Soulmate!*\n`;
