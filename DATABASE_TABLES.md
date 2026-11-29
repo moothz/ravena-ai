@@ -317,7 +317,7 @@ Tabelas:
 - `bicho_config`: Configurações dinâmicas de cotações, limites e horários de sorteio/corte editáveis via `/admin`.
 - `bicho_draws`: Registro histórico das extrações diárias oficiais (5 milhares, total apostado, total pago e contagem de ganhadores). `status`: `RUNNING` enquanto liquida (a linha reserva a data e guarda os prêmios), `COMPLETED` depois.
 - `bicho_bets`: Bilhetes de apostas registrados pelos usuários (`OPEN`, `WON`, `LOST`), valores, cotações e teto de pagamento.
-- `bicho_subscriptions`: Grupos cadastrados para receber os avisos automáticos do sorteio das 19:00 BRT.
+- `bicho_subscriptions`: Legado (não é mais lido). Os avisos por grupo foram desligados; o resultado das 19:00 BRT sai só no `GRUPO_ANUNCIOS`.
 
 ### `fazenda.db`
 Minigame Jardim das Sombras.

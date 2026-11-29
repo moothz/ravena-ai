@@ -2,7 +2,7 @@
  * BichoService.js
  *
  * Gerencia persistência (bicho.db), agendamento do sorteio diário (19:00 BRT),
- * corte de apostas (18:45 BRT), liquidação automática e broadcast em grupos inscritos.
+ * corte de apostas (18:45 BRT), liquidação automática e anúncio do resultado no GRUPO_ANUNCIOS.
  */
 "use strict";
 
@@ -12,6 +12,7 @@ const BankService = require("./BankService");
 const telemetry = require("../telemetry");
 const { BICHO_MULTIPLIERS, BICHO_LIMITS } = require("./economyConstants");
 const { parseBetArgs, generateDrawNumbers, evaluateBet } = require("./bichoRules");
+const { getWhatsAppBroadcastBot } = require("../utils/BroadcastHelper");
 
 const logger = new Logger("bicho-service");
 const dbName = "bicho";
@@ -662,63 +663,134 @@ class BichoService {
 		return rows.length;
 	}
 	/**
-	 * Envia resultado da extração apenas para grupos inscritos (nunca PV)
+	 * Envia o resultado da extração só para o GRUPO_ANUNCIOS, pelo bot de broadcast
+	 * (ravenavip, depois um vip, depois qualquer WhatsApp conectado: a mesma regra das doações).
+	 * Sem menção: no grupo de anúncios ninguém é marcado.
 	 */
 	async broadcastDrawResult(drawResult) {
-		return await telemetry.withSpan("bicho draw.broadcast", {}, async () => {
-			const subs = await this.database.dbAll(
-				dbName,
-				"SELECT group_id, preferred_bot_id FROM bicho_subscriptions WHERE enabled = 1"
-			);
-			if (!subs || subs.length === 0) return { sent: 0 };
-
-			const allBots = this.database.botInstances || [];
-			if (allBots.length === 0) return { sent: 0 };
-
-			const text = this.formatDrawResultText(drawResult);
-			let sent = 0;
-
-			for (const sub of subs) {
-				const groupId = sub.group_id;
-				// Padrão de segurança: nunca enviar no privado
-				if (!groupId.includes("@g.us") && !groupId.startsWith("-") && groupId.length < 17) {
-					continue;
-				}
-
-				const isWhatsApp = groupId.includes("@g.us");
-				const isTelegram = groupId.startsWith("-");
-				const isDiscord = !isWhatsApp && !isTelegram;
-
-				const candidate = allBots.find((b) => {
-					if (b.isConnected === false) return false;
-					if (b.useTelegram && !isTelegram) return false;
-					if (b.useDiscord && !isDiscord) return false;
-					if (!b.useTelegram && !b.useDiscord && !isWhatsApp) return false;
-					if (typeof b.isParticipating === "function" && !b.isParticipating(groupId)) return false;
-					return true;
-				});
-
-				if (candidate && typeof candidate.sendMessage === "function") {
-					try {
-						await candidate.sendMessage(groupId, text);
-						sent++;
-					} catch (sendErr) {
-						logger.warn(`[BichoService] Falha ao enviar para ${groupId}:`, sendErr.message);
-					}
-				}
+		return await telemetry.withSpan("bicho draw.broadcast", {}, async (span) => {
+			const waBot = getWhatsAppBroadcastBot(this.database.botInstances || []);
+			const target = String(waBot?.grupoAnuncios || process.env.GRUPO_ANUNCIOS || "").trim();
+			if (!waBot || !target || target.includes("newsletter")) {
+				logger.warn(
+					"[BichoService] Resultado não anunciado: sem bot WhatsApp ou GRUPO_ANUNCIOS configurado."
+				);
+				telemetry.setAttrs({ "ravena.bicho.broadcast.sent": 0 }, span);
+				return { sent: 0 };
 			}
 
-			return { sent };
+			telemetry.setAttrs(
+				{
+					"ravena.bicho.broadcast.bot_id": waBot.id,
+					"ravena.bicho.broadcast.chat.id": telemetry.chatIdAttr(target)
+				},
+				span
+			);
+
+			try {
+				const winners = await this.getDrawWinners(drawResult.drawDate);
+				const { text } = await this.buildDrawResultMessage(drawResult, { winners });
+				await waBot.sendMessage(target, text);
+				telemetry.setAttrs({ "ravena.bicho.broadcast.sent": 1 }, span);
+				return { sent: 1 };
+			} catch (err) {
+				logger.error(
+					`[BichoService] Falha ao anunciar o resultado pelo bot ${waBot.id}:`,
+					err?.message || err
+				);
+				telemetry.recordError(span, err);
+				return { sent: 0 };
+			}
 		});
 	}
 
 	/**
-	 * Formata o texto oficial do resultado do sorteio
+	 * "2026-11-29" -> "29/11/2026"
 	 */
-	formatDrawResultText(drawResult) {
-		const { drawDate, prizes, totalBets, totalPayout, winnersCount } = drawResult;
+	formatDrawDate(dateStr) {
+		const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ""));
+		return m ? `${m[3]}/${m[2]}/${m[1]}` : String(dateStr || "");
+	}
+
+	/**
+	 * Ganhadores de uma extração, um por apostador, do maior prêmio para o menor
+	 */
+	async getDrawWinners(dateStr) {
+		const rows = await this.database.dbAll(
+			dbName,
+			`SELECT user_id, MAX(user_name) AS user_name, MAX(group_id) AS group_id,
+				SUM(payout) AS payout, MIN(id) AS first_bet
+			 FROM bicho_bets WHERE draw_date = ? AND status = 'WON'
+			 GROUP BY user_id ORDER BY payout DESC, first_bet ASC`,
+			[dateStr]
+		);
+		return (rows || []).map((r) => ({
+			userId: r.user_id,
+			userName: r.user_name,
+			groupId: r.group_id,
+			payout: r.payout || 0
+		}));
+	}
+
+	/**
+	 * Nome do ganhador: apelido global, apelido no grupo da aposta, nome do WhatsApp
+	 * ou "Jogador ••••1234" (nunca o telefone inteiro)
+	 */
+	async resolveWinnerName(winner) {
+		const digits = String(winner.userId || "").replace(/\D/g, "");
+		try {
+			const globalNick = await this.database.getGlobalNick(winner.userId);
+			if (globalNick) return globalNick;
+		} catch (_) {}
+
+		if (winner.groupId) {
+			try {
+				const group = await this.database.getGroup(winner.groupId);
+				const nick = Array.isArray(group?.nicks)
+					? group.nicks.find((n) => n && String(n.numero).replace(/\D/g, "") === digits)
+					: null;
+				if (nick?.apelido) return nick.apelido;
+			} catch (_) {}
+		}
+
+		const zapName = typeof winner.userName === "string" ? winner.userName.trim() : "";
+		if (zapName && zapName !== "Apostador" && zapName.replace(/\D/g, "") !== digits) {
+			return zapName;
+		}
+		return digits.length >= 4 ? `Jogador ••••${digits.slice(-4)}` : "Jogador";
+	}
+
+	/**
+	 * Monta o resultado com a lista de ganhadores.
+	 * mentionGroupId: marca (com @) só quem apostou nesse mesmo grupo; os demais aparecem pelo nome.
+	 * @returns {Promise<{text: string, mentions: string[]}>}
+	 */
+	async buildDrawResultMessage(drawResult, { winners = [], mentionGroupId = null } = {}) {
+		const mentions = [];
+		const lines = [];
+		for (const w of winners) {
+			const digits = String(w.userId || "").replace(/\D/g, "");
+			let who;
+			if (mentionGroupId && w.groupId === mentionGroupId && digits) {
+				mentions.push(`${digits}@s.whatsapp.net`);
+				who = `@${digits}`;
+			} else {
+				who = await this.resolveWinnerName(w);
+			}
+			lines.push(`• ${who} — ${Number(w.payout).toLocaleString("pt-BR")} ᚱ`);
+		}
+		return { text: this.formatDrawResultText(drawResult, lines), mentions };
+	}
+
+	/**
+	 * Formata o texto oficial do resultado do sorteio
+	 * @param {Object} drawResult
+	 * @param {string[]} [winnerLines] - Linhas já formatadas dos ganhadores
+	 */
+	formatDrawResultText(drawResult, winnerLines = []) {
+		const { drawDate, prizes, totalBets, totalAmount, totalPayout } = drawResult;
 		let msg = `🎲 *RESULTADO DO JOGO DO BICHO* 🎲\n`;
-		msg += `📅 Extração: *${drawDate}*\n\n`;
+		msg += `📅 Extração: *${this.formatDrawDate(drawDate)}*\n\n`;
 
 		for (const p of prizes) {
 			const pos = p.prize === 1 ? "1º (Cabeça)" : `${p.prize}º Prêmio`;
@@ -727,8 +799,15 @@ class BichoService {
 
 		msg += `\n📊 *Resumo da Rodada:*\n`;
 		msg += `• Bilhetes jogados: ${totalBets}\n`;
-		msg += `• Ganhadores: ${winnersCount}\n`;
-		msg += `• Total pago: ${totalPayout.toLocaleString("pt-BR")} ᚱ\n`;
+		msg += `• Total apostado: ${Number(totalAmount || 0).toLocaleString("pt-BR")} ᚱ\n`;
+
+		if (winnerLines.length > 0) {
+			msg += `\n🏆 *Ganhadores:*\n${winnerLines.join("\n")}\n`;
+			msg += `💰 Total pago: ${Number(totalPayout || 0).toLocaleString("pt-BR")} ᚱ\n`;
+		} else if (totalBets > 0) {
+			msg += `\n😶 Ninguém acertou dessa vez. Fica pra próxima extração! 🍀\n`;
+		}
+
 		msg += `\nPara apostar na próxima extração: \`!bicho <palpite> <valor>\``;
 
 		return msg;
@@ -764,21 +843,6 @@ class BichoService {
 			"SELECT * FROM bicho_bets WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
 			[cleanUser, limit]
 		);
-	}
-
-	/**
-	 * Ativa/desativa notificações de sorteio para o grupo
-	 */
-	async setGroupSubscription(groupId, enabled, preferredBotId = null) {
-		const now = Date.now();
-		await this.database.dbRun(
-			dbName,
-			`INSERT INTO bicho_subscriptions (group_id, preferred_bot_id, enabled, updated_at)
-			 VALUES (?, ?, ?, ?)
-			 ON CONFLICT(group_id) DO UPDATE SET enabled = excluded.enabled, preferred_bot_id = excluded.preferred_bot_id, updated_at = excluded.updated_at`,
-			[groupId, preferredBotId, enabled ? 1 : 0, now]
-		);
-		return { groupId, enabled: Boolean(enabled) };
 	}
 
 	/**

@@ -136,7 +136,6 @@ const COMMAND_ORDER = [
 	"bicho-tabela",
 	"bicho-apostas",
 	"bicho-resultado",
-	"bicho-avisos",
 	"banco",
 	"banco-adm",
 	"economia",

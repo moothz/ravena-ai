@@ -7,14 +7,13 @@
  * !bicho tabela - Tabela oficial dos 25 bichos e dezenas
  * !bicho apostas - Minhas apostas abertas e histórico
  * !bicho resultado - Último resultado sorteado
- * !bicho avisos on/off - Configurar avisos automáticos no grupo
+ * O resultado diário é anunciado no GRUPO_ANUNCIOS (BichoService.broadcastDrawResult)
  */
 "use strict";
 
 const Command = require("../models/Command");
 const ReturnMessage = require("../models/ReturnMessage");
 const BichoService = require("../services/BichoService");
-const AdminUtils = require("../utils/AdminUtils");
 const { ANIMALS } = require("../services/bichoRules");
 
 const bichoService = BichoService.getInstance();
@@ -40,7 +39,7 @@ async function handleBicho(bot, message, args, group) {
 
 		let txt = `🎲 *JOGO DO BICHO — RAVENA* 🎲\n\n`;
 		txt += `Aposte em Runas (ᚱ) e concorra na extração oficial das *${String(config.drawHour).padStart(2, "0")}:${String(config.drawMinute).padStart(2, "0")} BRT*!\n\n`;
-		txt += `📅 *Próximo sorteio:* ${drawDate} ${isToday ? "(Hoje)" : "(Amanhã)"}\n`;
+		txt += `📅 *Próximo sorteio:* ${bichoService.formatDrawDate(drawDate)} ${isToday ? "(Hoje)" : "(Amanhã)"}\n`;
 		txt += `⏰ *Apostas encerram às:* ${String(config.cutoffHour).padStart(2, "0")}:${String(config.cutoffMinute).padStart(2, "0")} BRT\n`;
 		txt += `💰 *Aposta:* ${config.minBet.toLocaleString("pt-BR")} ᚱ a ${config.maxBet.toLocaleString("pt-BR")} ᚱ (Teto: ${(config.maxBet * config.maxPayoutMultiplier).toLocaleString("pt-BR")} ᚱ)\n\n`;
 		txt += `📋 *Como Apostar:*\n`;
@@ -54,7 +53,7 @@ async function handleBicho(bot, message, args, group) {
 		txt += `🎟️ Veja suas apostas com: \`!bicho apostas\`\n`;
 
 		if (lastDraw) {
-			txt += `\n🏆 *Última Extração (${lastDraw.draw_date}):*\n`;
+			txt += `\n🏆 *Última Extração (${bichoService.formatDrawDate(lastDraw.draw_date)}):*\n`;
 			txt += `1º Prêmio: ${lastDraw.prizes[0].number} — ${lastDraw.prizes[0].animalEmoji} ${lastDraw.prizes[0].animalName}`;
 		}
 
@@ -76,7 +75,7 @@ async function handleBicho(bot, message, args, group) {
 		return handleResultado(bot, message);
 	}
 	if (["avisos", "notificacao", "notificacoes"].includes(sub)) {
-		return handleAvisos(bot, message, args.slice(1), group);
+		return handleAvisos(bot, message);
 	}
 
 	// É uma aposta!
@@ -98,7 +97,7 @@ async function handleBicho(bot, message, args, group) {
 	receipt += `• *Palpite:* ${res.pick}\n`;
 	receipt += `• *Valor Apostado:* ${res.amount.toLocaleString("pt-BR")} ᚱ\n`;
 	receipt += `• *Prêmio Máximo Potencial:* ${res.potentialPayout.toLocaleString("pt-BR")} ᚱ${res.capped ? " *(Limitado pelo Teto da Banca)*" : ""}\n`;
-	receipt += `• *Concorre na Extração:* ${res.drawDate} ${res.isToday ? "(Hoje às 19:00 BRT)" : "(Amanhã às 19:00 BRT)"}\n`;
+	receipt += `• *Concorre na Extração:* ${bichoService.formatDrawDate(res.drawDate)} ${res.isToday ? "(Hoje às 19:00 BRT)" : "(Amanhã às 19:00 BRT)"}\n`;
 	receipt += `\nBoa sorte! O resultado sairá às 19:00 BRT.`;
 
 	return [new ReturnMessage({ content: receipt, ...replyTo(message) })];
@@ -164,7 +163,6 @@ async function handleInfo(bot, message) {
 	txt += `• \`!bicho-apostas\` seus bilhetes\n`;
 	txt += `• \`!bicho-resultado\` última extração\n`;
 	txt += `• \`!bicho-tabela\` os 25 bichos e dezenas\n`;
-	txt += `• \`!bicho-avisos on\` resultado diário no grupo (admins)\n`;
 	txt += `\n_Retorno médio é quanto volta, em média, de cada ᚱ apostada. Abaixo de 100% a banca ganha no longo prazo._`;
 
 	return [new ReturnMessage({ content: txt, ...replyTo(message) })];
@@ -202,7 +200,7 @@ async function handleMinhasApostas(bot, message) {
 				: b.status === "WON"
 					? `✅ Ganhou (${b.payout.toLocaleString("pt-BR")} ᚱ)`
 					: "❌ Não premiada";
-		txt += `• *#${b.id}* [${b.draw_date}] ${b.modality.toUpperCase()} *${b.pick}* (${b.scope})\n`;
+		txt += `• *#${b.id}* [${bichoService.formatDrawDate(b.draw_date)}] ${b.modality.toUpperCase()} *${b.pick}* (${b.scope})\n`;
 		txt += `  Aposta: ${b.amount.toLocaleString("pt-BR")} ᚱ | Status: ${statusIcon}\n`;
 	}
 
@@ -220,56 +218,24 @@ async function handleResultado(bot, message) {
 		];
 	}
 
-	const txt = bichoService.formatDrawResultText(lastDraw);
-	return [new ReturnMessage({ content: txt, ...replyTo(message) })];
+	// Marca só quem ganhou apostando neste mesmo grupo; os demais aparecem pelo nome
+	const winners = await bichoService.getDrawWinners(lastDraw.drawDate);
+	const mentionGroupId = message.group?.includes("@g.us") ? message.group : null;
+	const { text, mentions } = await bichoService.buildDrawResultMessage(lastDraw, {
+		winners,
+		mentionGroupId
+	});
+	const reply = replyTo(message);
+	if (mentions.length > 0) reply.options.mentions = mentions;
+	return [new ReturnMessage({ content: text, ...reply })];
 }
 
-async function handleAvisos(bot, message, subArgs, group) {
-	const isGroup =
-		message.group &&
-		(message.group.includes("@g.us") ||
-			message.group.startsWith("-") ||
-			message.group.length >= 17);
-	if (!isGroup) {
-		return [
-			new ReturnMessage({
-				content: "Os avisos automáticos só podem ser configurados dentro de grupos.",
-				...replyTo(message)
-			})
-		];
-	}
-
-	// `!bicho avisos` não passa pelo adminOnly do `!bicho-avisos`: confere aqui
-	const chat = await message.origin.getChat().catch(() => null);
-	const isAdmin = await AdminUtils.getInstance().isAdmin(message.author, group, chat, bot);
-	if (!isAdmin) {
-		return [
-			new ReturnMessage({
-				content: "Só administradores do grupo podem ligar ou desligar os avisos do Jogo do Bicho.",
-				...replyTo(message)
-			})
-		];
-	}
-
-	const opt = String(subArgs[0] || "").toLowerCase();
-	if (!["on", "off", "ligar", "desligar", "ativar", "desativar"].includes(opt)) {
-		return [
-			new ReturnMessage({
-				content:
-					"Use: `!bicho avisos on` para receber o resultado diário das 19h no grupo, ou `!bicho avisos off` para desativar.",
-				...replyTo(message)
-			})
-		];
-	}
-
-	const enable = ["on", "ligar", "ativar"].includes(opt);
-	await bichoService.setGroupSubscription(message.group, enable, bot.id);
-
+/** Os avisos por grupo foram desligados: o resultado sai só no grupo de anúncios */
+async function handleAvisos(bot, message) {
 	return [
 		new ReturnMessage({
-			content: enable
-				? "✅ *Avisos ativados!* Este grupo receberá o resultado oficial do Jogo do Bicho todos os dias às 19:00 BRT."
-				: "❌ *Avisos desativados!* Este grupo não receberá mais os resultados diários do Jogo do Bicho.",
+			content:
+				"📢 O resultado do Jogo do Bicho é anunciado todo dia às 19:00 BRT no grupo de anúncios da ravena. Para ver a última extração aqui: `!bicho resultado`",
 			...replyTo(message)
 		})
 	];
@@ -315,15 +281,6 @@ const commands = [
 		usage: "!bicho-resultado",
 		category: "jogos",
 		method: (bot, msg) => handleResultado(bot, msg)
-	}),
-	new Command({
-		name: "bicho-avisos",
-		aliases: ["bichoavisos"],
-		description: "Ativa ou desativa a notificação diária do sorteio no grupo",
-		usage: "!bicho-avisos <on|off>",
-		category: "jogos",
-		adminOnly: true,
-		method: (bot, msg, args, group) => handleAvisos(bot, msg, args, group)
 	})
 ];
 

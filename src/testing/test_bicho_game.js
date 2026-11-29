@@ -176,7 +176,7 @@ async function main() {
 	assert.match(apostasReplies[0].content, /SUAS ÚLTIMAS APOSTAS/i);
 	bot.resetCapture();
 
-	// 6.4 !bicho avisos on sem ser admin do grupo não liga os avisos
+	// 6.4 !bicho avisos não inscreve mais o grupo: o resultado sai só no grupo de anúncios
 	const msgAvisos = createMessage({
 		content: "!bicho avisos on",
 		group: testGroup,
@@ -184,13 +184,13 @@ async function main() {
 		authorName: "Apostador1"
 	});
 	await eventHandler.commandHandler.processCommand(bot, msgAvisos, "bicho", ["avisos", "on"], null);
-	assert.match(bot.capturedMessages[0]?.content || "", /Só administradores/i);
+	assert.match(bot.capturedMessages[0]?.content || "", /grupo de anúncios/i);
 	const sub = await database.dbGet(
 		"bicho",
 		"SELECT enabled FROM bicho_subscriptions WHERE group_id = ?",
 		[testGroup]
 	);
-	assert.ok(!sub, "não-admin não pode inscrever o grupo nos avisos");
+	assert.ok(!sub, "!bicho avisos não grava inscrição");
 	bot.resetCapture();
 
 	// 7. Extração reservada: aposta recusada e prêmio pago uma vez só, mesmo com duas execuções
@@ -257,6 +257,72 @@ async function main() {
 	assert.strictEqual(closedDraw.status, "COMPLETED");
 	assert.strictEqual(closedDraw.total_payout, 18000);
 	assert.strictEqual(closedDraw.winners_count, 1);
+
+	// 7.1 Texto do resultado: data dd/mm/yyyy, ganhadores pelo nome e sem telefone inteiro
+	assert.strictEqual(bichoService.formatDrawDate("2099-01-01"), "01/01/2099");
+	const winners = await bichoService.getDrawWinners(futureDate);
+	assert.deepStrictEqual(
+		winners.map((w) => [w.userId, w.payout]),
+		[[winner, 18000]]
+	);
+	const closedResult = {
+		drawDate: futureDate,
+		prizes: fixedPrizes,
+		totalBets: 1,
+		totalAmount: 1000,
+		totalPayout: 18000,
+		winnersCount: 1
+	};
+	const plain = await bichoService.buildDrawResultMessage(closedResult, { winners });
+	assert.match(plain.text, /Extração: \*01\/01\/2099\*/);
+	assert.match(plain.text, /Ganhadores:\*\n• Sortudo — 18\.000 ᚱ/);
+	assert.match(plain.text, /Total apostado: 1\.000 ᚱ/);
+	assert.deepStrictEqual(plain.mentions, [], "sem grupo de menção, ninguém é marcado");
+
+	const inGroup = await bichoService.buildDrawResultMessage(closedResult, {
+		winners,
+		mentionGroupId: testGroup
+	});
+	assert.match(inGroup.text, new RegExp(`• @${winner} — 18\\.000 ᚱ`));
+	assert.deepStrictEqual(inGroup.mentions, [`${winner}@s.whatsapp.net`]);
+	const otherGroup = await bichoService.buildDrawResultMessage(closedResult, {
+		winners,
+		mentionGroupId: "120363000000000098@g.us"
+	});
+	assert.deepStrictEqual(otherGroup.mentions, [], "quem apostou em outro grupo não é marcado");
+
+	const masked = await bichoService.resolveWinnerName({ userId: "5511999990009", userName: "" });
+	assert.strictEqual(masked, "Jogador ••••0009");
+
+	const noWinners = bichoService.formatDrawResultText({ ...closedResult, totalPayout: 0 }, []);
+	assert.match(noWinners, /Ninguém acertou dessa vez/);
+	assert.doesNotMatch(noWinners, /Ganhadores/);
+
+	// 7.2 Anúncio: só a ravenavip, só no GRUPO_ANUNCIOS, sem menção
+	const sends = [];
+	const stubBot = (id, extra = {}) => ({
+		id,
+		isConnected: true,
+		grupoAnuncios: "120363000000000097@g.us",
+		sendMessage: async (chatId, text, options) => {
+			sends.push({ id, chatId, text, options });
+			return {};
+		},
+		...extra
+	});
+	const realBots = database.botInstances;
+	database.botInstances = [stubBot("malenia"), stubBot("raveruza"), stubBot("ravenavip")];
+	try {
+		const out = await bichoService.broadcastDrawResult(closedResult);
+		assert.strictEqual(out.sent, 1);
+		assert.strictEqual(sends.length, 1, "um envio só");
+		assert.strictEqual(sends[0].id, "ravenavip");
+		assert.strictEqual(sends[0].chatId, "120363000000000097@g.us");
+		assert.ok(!sends[0].options?.mentions, "anúncio não marca ninguém");
+		assert.match(sends[0].text, /• Sortudo — 18\.000 ᚱ/);
+	} finally {
+		database.botInstances = realBots;
+	}
 
 	// 8. Extração perdida (bot fora do ar no horário) é liquidada pela rotina de pendentes
 	await database.dbRun(
