@@ -132,6 +132,7 @@ const COMMAND_ORDER = [
 	"slots",
 	"slots-premios",
 	"bicho",
+	"bicho-info",
 	"bicho-tabela",
 	"bicho-apostas",
 	"bicho-resultado",

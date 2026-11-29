@@ -3,6 +3,7 @@
  *
  * Comandos do Jogo do Bicho na Ravena:
  * !bicho <modalidade/palpite> <valor> [cabeca|cercado] - Fazer aposta
+ * !bicho-info - Horários, chances, cotações e retorno
  * !bicho tabela - Tabela oficial dos 25 bichos e dezenas
  * !bicho apostas - Minhas apostas abertas e histórico
  * !bicho resultado - Último resultado sorteado
@@ -17,6 +18,14 @@ const AdminUtils = require("../utils/AdminUtils");
 const { ANIMALS } = require("../services/bichoRules");
 
 const bichoService = BichoService.getInstance();
+
+/** Sem chatId o bot descarta a resposta ("Sem ReturnMessages válidas") e só fica a reação. */
+function replyTo(message) {
+	return {
+		chatId: message.group ?? message.author,
+		options: { quotedMessageId: message.origin?.id?._serialized }
+	};
+}
 
 async function handleBicho(bot, message, args, group) {
 	const userId = message.author;
@@ -40,6 +49,7 @@ async function handleBicho(bot, message, args, group) {
 		txt += `• \`!bicho centena <000-999> <valor>\` (ex: \`!bicho centena 342 1000\`)\n`;
 		txt += `• \`!bicho milhar <0000-9999> <valor>\` (ex: \`!bicho milhar 1234 1000 cercado\`)\n\n`;
 		txt += `💡 Adicione \`cercado\` ao final para jogar do 1º ao 5º prêmio!\n`;
+		txt += `ℹ️ Chances, cotações e horários: \`!bicho-info\`\n`;
 		txt += `🔍 Veja a tabela de animais com: \`!bicho tabela\`\n`;
 		txt += `🎟️ Veja suas apostas com: \`!bicho apostas\`\n`;
 
@@ -48,11 +58,14 @@ async function handleBicho(bot, message, args, group) {
 			txt += `1º Prêmio: ${lastDraw.prizes[0].number} — ${lastDraw.prizes[0].animalEmoji} ${lastDraw.prizes[0].animalName}`;
 		}
 
-		return [new ReturnMessage({ content: txt, options: { quotedMessageId: message.id } })];
+		return [new ReturnMessage({ content: txt, ...replyTo(message) })];
 	}
 
 	const sub = String(args[0]).toLowerCase();
 
+	if (["info", "regras", "ajuda", "chances"].includes(sub)) {
+		return handleInfo(bot, message);
+	}
 	if (["tabela", "t", "bichos"].includes(sub)) {
 		return handleTabela(bot, message);
 	}
@@ -75,9 +88,7 @@ async function handleBicho(bot, message, args, group) {
 	});
 
 	if (!res.success) {
-		return [
-			new ReturnMessage({ content: `❌ ${res.error}`, options: { quotedMessageId: message.id } })
-		];
+		return [new ReturnMessage({ content: `❌ ${res.error}`, ...replyTo(message) })];
 	}
 
 	let receipt = `🎟️ *BILHETE REGISTRADO COM SUCESSO!* 🎟️\n\n`;
@@ -90,7 +101,73 @@ async function handleBicho(bot, message, args, group) {
 	receipt += `• *Concorre na Extração:* ${res.drawDate} ${res.isToday ? "(Hoje às 19:00 BRT)" : "(Amanhã às 19:00 BRT)"}\n`;
 	receipt += `\nBoa sorte! O resultado sairá às 19:00 BRT.`;
 
-	return [new ReturnMessage({ content: receipt, options: { quotedMessageId: message.id } })];
+	return [new ReturnMessage({ content: receipt, ...replyTo(message) })];
+}
+
+const hhmm = (h, m) => `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+const pct = (x) =>
+	`${(x * 100)
+		.toFixed(x < 0.001 ? 3 : 2)
+		.replace(/\.?0+$/, "")
+		.replace(".", ",")}%`;
+
+// Chance de um palpite acertar um prêmio: as 5 milhares saem de 0000 a 9999, sem viés
+const MODALITIES = [
+	{ key: "grupo", label: "Grupo (bicho)", chance: 1 / 25, exemplo: "!bicho jacare 1000" },
+	{ key: "dezena", label: "Dezena", chance: 1 / 100, exemplo: "!bicho dezena 42 1000" },
+	{ key: "centena", label: "Centena", chance: 1 / 1000, exemplo: "!bicho centena 342 1000" },
+	{ key: "milhar", label: "Milhar", chance: 1 / 10000, exemplo: "!bicho milhar 1234 1000" }
+];
+
+async function handleInfo(bot, message) {
+	const config = await bichoService.getConfig();
+	const { drawDate, isToday } = bichoService.calculateTargetDrawDate(config);
+	const { multipliers } = config;
+	const divisor = multipliers.cercadoDivisor;
+	const maxPayout = config.maxBet * config.maxPayoutMultiplier;
+	const n = (v) => v.toLocaleString("pt-BR");
+
+	let txt = `🎲 *JOGO DO BICHO — COMO FUNCIONA* 🎲\n\n`;
+	if (!config.active) {
+		txt += `⚠️ _O jogo está pausado no momento: novas apostas não são aceitas._\n\n`;
+	}
+	txt += `⏰ *Horários (BRT)*\n`;
+	txt += `• Sorteio diário às *${hhmm(config.drawHour, config.drawMinute)}*\n`;
+	txt += `• Apostas encerram às *${hhmm(config.cutoffHour, config.cutoffMinute)}*; depois disso valem para o dia seguinte\n`;
+	txt += `• Próxima extração: ${drawDate} ${isToday ? "(hoje)" : "(amanhã)"}\n\n`;
+
+	txt += `🎰 *O sorteio*\n`;
+	txt += `São sorteadas 5 milhares (0000 a 9999), do 1º ao 5º prêmio. A dezena final de cada uma define o bicho (\`!bicho tabela\`).\n\n`;
+
+	txt += `💰 *Apostas*\n`;
+	txt += `• De ${n(config.minBet)} ᚱ a ${n(config.maxBet)} ᚱ por bilhete\n`;
+	txt += `• Até ${config.maxBetsPerDraw} bilhetes por extração\n`;
+	txt += `• Prêmio máximo por bilhete: ${n(maxPayout)} ᚱ\n\n`;
+
+	txt += `🎯 *Na cabeça* (só o 1º prêmio)\n`;
+	for (const m of MODALITIES) {
+		const mult = multipliers[m.key];
+		txt += `• *${m.label}:* paga ${n(mult)}x, chance ${pct(m.chance)}, retorno médio ${pct(m.chance * mult)}\n`;
+	}
+	txt += `\n🔄 *Cercado* (do 1º ao 5º, adicione \`cercado\` no fim)\n`;
+	txt += `Cada prêmio acertado paga a cotação ÷ ${divisor}, e os acertos somam.\n`;
+	for (const m of MODALITIES) {
+		const mult = multipliers[m.key];
+		const anyHit = 1 - (1 - m.chance) ** 5;
+		txt += `• *${m.label}:* ${n(mult / divisor)}x por acerto, chance de acertar ao menos um ${pct(anyHit)}, retorno médio ${pct((5 * m.chance * mult) / divisor)}\n`;
+	}
+
+	txt += `\n📋 *Comandos*\n`;
+	for (const m of MODALITIES) {
+		txt += `• \`${m.exemplo}\`\n`;
+	}
+	txt += `• \`!bicho-apostas\` seus bilhetes\n`;
+	txt += `• \`!bicho-resultado\` última extração\n`;
+	txt += `• \`!bicho-tabela\` os 25 bichos e dezenas\n`;
+	txt += `• \`!bicho-avisos on\` resultado diário no grupo (admins)\n`;
+	txt += `\n_Retorno médio é quanto volta, em média, de cada ᚱ apostada. Abaixo de 100% a banca ganha no longo prazo._`;
+
+	return [new ReturnMessage({ content: txt, ...replyTo(message) })];
 }
 
 async function handleTabela(bot, message) {
@@ -101,7 +178,7 @@ async function handleTabela(bot, message) {
 		txt += `*${grp}* ${a.emoji} *${a.name}:* ${tens}\n`;
 	}
 	txt += `\nPara apostar: \`!bicho <nome ou grupo> <valor>\``;
-	return [new ReturnMessage({ content: txt, options: { quotedMessageId: message.id } })];
+	return [new ReturnMessage({ content: txt, ...replyTo(message) })];
 }
 
 async function handleMinhasApostas(bot, message) {
@@ -112,7 +189,7 @@ async function handleMinhasApostas(bot, message) {
 		return [
 			new ReturnMessage({
 				content: "Você ainda não possui apostas registradas no Jogo do Bicho.",
-				options: { quotedMessageId: message.id }
+				...replyTo(message)
 			})
 		];
 	}
@@ -129,7 +206,7 @@ async function handleMinhasApostas(bot, message) {
 		txt += `  Aposta: ${b.amount.toLocaleString("pt-BR")} ᚱ | Status: ${statusIcon}\n`;
 	}
 
-	return [new ReturnMessage({ content: txt, options: { quotedMessageId: message.id } })];
+	return [new ReturnMessage({ content: txt, ...replyTo(message) })];
 }
 
 async function handleResultado(bot, message) {
@@ -138,13 +215,13 @@ async function handleResultado(bot, message) {
 		return [
 			new ReturnMessage({
 				content: "Nenhum sorteio foi realizado ainda.",
-				options: { quotedMessageId: message.id }
+				...replyTo(message)
 			})
 		];
 	}
 
 	const txt = bichoService.formatDrawResultText(lastDraw);
-	return [new ReturnMessage({ content: txt, options: { quotedMessageId: message.id } })];
+	return [new ReturnMessage({ content: txt, ...replyTo(message) })];
 }
 
 async function handleAvisos(bot, message, subArgs, group) {
@@ -157,7 +234,7 @@ async function handleAvisos(bot, message, subArgs, group) {
 		return [
 			new ReturnMessage({
 				content: "Os avisos automáticos só podem ser configurados dentro de grupos.",
-				options: { quotedMessageId: message.id }
+				...replyTo(message)
 			})
 		];
 	}
@@ -169,7 +246,7 @@ async function handleAvisos(bot, message, subArgs, group) {
 		return [
 			new ReturnMessage({
 				content: "Só administradores do grupo podem ligar ou desligar os avisos do Jogo do Bicho.",
-				options: { quotedMessageId: message.id }
+				...replyTo(message)
 			})
 		];
 	}
@@ -180,7 +257,7 @@ async function handleAvisos(bot, message, subArgs, group) {
 			new ReturnMessage({
 				content:
 					"Use: `!bicho avisos on` para receber o resultado diário das 19h no grupo, ou `!bicho avisos off` para desativar.",
-				options: { quotedMessageId: message.id }
+				...replyTo(message)
 			})
 		];
 	}
@@ -193,7 +270,7 @@ async function handleAvisos(bot, message, subArgs, group) {
 			content: enable
 				? "✅ *Avisos ativados!* Este grupo receberá o resultado oficial do Jogo do Bicho todos os dias às 19:00 BRT."
 				: "❌ *Avisos desativados!* Este grupo não receberá mais os resultados diários do Jogo do Bicho.",
-			options: { quotedMessageId: message.id }
+			...replyTo(message)
 		})
 	];
 }
@@ -206,6 +283,14 @@ const commands = [
 		usage: "!bicho <bicho/palpite> <valor> [cercado]",
 		category: "jogos",
 		method: handleBicho
+	}),
+	new Command({
+		name: "bicho-info",
+		aliases: ["bichoinfo", "bicho-regras", "bicho-chances"],
+		description: "Explica o Jogo do Bicho: horários, chances, cotações e retorno",
+		usage: "!bicho-info",
+		category: "jogos",
+		method: (bot, msg) => handleInfo(bot, msg)
 	}),
 	new Command({
 		name: "bicho-tabela",
