@@ -124,6 +124,16 @@ async function main() {
 			).content,
 			"dois"
 		);
+		const misturado = { startsWith: "misto", responses: ["Frase: {cmd-!frases 2}"], active: true };
+		const mixedResult = await handler.processCustomCommandResponse(
+			bot,
+			msgTexto("!misto"),
+			misturado.responses[0],
+			misturado,
+			group,
+			[]
+		);
+		assert.ok(String(mixedResult?.content).includes("dois"), String(mixedResult?.content));
 		console.log("OK: comando embutido {cmd-!frases 2} respeita a escolha");
 
 		const toggleOff = await management.toggleArgPick(bot, msgTexto("x"), ["frases"], group);
