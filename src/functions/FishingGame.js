@@ -12,6 +12,7 @@ const ReturnMessage = require("../models/ReturnMessage");
 const ProfilePictureHelper = require("../utils/ProfilePictureHelper");
 const LLMService = require("../services/LLMService");
 const GameEventService = require("../services/GameEventService");
+const { CAP_OVERFLOW_RUNAS_FACTOR } = require("../services/economyConstants");
 const { broadcastToWhatsAppNoticeChannels } = require("../utils/BroadcastHelper");
 
 const logger = new Logger("fishing-game");
@@ -747,8 +748,12 @@ function getCarteiraRunasPerCast() {
 
 function computeOverflowRunasValue(item) {
 	const groupSize = UPGRADES.filter((u) => u.effect === item?.effect).length || 1;
-	if (!item?.chance) return 50;
-	return Math.max(50, Math.round(getCarteiraRunasPerCast() / groupSize / item.chance / 50) * 50);
+	if (!item?.chance) return Math.max(1, Math.round(50 * CAP_OVERFLOW_RUNAS_FACTOR));
+	const baseVal = Math.max(
+		50,
+		Math.round(getCarteiraRunasPerCast() / groupSize / item.chance / 50) * 50
+	);
+	return Math.max(1, Math.round(baseVal * CAP_OVERFLOW_RUNAS_FACTOR));
 }
 
 // Inventário: Bolso 450 | Calça 900 | Mochilão 36.650 — Limite de iscas: Pochete 650 | Caixa 1.300 |
@@ -984,15 +989,22 @@ async function addBuff(userId, buff, isDebuff, options = {}) {
 		result.overflow = overflow;
 
 		if (overflow > 0) {
-			const credit = await creditOverflowRunas(
-				userId,
-				buff.type,
-				overflow,
-				options.valueByItem ? buff.originalName : null,
-				options.source || `fishing_cap_${buff.type}`
-			);
-			result.runas = credit.runas;
-			result.balance = credit.balance;
+			if (options.deferBankCredit) {
+				result.runas = Math.round(
+					getOverflowRunasPerUnit(buff.type, options.valueByItem ? buff.originalName : null) *
+						overflow
+				);
+			} else {
+				const credit = await creditOverflowRunas(
+					userId,
+					buff.type,
+					overflow,
+					options.valueByItem ? buff.originalName : null,
+					options.source || `fishing_cap_${buff.type}`
+				);
+				result.runas = credit.runas;
+				result.balance = credit.balance;
+			}
 		}
 		if (applied <= 0) return result;
 		buff = { ...buff, value: applied };
@@ -1430,15 +1442,21 @@ async function addBaits(userId, baitsNum, options = {}) {
 		added = Math.min(baitsNum, room);
 		overflow = baitsNum - added;
 		if (overflow > 0 && options.convertOverflow !== false) {
-			const credit = await creditOverflowRunas(
-				userId,
-				"extra_baits",
-				overflow,
-				options.itemName ?? null,
-				options.source ?? "fishing_cap_baits"
-			);
-			runas = credit.runas;
-			balance = credit.balance;
+			if (options.deferBankCredit) {
+				runas = Math.round(
+					getOverflowRunasPerUnit("extra_baits", options.itemName ?? null) * overflow
+				);
+			} else {
+				const credit = await creditOverflowRunas(
+					userId,
+					"extra_baits",
+					overflow,
+					options.itemName ?? null,
+					options.source ?? "fishing_cap_baits"
+				);
+				runas = credit.runas;
+				balance = credit.balance;
+			}
 		}
 	}
 
