@@ -56,7 +56,7 @@ const FIELDS = [
 		section: "geral",
 		type: "bool",
 		label: "Bloquear quem remover",
-		hint: "Quem tirar a ravena de um grupo em menos de 24 h e os admins desse grupo são bloqueados.",
+		hint: "Quem tirar a ravena de um grupo em menos de 24 h e os admins desse grupo são bloqueados. Em ravena privada vem desligado.",
 		read: blocksRemovers
 	},
 	{
