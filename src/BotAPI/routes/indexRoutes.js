@@ -6,6 +6,18 @@ const { getCommunityLinks } = require("../../utils/communityLinks");
 const { ADMIN_CSP, isCrossOrigin } = require("../middleware/security");
 const telemetry = require("../../telemetry");
 
+function isPlainFileName(name) {
+	return (
+		typeof name === "string" &&
+		name.length > 0 &&
+		name.length <= 255 &&
+		name !== "." &&
+		name !== ".." &&
+		!/[\\/\0]/.test(name) &&
+		path.basename(name) === name
+	);
+}
+
 /**
  * Registra rotas de páginas web estáticas, interfaces e dashboards da BotAPI
  * Arquivo: src/BotAPI/routes/indexRoutes.js
@@ -1126,6 +1138,11 @@ function registerIndexRoutes(api) {
 		const { fileName } = req.params;
 		const token = req.query.token;
 
+		if (!isPlainFileName(fileName)) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "invalid_file_name" });
+			return res.status(400).send("Invalid file name");
+		}
+
 		if (!token) {
 			return res.status(400).send("Token not provided");
 		}
@@ -1172,7 +1189,11 @@ function registerIndexRoutes(api) {
 				mediaBuffer = storageItem.buffer;
 				contentType = storageItem.mimetype || contentType;
 			} catch (storageErr) {
-				const filePath = path.join(api.database.databasePath, "media", fileName);
+				const mediaDir = path.resolve(api.database.databasePath, "media");
+				const filePath = path.resolve(mediaDir, fileName);
+				if (path.dirname(filePath) !== mediaDir) {
+					return res.status(400).send("Invalid file name");
+				}
 				try {
 					await fs.access(filePath);
 					return res.sendFile(filePath);
