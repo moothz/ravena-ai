@@ -87,7 +87,7 @@ function isCrossOrigin(req) {
 }
 
 /**
- * Recusa (403) escritas com credencial de admin que vêm de outro site (CSRF).
+ * Recusa (403) escritas com credencial de admin que vêm de outro site.
  *
  * Só olha requisições que carregam credencial (cookie de sessão, Authorization ou ?auth=),
  * porque é aí que o navegador anexa a sessão sozinho. Sem Origin e sem Sec-Fetch-Site
