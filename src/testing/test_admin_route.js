@@ -229,7 +229,7 @@ async function runTests() {
 				["/banco-admin.html", "/admin#/banco"],
 				["/instances", "/admin#/instancias"],
 				["/instances.html?x=1", "/admin#/instancias"],
-				["/banco/admin?auth=YWRtaW46c2VuaGE%3D", "/admin?auth=YWRtaW46c2VuaGE%3D#/banco"],
+				["/banco/admin?auth=YWRtaW46c2VuaGE%3D", "/admin#/banco"],
 				["/eventos/admin", "/admin#/eventos"],
 				["/events/admin", "/admin#/eventos"],
 				["/service-providers", "/admin#/provedores"],
@@ -243,6 +243,18 @@ async function runTests() {
 				assert.strictEqual(res.status, 302, `${from} → 302`);
 				assert.strictEqual(res.headers.get("location"), to, `${from} → ${to}`);
 			}
+			const comSessao = await fetch(`${baseUrl}/banco/admin?auth=YWRtaW46c2VuaGE%3D`, {
+				redirect: "manual",
+				headers: { "X-Test-Admin": "1" }
+			});
+			assert.strictEqual(comSessao.headers.get("location"), "/admin#/banco");
+			assert.strictEqual(
+				comSessao.headers.get("x-admin-session-renewed"),
+				"1",
+				"?auth= válido cria a sessão no redirect"
+			);
+			const semSessao = await fetch(`${baseUrl}/banco/admin?auth=errado`, { redirect: "manual" });
+			assert.strictEqual(semSessao.headers.get("x-admin-session-renewed"), null);
 			for (const escape of [
 				"/groups-dossier?legado=1",
 				"/banco/admin?legado=1&auth=x",
@@ -261,7 +273,9 @@ async function runTests() {
 		} finally {
 			/* o mapa é o de produção: nada a desfazer */
 		}
-		console.log("✓ Telas antigas do mapa vão para /admin#/<área> (com ?auth=); ?legado=1 mantém.");
+		console.log(
+			"✓ Telas antigas do mapa vão para /admin#/<área> sem ?auth= no Location; ?legado=1 mantém."
+		);
 
 		for (const legacy of ["/classic", "/status"]) {
 			const res = await fetch(`${baseUrl}${legacy}`);

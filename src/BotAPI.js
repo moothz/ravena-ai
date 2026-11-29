@@ -271,7 +271,8 @@ class BotAPI {
 	 *    - GET  /classic, /legado                  -> Dashboard clássico/legado
 	 *    - GET  /admin, /admin.html                -> Painel de admin unificado (experimental)
 	 *    - GET  /dashboard, /dashboard.html        -> Redirecionamento para /instances
-	 *    - GET  /logout                            -> Limpeza de cookie de sessão de admin
+	 *    - GET  /logout                            -> Página com o botão de sair do admin
+	 *    - POST /logout                            -> Limpeza de cookie de sessão de admin
 	 *    - GET  /health                            -> Verificação de saúde em tempo real (RAM)
 	 *    - GET  /502                               -> Tela de manutenção/status offline
 	 *    - GET  /manage/:token                     -> Painel web de gerenciamento de grupo
