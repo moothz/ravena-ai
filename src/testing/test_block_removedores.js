@@ -1,7 +1,7 @@
 /**
  * Prova da flag blockRemovedores na punição de quem removeu a ravena do grupo:
  * "full" bloqueia quem removeu e os admins, "invites" só bloqueia convites, "none" não bloqueia.
- * Sem o campo salvo, comum, comunitária e privada punem; só a VIP fica de fora.
+ * Sem o campo salvo, comum e comunitária punem; VIP e privada só punem se o gerente ligar a opção.
  * Números e grupos sintéticos.
  */
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
@@ -95,20 +95,21 @@ async function leave(eventHandler, bot, groupsMap, ageMs) {
 async function main() {
 	console.log("=== blockRemovedores NA PUNIÇÃO POR REMOÇÃO ===");
 
-	console.log("\n[1] Sem o campo salvo só a VIP deixa de punir");
+	console.log("\n[1] Sem o campo salvo VIP e privada não punem");
 	assert.strictEqual(removalPunishment({ id: "a" }), "full");
 	assert.strictEqual(removalPunishment({ id: "a", comunitario: true }), "full");
-	assert.strictEqual(removalPunishment({ id: "a", privado: true }), "full");
+	assert.strictEqual(removalPunishment({ id: "a", privado: true }), "none");
 	assert.strictEqual(removalPunishment({ id: "a", vip: true }), "none");
 	assert.strictEqual(removalPunishment({ id: "a", vip: true, privado: true }), "none");
 	assert.strictEqual(removalPunishment({ id: "a", blockRemovedores: false }), "invites");
 	assert.strictEqual(
 		removalPunishment({ id: "a", privado: true, blockRemovedores: false }),
-		"invites"
+		"none"
 	);
 	assert.strictEqual(removalPunishment({ id: "a", vip: true, blockRemovedores: true }), "full");
 	assert.strictEqual(removalPunishment({ id: "a", vip: true, blockRemovedores: false }), "none");
-	assert.strictEqual(blocksRemovers({ id: "a", privado: true }), true);
+	assert.strictEqual(blocksRemovers({ id: "a", privado: true }), false);
+	assert.strictEqual(removalPunishment({ id: "a", privado: true, blockRemovedores: true }), "full");
 	assert.strictEqual(blocksRemovers({ id: "a", vip: true }), false);
 	assert.strictEqual(
 		blocksRemovers({ id: "a", comunitario: true, blockRemovedores: false }),
@@ -147,27 +148,31 @@ async function main() {
 	assert.ok(!log3.includes("Bloqueio GERAL"), "sem punição geral no log");
 	console.log("✓ com a flag desligada só o blockInvites roda");
 
-	console.log("\n[4] Bot privado sem o campo: pune como a comunitária");
+	console.log("\n[4] Bot privado sem o campo: não pune (como hoje)");
 	const caso4 = setup();
 	const bot4 = newBot({ privado: true });
 	const log4 = await leave(caso4.eventHandler, bot4, caso4.groupsMap, 3 * 60 * 60 * 1000);
-	assert.ok(
-		caso4.executados.some((b) => b.cmd === "blockList"),
-		"ravena privada sem o campo bloqueia quem removeu"
-	);
-	assert.ok(log4.includes("Bloqueio GERAL"), "log traz a punição geral");
-	console.log("✓ privada sem o campo salvo bloqueia quem removeu e os admins");
+	assert.deepStrictEqual(caso4.executados, [], "ravena privada sem o campo não pune");
+	assert.ok(!log4.includes("Bloqueio"), "sem seção de bloqueio no log");
+	console.log("✓ privada sem o campo salvo mantém o comportamento atual");
 
-	console.log("\n[5] Bot privado com blockRemovedores false: só convites");
+	console.log("\n[4b] Bot privado com blockRemovedores true: pune quem removeu");
+	const caso4b = setup();
+	const bot4b = newBot({ privado: true, blockRemovedores: true });
+	const log4b = await leave(caso4b.eventHandler, bot4b, caso4b.groupsMap, 3 * 60 * 60 * 1000);
+	assert.ok(
+		caso4b.executados.some((b) => b.cmd === "blockList"),
+		"ravena privada com a opção ligada bloqueia quem removeu"
+	);
+	assert.ok(log4b.includes("Bloqueio GERAL"), "log traz a punição geral");
+	console.log("✓ privada com a opção ligada bloqueia quem removeu e os admins");
+
+	console.log("\n[5] Bot privado com blockRemovedores false: não pune");
 	const caso5 = setup();
 	const bot5 = newBot({ privado: true, blockRemovedores: false });
 	await leave(caso5.eventHandler, bot5, caso5.groupsMap, 3 * 60 * 60 * 1000);
-	assert.deepStrictEqual(
-		caso5.executados.map((b) => b.cmd),
-		["blockInvites"],
-		"o gerente da privada desliga o bloqueio de pessoas"
-	);
-	console.log("✓ a flag desligada vale também para ravena privada");
+	assert.deepStrictEqual(caso5.executados, [], "o gerente da privada deixa a opção desligada");
+	console.log("✓ a flag desligada na privada não pune");
 
 	console.log("\n[6] Bot VIP sem o campo: nada é bloqueado (como hoje)");
 	const caso6 = setup();
