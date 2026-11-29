@@ -1874,11 +1874,6 @@ function buildDailyRewardDetailLines(dailyData) {
 			`🌟 Bônus de Wishlist: *+${dailyData.wishlist.bonusAmount} Zinthos* (${dailyData.wishlist.count}/1000 desejos)`
 		);
 	}
-	if (dailyData?.hosting?.bonusAmount > 0) {
-		lines.push(
-			`🏠 Bônus de Hospedagem: *+${dailyData.hosting.bonusAmount} Zinthos* (${dailyData.hosting.bonusPercent}% da taxa de ${dailyData.hosting.feePaid})`
-		);
-	}
 	lines.push(`💰 Saldo total: *${newBalance} Zinthos*`);
 	if (formattedDate) {
 		lines.push(`⏰ Próximo resgate: *${formattedDate}*`);
@@ -9069,7 +9064,7 @@ async function cotarWaifuCmd(bot, message, args) {
 
 		if (char.isSoulmate) {
 			// Espelha o ranking do Waifuletes: chaves cheias da raridade +30% (KEY_RANKING_FULL_POINTS)
-			const soulmateRankPts = { COMMON: 260, UNCOMMON: 650, RARE: 1040, EPIC: 1690, LEGENDARY: 2860 };
+			const soulmateRankPts = { COMMON: 169, UNCOMMON: 429, RARE: 676, EPIC: 1105, LEGENDARY: 1859 };
 			const rankPts = soulmateRankPts[char.baseRarity];
 			text += `👑 _Vínculo Soulmate atingido${rankPts ? ` (${rankPts.toLocaleString("pt-BR")} pts no Ranking)` : ""}. Não são necessárias novas cotas._`;
 		} else if (char.isOwner) {
