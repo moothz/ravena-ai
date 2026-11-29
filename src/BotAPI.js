@@ -911,6 +911,7 @@ class BotAPI {
 					this.webhookServer.close(() => {
 						this.webhookLogger.info("Webhook Server stopped");
 					});
+					this.webhookServer.closeAllConnections?.();
 				} catch (e) {}
 			}
 
@@ -922,11 +923,13 @@ class BotAPI {
 			this.destroy();
 
 			try {
-				this.server.close(() => {
+				const server = this.server;
+				server.close(() => {
 					this.logger.info("Servidor API parado");
 					this.server = null;
 					resolve();
 				});
+				server.closeAllConnections?.();
 			} catch (error) {
 				this.logger.error("Erro ao parar servidor API:", error);
 				reject(error);
