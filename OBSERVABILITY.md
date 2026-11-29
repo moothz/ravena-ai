@@ -213,6 +213,7 @@ Assim, uma pré-checagem recusada seguida da ação OK não marca o comando (ex.
 Regras que valem para os spans:
 - **IDs só em atributos próprios**, via `userIdAttr()`/`chatIdAttr()` de `src/telemetry/index.js`, nunca no nome do span (o nome vira dimensão de métrica).
 - **URLs e exceções:** query string removida e token de bot do Telegram mascarado já no SDK, em URL e em mensagem/stack de `recordError` (`src/utils/maskTelegramToken.js`, o mesmo do `Logger`).
+- **Caminho com o que o usuário digitou:** `src/telemetry/sanitizePath.js` troca, já no SDK, os trechos de caminho que carregam entrada do usuário ou segredo, por host da API: nick do Fortnite (`/account/displayName/{user}`, `/stats/{id}`), Riot ID e PUUID (`/by-riot-id/{user}/{tag}`, `/by-puuid/{id}`), MMR e rank (`/mmr/{user}/{tag}`, `/api/rank/{user}/{tag}`), placa e chave (`/consulta/{placa}/***`), e nas rotas da BotAPI o token do `/manage/{token}` e o nome em `/api/donates/detail/{user}`. API de consulta nova com nick no caminho entra na tabela `USER_INPUT_SEGMENTS` desse arquivo, com caso em `src/testing/test_telemetry_sanitize_path.js`.
 - **Rede de segurança no collector** (`transform/pii`, `attributes/pii`):
   - mascara sequências de ≥ 6 dígitos (`{n}`) em URLs, rotas, nomes de span e mensagens/stack de exceção (o ID fica só nos atributos `*.id`);
   - mascara tokens do Telegram, `key=`/`token=`/`auth=` e argumentos de comandos Redis;
