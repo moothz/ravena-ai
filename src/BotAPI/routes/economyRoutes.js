@@ -21,7 +21,7 @@
  * Proteção contra CSRF nos POST (a sessão do admin é cookie): exige Content-Type application/json
  * (formulário de outro site não manda JSON sem preflight) → 415; recusa o que a guarda geral
  * (isCrossOrigin) considera de outro site: Sec-Fetch-Site cross-site/same-site e Origin fora de
- * Host, X-Forwarded-Host e BOTAPI_ALLOWED_ORIGINS → 403. Escritas com ECONOMY_ANALYTICS_ENABLED diferente de "true" (ou com a
+ * Host, X-Forwarded-Host e BOTAPI_ALLOWED_ORIGINS → 403 (requireSameOriginJson em middleware/security.js). Escritas com ECONOMY_ANALYTICS_ENABLED diferente de "true" (ou com a
  * carga parada, ex. DISABLE_ACTIVITY=true) → 409.
  *
  * @param {Object} api - Instância da BotAPI
@@ -30,34 +30,17 @@
 "use strict";
 
 const EconomyAnalyticsWorkerHost = require("../../services/EconomyAnalyticsWorkerHost");
-const { isCrossOrigin } = require("../middleware/security");
+const { requireSameOriginJson } = require("../middleware/security");
 
 const PRESETS = [1, 2, 3, 6, 12, 24];
 const MOEDAS = ["zinthos", "petalitas", "runas", "todas"];
-
-/**
- * Guarda contra CSRF para os POST (ver cabeçalho). A regra de origem é a mesma da guarda geral
- * (isCrossOrigin em middleware/security.js: Sec-Fetch-Site, Host, X-Forwarded-Host e
- * BOTAPI_ALLOWED_ORIGINS).
- */
-function csrfGuard(req, res, next) {
-	if (isCrossOrigin(req)) {
-		return res.status(403).json({ status: "error", message: "Origem recusada" });
-	}
-	if (!/^application\/json\b/i.test(String(req.get("content-type") || ""))) {
-		return res
-			.status(415)
-			.json({ status: "error", message: "Envie Content-Type: application/json" });
-	}
-	return next();
-}
 
 function registerEconomyRoutes(api, host = null) {
 	const getHost = () => host || EconomyAnalyticsWorkerHost.getInstance();
 	const enabled = () => process.env.ECONOMY_ANALYTICS_ENABLED === "true";
 	const base = "/api/economy/admin";
 	const read = [api.authenticateBasic, api.generalLimiter];
-	const write = [api.authenticateBasic, api.generalLimiter, csrfGuard, requireRunning];
+	const write = [api.authenticateBasic, api.generalLimiter, requireSameOriginJson, requireRunning];
 
 	/** Escrita só com a carga ligada e o worker de pé. */
 	function requireRunning(req, res, next) {
@@ -195,4 +178,4 @@ function registerEconomyRoutes(api, host = null) {
 	});
 }
 
-module.exports = { registerEconomyRoutes, csrfGuard, PRESETS };
+module.exports = { registerEconomyRoutes, PRESETS };

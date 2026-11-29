@@ -82,17 +82,28 @@ export function outcomeBox() {
 }
 
 /**
- * GET JSON numa rota de instância (/restart, /logout, /qrcode-*, /reconnect, /recreate). Desde
+ * JSON numa rota de instância (/qrcode-status lê com GET; /restart, /logout, /reconnect,
+ * /recreate e /qrcode-initconnect mudam a instância e só aceitam POST com corpo JSON). Desde
  * que as rotas :botId aceitam a sessão do admin (authenticateBasic com isAdmin), o cookie do
  * painel basta: a credencial da instância (managementUser/managementPW) não vai mais em
  * cabeçalho nem em ?auth=. Lança HttpError; um 401 é sessão expirada (mostra a faixa).
  * @param {Object} bot - a instância (mantido na assinatura; a credencial dela não é usada)
+ * @param {string} path
+ * @param {{ method?: "GET"|"POST" }} [opts]
  */
-export async function botFetch(bot, path) {
+export async function botFetch(bot, path, { method = "GET" } = {}) {
+	const post = method === "POST";
 	const headers = { Accept: "application/json" };
+	if (post) headers["Content-Type"] = "application/json";
 	let res;
 	try {
-		res = await fetch(path, { credentials: "same-origin", headers, cache: "no-store" });
+		res = await fetch(path, {
+			method,
+			credentials: "same-origin",
+			headers,
+			cache: "no-store",
+			body: post ? "{}" : undefined
+		});
 	} catch {
 		throw new HttpError(0, httpReason(0));
 	}
@@ -120,14 +131,14 @@ export async function botFetch(bot, path) {
 }
 
 /**
- * Ação GET de instância (/restart, /logout, /reconnect, /recreate). Considera o status "error"
+ * Ação POST de instância (/restart, /logout, /reconnect, /recreate). Considera o status "error"
  * do corpo (o /restart responde 200 nesse caso) e lança Error com a explicação por escrito.
  * @returns {Promise<string>} mensagem do servidor
  */
 export async function botAction(bot, path, what) {
 	let json;
 	try {
-		json = await botFetch(bot, path);
+		json = await botFetch(bot, path, { method: "POST" });
 	} catch (err) {
 		throw Object.assign(new Error(explain(err, what)), { body: err.body });
 	}

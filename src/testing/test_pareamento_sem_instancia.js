@@ -104,7 +104,12 @@ async function novoDesconectado() {
 
 async function pedir(rota) {
 	const caminho = rota.includes("/") ? rota : `${rota}/rav-teste`;
-	const res = await fetch(`${baseUrl}/${caminho}`, { headers: { authorization: auth } });
+	const leitura = rota === "qrcode-status";
+	const res = await fetch(`${baseUrl}/${caminho}`, {
+		method: leitura ? "GET" : "POST",
+		headers: { authorization: auth, ...(leitura ? {} : { "content-type": "application/json" }) },
+		body: leitura ? undefined : "{}"
+	});
 	return { status: res.status, corpo: await res.json() };
 }
 

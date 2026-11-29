@@ -292,15 +292,16 @@ class BotAPI {
 	 *
 	 * 2. INSTÂNCIAS E STATUS DE BOTS: src/BotAPI/routes/instancesRoutes.js
 	 *    - GET  /api/stream                        -> SSE: Stream de eventos e status de serviços
-	 *    - GET  /restart/:botId                    -> Reinicialização do bot (Basic Auth)
-	 *    - GET  /logout/:botId                     -> Desconectar sessão do WhatsApp (Basic Auth)
-	 *    - GET  /recreate/:botId                   -> Recriar instância na WhatsGoAPI (Basic Auth); ?onlyIfMissing=1 só cria, nunca apaga
+	 *    - POST /restart/:botId                    -> Reinicialização do bot (Basic Auth, JSON)
+	 *    - POST /logout/:botId                     -> Desconectar sessão do WhatsApp (Basic Auth, JSON)
+	 *    - POST /recreate/:botId                   -> Recriar instância na WhatsGoAPI (Basic Auth, JSON); ?onlyIfMissing=1 só cria, nunca apaga
+	 *    - POST /reconnect/:botId                  -> Tentar reconectar a sessão existente (Basic Auth, JSON)
 	 *    - POST /passkey/respond/:botId            -> Responder desafio de passkey
 	 *    - POST /passkey/confirm/:botId            -> Confirmar pareamento de passkey
 	 *    - GET  /api/bot-stats                     -> Estatísticas e métricas de todos os bots
 	 *    - GET  /qrimg/:botId                      -> Imagem PNG do QR code do bot
 	 *    - GET  /qrcode-status/:botId              -> Status de conexão do bot
-	 *    - GET  /qrcode-initconnect/:botId         -> Iniciar conexão/pareamento
+	 *    - POST /qrcode-initconnect/:botId         -> Iniciar conexão/pareamento (JSON)
 	 *    - GET  /qrcode-stream/:botId              -> SSE: Stream de QR code ao vivo
 	 *    - GET  /qrcode/:botId                     -> Interface visual HTML de pareamento
 	 *    - GET  /qrcode-config/:botId              -> Configuração da instância para o gerente
