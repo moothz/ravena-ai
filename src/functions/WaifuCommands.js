@@ -7910,7 +7910,10 @@ async function getWaifuletesPublicConstants() {
 
 async function ajudaWaifus(bot, message) {
 	const chatId = message.group ?? message.author;
-	const [stats, publicConstants] = await Promise.all([getDropRateStats(), getWaifuletesPublicConstants()]);
+	const [stats, publicConstants] = await Promise.all([
+		getDropRateStats(),
+		getWaifuletesPublicConstants()
+	]);
 	const fmtZ = (n) => Math.round(Number(n) || 0).toLocaleString("pt-BR");
 	const totalChars = (stats?.totalCharacters || 27480).toLocaleString("pt-BR");
 
@@ -7990,7 +7993,8 @@ async function ajudaWaifus(bot, message) {
 	{
 		const h = publicConstants?.hosting;
 		if (h) {
-			const line = (r) => `⚪ ${fmtZ(r.COMMON)}z | 🟢 ${fmtZ(r.UNCOMMON)}z | 🔵 ${fmtZ(r.RARE)}z | 🟣 ${fmtZ(r.EPIC)}z | ⭐ ${fmtZ(r.LEGENDARY)}z | 💖 Soulmate ${fmtZ(r.SOULMATE)}z`;
+			const line = (r) =>
+				`⚪ ${fmtZ(r.COMMON)}z | 🟢 ${fmtZ(r.UNCOMMON)}z | 🔵 ${fmtZ(r.RARE)}z | 🟣 ${fmtZ(r.EPIC)}z | ⭐ ${fmtZ(r.LEGENDARY)}z | 💖 Soulmate ${fmtZ(r.SOULMATE)}z`;
 			text += `  • *Jogadores Ativos:* ${line(h.activeRates)} por waifu/dia.\n`;
 			text += `  • *Inativos (>${h.graceHours}h sem jogar):* ${line(h.inactiveRates)} por waifu/dia, +${h.inactiveDailySurchargePercent}% a cada dia extra (até ${h.inactiveMaxMultiplier}x).\n`;
 			text += `  • *Soulmate* paga a taxa do Lendário +${Math.round((h.soulmateMultiplier - 1) * 100)}%, qualquer que seja a raridade.\n`;
@@ -9104,7 +9108,13 @@ async function cotarWaifuCmd(bot, message, args) {
 
 		if (char.isSoulmate) {
 			// Espelha o ranking do Waifuletes: chaves cheias da raridade +30% (KEY_RANKING_FULL_POINTS)
-			const soulmateRankPts = { COMMON: 169, UNCOMMON: 429, RARE: 676, EPIC: 1105, LEGENDARY: 1859 };
+			const soulmateRankPts = {
+				COMMON: 169,
+				UNCOMMON: 429,
+				RARE: 676,
+				EPIC: 1105,
+				LEGENDARY: 1859
+			};
 			const rankPts = soulmateRankPts[char.baseRarity];
 			text += `👑 _Vínculo Soulmate atingido${rankPts ? ` (${rankPts.toLocaleString("pt-BR")} pts no Ranking)` : ""}. Não são necessárias novas cotas._`;
 		} else if (char.isOwner) {
