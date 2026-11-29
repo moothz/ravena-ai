@@ -57,6 +57,22 @@ async function runTests() {
 
 	// 4. Parser de apostas
 	// 4.1 Bicho por nome
+	// Sem o valor da aposta: avisa que falta o valor, não acusa o palpite de "undefined"
+	for (const args of [
+		["dezena", "26"],
+		["centena", "128"],
+		["milhar", "6173"],
+		["grupo", "15"],
+		["jacare"],
+		["dezena", "26", "cercado"]
+	]) {
+		const r = parseBetArgs(args);
+		assert.match(r.error || "", /Faltou o valor da aposta/, `sem valor: ${args.join(" ")}`);
+		assert.doesNotMatch(r.error, /undefined/);
+	}
+	assert.match(parseBetArgs(["dezena", "26"]).error, /!bicho dezena 26 1000/);
+	assert.match(parseBetArgs(["dezena"]).error, /Faltou o palpite e o valor/);
+
 	const p1 = parseBetArgs(["jacare", "1000"]);
 	assert.strictEqual(p1.modality, "grupo");
 	assert.strictEqual(p1.pick, "15");

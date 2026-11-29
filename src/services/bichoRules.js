@@ -185,6 +185,25 @@ function getAnimalForNumber(numStr) {
 	};
 }
 
+const MODALITY_WORDS = {
+	grupo: "grupo",
+	g: "grupo",
+	bicho: "grupo",
+	dezena: "dezena",
+	d: "dezena",
+	centena: "centena",
+	c: "centena",
+	milhar: "milhar",
+	m: "milhar"
+};
+
+const MISSING_VALUE_EXAMPLES = {
+	grupo: "!bicho grupo 15 1000",
+	dezena: "!bicho dezena 26 1000",
+	centena: "!bicho centena 128 1000",
+	milhar: "!bicho milhar 6173 1000"
+};
+
 /**
  * Interpreta argumentos de aposta do usuário
  * Exemplos aceitos:
@@ -202,12 +221,6 @@ function parseBetArgs(args) {
 	}
 
 	const cleanArgs = args.map((a) => String(a).trim()).filter(Boolean);
-	if (cleanArgs.length < 2) {
-		return {
-			error: "Formato incompleto. Uso: `!bicho [modalidade] <palpite> <valor> [cabeca|cercado]`"
-		};
-	}
-
 	let modality = null;
 	let pick = null;
 	let amount = null;
@@ -221,6 +234,16 @@ function parseBetArgs(args) {
 	} else if (["cabeca", "cabeça", "1", "1o", "1º"].includes(lastArgNorm)) {
 		scope = "cabeca";
 		cleanArgs.pop();
+	}
+
+	const modalityWord = MODALITY_WORDS[normalizeStr(cleanArgs[0])];
+	// Sem o valor, o último número (o palpite) seria lido como valor e o palpite ficaria vazio
+	if (cleanArgs.length < 2 || (modalityWord && cleanArgs.length < 3)) {
+		const exemplo = modalityWord ? MISSING_VALUE_EXAMPLES[modalityWord] : "!bicho jacare 1000";
+		const palpite = modalityWord ? cleanArgs[1] : cleanArgs[0];
+		return {
+			error: `Faltou ${palpite ? "o valor da aposta" : "o palpite e o valor"}. Ex: \`${exemplo}\` (aposta de 1.000 ᚱ). Veja tudo em \`!bicho-info\`.`
+		};
 	}
 
 	// O valor da aposta deve ser o último argumento restante
