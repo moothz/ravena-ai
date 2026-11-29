@@ -78,8 +78,8 @@ class WhatsAppBotTelegram {
 		this.goInstanceName = options.goInstanceName;
 		this.privado = options.privado ?? false;
 		this.extras = options.extras || {};
-		this.managementUser = options.managementUser ?? "admin";
-		this.managementPW = options.managementPW ?? "batata123";
+		this.managementUser = options.managementUser || null;
+		this.managementPW = options.managementPW || null;
 		this.redisURL = options.redisURL;
 		this.redisDB = options.redisDB;
 		this.redisTTL = options.redisTTL;

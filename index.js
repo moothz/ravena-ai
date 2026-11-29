@@ -160,8 +160,8 @@ async function main() {
 					prefix: rBot.customPrefix || process.env.DEFAULT_PREFIX || "/",
 					ignorePV: rBot.ignorePV ?? false,
 					pvAI: rBot.pvAI ?? false,
-					managementUser: rBot.managementUser ?? process.env.BOTAPI_USER,
-					managementPW: rBot.managementPW ?? process.env.BOTAPI_PASSWORD,
+					managementUser: rBot.managementUser,
+					managementPW: rBot.managementPW,
 
 					webhookHost: rBot.webhookHost ?? false,
 					webhookPort: process.env.TELEGRAM_WEBHOOK_PORT ?? 9005,
@@ -201,8 +201,8 @@ async function main() {
 					prefix: rBot.customPrefix || process.env.DEFAULT_PREFIX || "!",
 					ignorePV: rBot.ignorePV ?? false,
 					pvAI: rBot.pvAI ?? false,
-					managementUser: rBot.managementUser ?? process.env.BOTAPI_USER,
-					managementPW: rBot.managementPW ?? process.env.BOTAPI_PASSWORD,
+					managementUser: rBot.managementUser,
+					managementPW: rBot.managementPW,
 
 					// IDs dos canais para notificações - do .env
 					grupoLogs: process.env.GRUPO_LOGS_DISCORD,
@@ -259,8 +259,8 @@ async function main() {
 					rateLimit: rBot.ratelimit ?? 0,
 					delayMin: rBot.delayMin ?? 0,
 					delayMax: rBot.delayMax ?? (rBot.privado ? 0 : 2),
-					managementUser: rBot.managementUser ?? process.env.BOTAPI_USER,
-					managementPW: rBot.managementPW ?? process.env.BOTAPI_PASSWORD,
+					managementUser: rBot.managementUser,
+					managementPW: rBot.managementPW,
 
 					// IDs dos grupos para notificações da comunidade
 					grupoLogs: rBot.grupoLogs ?? process.env.GRUPO_LOGS,

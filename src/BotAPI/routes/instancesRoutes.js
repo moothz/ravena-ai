@@ -10,6 +10,8 @@ const {
 	syncLiveBot
 } = require("../services/botsConfig");
 const { managerView, parseManagerPatch } = require("../services/managerConfig");
+const { requireSameOriginJson } = require("../middleware/security");
+const { hasManagerCredentials, createInstancePageToken } = require("../middleware/auth");
 
 const REFUSALS = {
 	no_instance: {
@@ -63,21 +65,56 @@ function postponePendingCleanup(bot) {
 	if (bot._disconnectTimer) bot._renewInstanceCleanup();
 }
 
+/** Renova o token da página /qrcode (cai junto com a credencial de gerente da instância). */
+function pageTokenFor(api, bot) {
+	return hasManagerCredentials(bot) ? { pageToken: createInstancePageToken(api, bot) } : {};
+}
+
+/** /qrcode/:botId de instância sem usuário e senha de gerente próprios. */
+function noManagerPage(botId) {
+	return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${botId} — Conexão WhatsApp</title>
+  <style>
+    body { font-family: -apple-system, 'Segoe UI', sans-serif; background: #0f1117; color: #e8eaf6; margin: 0; padding: 2rem 1rem; display: flex; justify-content: center; }
+    .card { max-width: 520px; width: 100%; background: #1a1d27; border: 1px solid #2d3149; border-radius: 1.25rem; padding: 2rem; line-height: 1.5; }
+    h1 { font-size: 1.2rem; margin: 0 0 1rem; }
+    p { margin: 0 0 0.75rem; color: #c3c8e0; }
+    @media (prefers-color-scheme: light) {
+      body { background: #f2f4fa; color: #1b2333; }
+      .card { background: #ffffff; border-color: #d3dae7; }
+      p { color: #3d4657; }
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>${botId}</h1>
+    <p>Esta página só abre para instâncias com usuário e senha de gerente próprios, e esta instância não tem.</p>
+    <p>Defina o usuário e a senha do painel na ficha da instância em /admin (Instâncias), ou faça o pareamento por lá.</p>
+  </div>
+</body>
+</html>`;
+}
+
 /**
  * Registra rotas de gerenciamento de instâncias, bots e QR codes da BotAPI
  * Arquivo: src/BotAPI/routes/instancesRoutes.js
  *
  * Rotas registradas:
- * - GET  /restart/:botId             - Reinicia um bot específico
- * - GET  /logout/:botId              - Desconecta a sessão de um bot
- * - GET  /recreate/:botId            - Recria a instância na WhatsGoAPI (?onlyIfMissing=1 só cria, nunca apaga)
- * - GET  /reconnect/:botId           - Tenta reconectar sessão existente da instância
+ * - POST /restart/:botId             - Reinicia um bot específico
+ * - POST /logout/:botId              - Desconecta a sessão de um bot
+ * - POST /recreate/:botId            - Recria a instância na WhatsGoAPI (?onlyIfMissing=1 só cria, nunca apaga)
+ * - POST /reconnect/:botId           - Tenta reconectar sessão existente da instância
  * - POST /passkey/respond/:botId     - Envia resposta de passkey
  * - POST /passkey/confirm/:botId     - Confirma pareamento de passkey
  * - GET  /api/bot-stats              - Estatísticas agregadas e detalhadas dos bots
  * - GET  /qrimg/:botId               - Imagem PNG estática do QR Code do bot
  * - GET  /qrcode-status/:botId       - Status da conexão e existência de instância
- * - GET  /qrcode-initconnect/:botId  - Dispara fluxo de conexão e emparelhamento
+ * - POST /qrcode-initconnect/:botId  - Dispara fluxo de conexão e emparelhamento
  * - GET  /qrcode-stream/:botId       - SSE em tempo real de QR code e pairing code
  * - GET  /qrcode/:botId              - Interface visual HTML de pareamento e conexão
  * - GET  /qrcode-config/:botId       - Configuração da instância para o gerente (allowlist)
@@ -91,6 +128,8 @@ function postponePendingCleanup(bot) {
  */
 function registerInstancesRoutes(api) {
 	const app = api.app;
+	// Ações que mudam a instância: só POST, da própria origem e com corpo JSON.
+	const stateChange = [api.authenticateBasic, requireSameOriginJson, api.strictLimiter];
 
 	// Endpoint SSE para streaming de eventos gerais e status de serviços
 	app.get("/api/stream", async (req, res) => {
@@ -122,7 +161,7 @@ function registerInstancesRoutes(api) {
 	});
 
 	// Novo endpoint para reiniciar um bot específico (requer autenticação)
-	app.get("/restart/:botId", api.authenticateBasic, api.strictLimiter, async (req, res) => {
+	app.post("/restart/:botId", ...stateChange, async (req, res) => {
 		try {
 			const { botId } = req.params;
 			const { reason } = req.body ?? {};
@@ -179,7 +218,7 @@ function registerInstancesRoutes(api) {
 	});
 
 	// Logout de uma instância
-	app.get("/logout/:botId", api.authenticateBasic, api.strictLimiter, async (req, res) => {
+	app.post("/logout/:botId", ...stateChange, async (req, res) => {
 		const { botId } = req.params;
 		const bot = api.bots.find((b) => b.id === botId);
 		if (!bot) {
@@ -198,7 +237,7 @@ function registerInstancesRoutes(api) {
 	});
 
 	// Recriar instância
-	app.get("/recreate/:botId", api.authenticateBasic, api.strictLimiter, async (req, res) => {
+	app.post("/recreate/:botId", ...stateChange, async (req, res) => {
 		const { botId } = req.params;
 		const bot = api.bots.find((b) => b.id === botId);
 		if (!bot) {
@@ -231,7 +270,7 @@ function registerInstancesRoutes(api) {
 	});
 
 	// Tentar reconectar instância (restaura configurações/JID e conecta)
-	app.get("/reconnect/:botId", api.authenticateBasic, api.strictLimiter, async (req, res) => {
+	app.post("/reconnect/:botId", ...stateChange, async (req, res) => {
 		const { botId } = req.params;
 		const bot = api.bots.find((b) => b.id === botId);
 		if (!bot) {
@@ -259,50 +298,40 @@ function registerInstancesRoutes(api) {
 	});
 
 	// Responder passkey
-	app.post(
-		"/passkey/respond/:botId",
-		api.authenticateBasic,
-		api.strictLimiter,
-		async (req, res) => {
-			const { botId } = req.params;
-			const bot = api.bots.find((b) => b.id === botId);
-			if (!bot) {
-				return res
-					.status(404)
-					.json({ status: "error", message: `Bot com ID '${botId}' não encontrado` });
-			}
-			try {
-				const response = await bot.apiClient.post("/instance/passkey/respond", req.body);
-				res.json(response.data || response);
-			} catch (e) {
-				api.logger.error(`[API] Error during passkey respond for bot '${botId}':`, e);
-				res.status(500).json({ status: "error", message: e.message, details: e.stack });
-			}
+	app.post("/passkey/respond/:botId", ...stateChange, async (req, res) => {
+		const { botId } = req.params;
+		const bot = api.bots.find((b) => b.id === botId);
+		if (!bot) {
+			return res
+				.status(404)
+				.json({ status: "error", message: `Bot com ID '${botId}' não encontrado` });
 		}
-	);
+		try {
+			const response = await bot.apiClient.post("/instance/passkey/respond", req.body);
+			res.json(response.data || response);
+		} catch (e) {
+			api.logger.error(`[API] Error during passkey respond for bot '${botId}':`, e);
+			res.status(500).json({ status: "error", message: e.message, details: e.stack });
+		}
+	});
 
 	// Confirmar passkey
-	app.post(
-		"/passkey/confirm/:botId",
-		api.authenticateBasic,
-		api.strictLimiter,
-		async (req, res) => {
-			const { botId } = req.params;
-			const bot = api.bots.find((b) => b.id === botId);
-			if (!bot) {
-				return res
-					.status(404)
-					.json({ status: "error", message: `Bot com ID '${botId}' não encontrado` });
-			}
-			try {
-				const response = await bot.apiClient.post("/instance/passkey/confirm", {});
-				res.json(response.data || response);
-			} catch (e) {
-				api.logger.error(`[API] Error during passkey confirm for bot '${botId}':`, e);
-				res.status(500).json({ status: "error", message: e.message, details: e.stack });
-			}
+	app.post("/passkey/confirm/:botId", ...stateChange, async (req, res) => {
+		const { botId } = req.params;
+		const bot = api.bots.find((b) => b.id === botId);
+		if (!bot) {
+			return res
+				.status(404)
+				.json({ status: "error", message: `Bot com ID '${botId}' não encontrado` });
 		}
-	);
+		try {
+			const response = await bot.apiClient.post("/instance/passkey/confirm", {});
+			res.json(response.data || response);
+		} catch (e) {
+			api.logger.error(`[API] Error during passkey confirm for bot '${botId}':`, e);
+			res.status(500).json({ status: "error", message: e.message, details: e.stack });
+		}
+	});
 
 	// Endpoint para estatísticas detalhadas dos bots (tabela)
 	app.get("/api/bot-stats", api.generalLimiter, async (req, res) => {
@@ -381,7 +410,12 @@ function registerInstancesRoutes(api) {
 		try {
 			const instanceStatus = await bot._checkInstanceStatusAndConnect(true, false);
 			const instanceExists = await goInstanceExists(bot);
-			res.json({ ...instanceStatus, instanceExists, connected: Boolean(bot.isConnected) });
+			res.json({
+				...instanceStatus,
+				instanceExists,
+				connected: Boolean(bot.isConnected),
+				...pageTokenFor(api, bot)
+			});
 		} catch (e) {
 			api.logger.error("Error checking qrcode status:", e);
 			res.status(500).json({ status: "error", message: e.message });
@@ -389,24 +423,29 @@ function registerInstancesRoutes(api) {
 	});
 
 	// Inicia fluxo de conexão
-	app.get("/qrcode-initconnect/:botId", api.authenticateBasic, async (req, res) => {
-		res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
-		const { botId } = req.params;
-		const bot = api.bots.find((b) => b.id === botId);
-		if (!bot) {
-			return res.status(404).json({ status: "error", message: `Bot '${botId}' não encontrado` });
+	app.post(
+		"/qrcode-initconnect/:botId",
+		api.authenticateBasic,
+		requireSameOriginJson,
+		async (req, res) => {
+			res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+			const { botId } = req.params;
+			const bot = api.bots.find((b) => b.id === botId);
+			if (!bot) {
+				return res.status(404).json({ status: "error", message: `Bot '${botId}' não encontrado` });
+			}
+			try {
+				postponePendingCleanup(bot);
+				const instanceExists = await goInstanceExists(bot);
+				if (instanceExists === false) return refuse(res, "no_instance");
+				const instanceStatus = await bot._checkInstanceStatusAndConnect(true, true);
+				res.json({ ...instanceStatus, instanceExists, connected: Boolean(bot.isConnected) });
+			} catch (e) {
+				api.logger.error("Error initiating connect for bot:", e);
+				res.status(500).json({ status: "error", message: e.message });
+			}
 		}
-		try {
-			postponePendingCleanup(bot);
-			const instanceExists = await goInstanceExists(bot);
-			if (instanceExists === false) return refuse(res, "no_instance");
-			const instanceStatus = await bot._checkInstanceStatusAndConnect(true, true);
-			res.json({ ...instanceStatus, instanceExists, connected: Boolean(bot.isConnected) });
-		} catch (e) {
-			api.logger.error("Error initiating connect for bot:", e);
-			res.status(500).json({ status: "error", message: e.message });
-		}
-	});
+	);
 
 	// SSE stream de QR code / pairing code
 	app.get("/qrcode-stream/:botId", api.authenticateBasic, (req, res) => {
@@ -474,13 +513,14 @@ function registerInstancesRoutes(api) {
 			second: "2-digit"
 		});
 
-		let user = api.apiUser;
-		let pass = api.apiPassword;
-		if (bot.managementUser && bot.managementPW) {
-			user = bot.managementUser;
-			pass = bot.managementPW;
+		if (!hasManagerCredentials(bot)) {
+			telemetry.setAttrs({
+				"app.outcome": "rejected",
+				"app.reject.reason": "no_manager_credentials"
+			});
+			return res.status(403).type("html").send(noManagerPage(botId));
 		}
-		const authRaw = Buffer.from(`${user}:${pass}`).toString("base64");
+		const pageToken = createInstancePageToken(api, bot);
 		const isConnected = bot.isConnected;
 
 		const instanceExists = await goInstanceExists(bot);
@@ -699,8 +739,7 @@ function registerInstancesRoutes(api) {
   <div class="footer">RavenaBot AI &bull; WhatsApp Connection Manager</div>
   <script>
     const botId = "${botId}";
-    let authRaw = "${authRaw}";
-    const authUser = atob(authRaw).split(':')[0];
+    let pageToken = "${pageToken}";
     let authLost = false;
     let isConnected = ${isConnected};
     let instanceExists = ${instanceExists};
@@ -708,29 +747,26 @@ function registerInstancesRoutes(api) {
     const statusBox = document.getElementById('status-msg');
     let pairCode = '';
 
-    function authed(path) {
-      return path + (path.indexOf('?') === -1 ? '?' : '&') + 'auth=' + encodeURIComponent('Basic ' + authRaw);
-    }
-
-    function useNewPassword(password) {
-      const bytes = new TextEncoder().encode(password);
-      authRaw = btoa(authUser + ':' + Array.from(bytes, function (b) { return String.fromCharCode(b); }).join(''));
-    }
-
     function loginAgain() {
       if (authLost) return;
       authLost = true;
       const notice = document.getElementById('auth-notice');
-      notice.textContent = 'O usuário ou a senha desta página mudou. Entre de novo com o acesso atual.';
+      notice.textContent = 'O acesso desta página expirou ou a senha mudou. Entre de novo com o acesso atual.';
       notice.hidden = false;
       setTimeout(function () { window.location.reload(); }, 3000);
     }
 
     async function call(path, options) {
-      const r = await fetch(authed(path), Object.assign({ credentials: 'same-origin' }, options));
+      const opts = Object.assign({ credentials: 'same-origin', cache: 'no-store' }, options);
+      opts.headers = Object.assign({ Authorization: 'Bearer ' + pageToken }, opts.headers);
+      const r = await fetch(path, opts);
       if (r.status !== 401) return r;
       loginAgain();
       return new Promise(function () {});
+    }
+
+    function post(path) {
+      return call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     }
 
     function applyPairing(d) {
@@ -754,16 +790,37 @@ function registerInstancesRoutes(api) {
       applyPairing(d);
     }
 
-    function startSSE() {
-      const es = new EventSource(authed('/qrcode-stream/' + botId));
-      es.onmessage = function(e) {
-        try {
-          const d = JSON.parse(e.data);
-          if (d.type === 'qr_update') { applyConnectData(d); }
-          else if (d.type === 'connected' || d.type === 'instance_deleted') { window.location.reload(); }
-        } catch(err){}
-      };
-      es.onerror = function() { setTimeout(startSSE, 5000); es.close(); };
+    function onStreamEvent(raw) {
+      const data = raw.split('\\n').filter(function (l) { return l.indexOf('data:') === 0; })
+        .map(function (l) { return l.slice(5).trim(); }).join('\\n');
+      if (!data) return;
+      try {
+        const d = JSON.parse(data);
+        if (d.type === 'qr_update') { applyConnectData(d); }
+        else if (d.type === 'connected' || d.type === 'instance_deleted') { window.location.reload(); }
+      } catch(err){}
+    }
+
+    async function startSSE() {
+      try {
+        const r = await call('/qrcode-stream/' + botId, { headers: { Accept: 'text/event-stream' } });
+        if (r.ok && r.body) {
+          const reader = r.body.getReader();
+          const decoder = new TextDecoder();
+          let buf = '';
+          for (;;) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            buf += decoder.decode(chunk.value, { stream: true }).replace(/\\r/g, '');
+            let end;
+            while ((end = buf.indexOf('\\n\\n')) !== -1) {
+              onStreamEvent(buf.slice(0, end));
+              buf = buf.slice(end + 2);
+            }
+          }
+        }
+      } catch(err){}
+      setTimeout(startSSE, 5000);
     }
 
     async function checkStatus() {
@@ -771,6 +828,7 @@ function registerInstancesRoutes(api) {
       try {
         const r = await call('/qrcode-status/' + botId);
         const d = await r.json();
+        if (d.pageToken) pageToken = d.pageToken;
         if (acting) return;
         const existsChanged = typeof d.instanceExists === 'boolean' && d.instanceExists !== instanceExists;
         if ((d.connected && !isConnected) || (!d.connected && isConnected) || existsChanged) {
@@ -794,7 +852,7 @@ function registerInstancesRoutes(api) {
       const msg = document.getElementById('status-msg');
       if (msg) msg.textContent = 'Iniciando conexão...';
       try {
-        const r = await call('/qrcode-initconnect/' + botId);
+        const r = await post('/qrcode-initconnect/' + botId);
         const d = await r.json();
         if (d.connected || (d.extra && d.extra.ok) || d.instanceExists === false) {
           window.location.reload();
@@ -809,7 +867,7 @@ function registerInstancesRoutes(api) {
       const msg = document.getElementById('status-msg');
       if (msg) msg.textContent = 'Tentando reconectar sessão existente...';
       try {
-        const r = await call('/reconnect/' + botId);
+        const r = await post('/reconnect/' + botId);
         const d = await r.json();
         if (d.instanceExists === false) { window.location.reload(); return; }
         if (d.status === 'ok') {
@@ -831,7 +889,7 @@ function registerInstancesRoutes(api) {
       acting = true;
       statusBox.textContent = 'Criando instância na WhatsGoAPI...';
       try {
-        const r = await call('/recreate/' + botId + '?onlyIfMissing=1');
+        const r = await post('/recreate/' + botId + '?onlyIfMissing=1');
         const d = await r.json();
         if (d.status === 'ok') {
           statusBox.textContent = 'Instância criada com sucesso! Atualizando página...';
@@ -855,7 +913,7 @@ function registerInstancesRoutes(api) {
       const msg = document.getElementById('status-msg');
       if (msg) msg.textContent = 'Recriando instância na WhatsGoAPI...';
       try {
-        const r = await call('/recreate/' + botId);
+        const r = await post('/recreate/' + botId);
         const d = await r.json();
         if (d.status === 'ok') {
           if (msg) msg.textContent = 'Instância recriada com sucesso! Atualizando página...';
@@ -875,7 +933,7 @@ function registerInstancesRoutes(api) {
       const msg = document.getElementById('status-msg');
       if (msg) msg.textContent = 'Desconectando...';
       try {
-        const r = await call('/logout/' + botId);
+        const r = await post('/logout/' + botId);
         const d = await r.json();
         if (d.status === 'ok') { window.location.reload(); }
         else { if (msg) msg.textContent = 'Erro ao desconectar.'; }
@@ -1015,7 +1073,7 @@ function registerInstancesRoutes(api) {
         if (!r.ok) {
           configStatus((d.field ? d.field + ': ' : '') + (d.message || 'Não foi possível salvar.'), 'error');
         } else {
-          if (patch.managementPW) useNewPassword(patch.managementPW);
+          if (d.pageToken) pageToken = d.pageToken;
           renderConfig(d);
           configStatus(
             patch.managementPW
@@ -1135,7 +1193,8 @@ function registerInstancesRoutes(api) {
 			res.json({
 				status: "ok",
 				message: "Configuração salva e aplicada em tempo real.",
-				...managerView(updated)
+				...managerView(updated),
+				...pageTokenFor(api, liveBot)
 			});
 		} catch (error) {
 			api.logger.error("Erro ao salvar a configuração da instância para o gerente:", error);

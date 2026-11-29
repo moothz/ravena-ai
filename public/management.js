@@ -478,7 +478,7 @@ document.addEventListener("DOMContentLoaded", () => {
 	function showCustomAlert(message, title = "Aviso") {
 		return new Promise((resolve) => {
 			els.dialogTitle.textContent = title;
-			els.dialogMessage.innerHTML = message;
+			els.dialogMessage.textContent = message;
 			els.dialogInput.classList.add("hidden");
 			els.dialogBtnCancel.classList.add("hidden");
 			els.dialogBtnOk.textContent = "OK";
@@ -498,7 +498,7 @@ document.addEventListener("DOMContentLoaded", () => {
 	function showCustomConfirm(message, title = "Confirmação") {
 		return new Promise((resolve) => {
 			els.dialogTitle.textContent = title;
-			els.dialogMessage.innerHTML = message;
+			els.dialogMessage.textContent = message;
 			els.dialogInput.classList.add("hidden");
 			els.dialogBtnCancel.classList.remove("hidden");
 			els.dialogBtnOk.textContent = "Sim";
@@ -530,7 +530,7 @@ document.addEventListener("DOMContentLoaded", () => {
 	function showCustomPrompt(message, defaultValue = "", title = "Entrada de Texto") {
 		return new Promise((resolve) => {
 			els.dialogTitle.textContent = title;
-			els.dialogMessage.innerHTML = message;
+			els.dialogMessage.textContent = message;
 			els.dialogInput.value = defaultValue;
 			els.dialogInput.classList.remove("hidden");
 			els.dialogBtnCancel.classList.remove("hidden");
@@ -724,9 +724,9 @@ document.addEventListener("DOMContentLoaded", () => {
 		};
 
 		for (const key in changes) {
-			list.push(`<li><b>${labels[key] || key}</b></li>`);
+			list.push(`• ${labels[key] || key}`);
 		}
-		return `<ul>${list.join("")}</ul>`;
+		return list.join("\n");
 	}
 
 	function setupDirtyTracking() {
@@ -769,7 +769,7 @@ document.addEventListener("DOMContentLoaded", () => {
 			}
 
 			const confirmed = await showCustomConfirm(
-				`Deseja salvar as seguintes alterações?<br>${formatChanges(changes)}`,
+				`Deseja salvar as seguintes alterações?\n${formatChanges(changes)}`,
 				"Confirmar Alterações"
 			);
 
@@ -1570,7 +1570,7 @@ document.addEventListener("DOMContentLoaded", () => {
 		dataList.forEach((item) => {
 			const tag = document.createElement("span");
 			tag.className = "tag";
-			tag.innerHTML = `${item} <span class="remove">&times;</span>`;
+			tag.innerHTML = `${escapeHtml(item)} <span class="remove">&times;</span>`;
 			tag.querySelector(".remove").onclick = () => {
 				const newList = dataList.filter((i) => i !== item);
 				updateCallback(newList);
@@ -1806,12 +1806,12 @@ document.addEventListener("DOMContentLoaded", () => {
 					}
 				};
 			} else {
-				const mediaLink = `/media-direct/${value.file}?token=${token}`;
+				const mediaLink = mediaUrl(value.file);
 				const captionVal = typeof value.caption === "string" ? value.caption : "";
 
 				let thumbHtml = "";
 				if (key === "image" || key === "sticker") {
-					thumbHtml = `<img src="${mediaLink}" class="inline-media-thumb" alt="${key}" onerror="this.src='/android-chrome-192x192.png'">`;
+					thumbHtml = `<img src="${mediaLink}" class="inline-media-thumb" alt="${escapeHtml(key)}" onerror="this.src='/android-chrome-192x192.png'">`;
 				} else if (key === "video" || key === "gif") {
 					thumbHtml = `<div class="inline-media-thumb-video"><i class="fas fa-play-circle"></i></div>`;
 				} else if (key === "audio") {
@@ -1821,7 +1821,7 @@ document.addEventListener("DOMContentLoaded", () => {
 				div.innerHTML = `
                     ${thumbHtml}
                     <div class="inline-media-info">
-                        <span class="inline-media-badge">${getIcon(key)} ${key}</span>
+                        <span class="inline-media-badge">${getIcon(key)} ${escapeHtml(key)}</span>
                         <div class="inline-media-caption">${captionVal ? formatWhatsAppMarkdown(captionVal) : '<span class="text-muted">(Sem legenda)</span>'}</div>
                     </div>
                     <div class="inline-media-actions">
@@ -2062,9 +2062,9 @@ document.addEventListener("DOMContentLoaded", () => {
 				const tr = document.createElement("tr");
 				tr.innerHTML = `
                     <td>
-                        <strong>${stream.channel}</strong>
+                        <strong>${escapeHtml(stream.channel)}</strong>
                         ${stream.useThumbnail ? ' <span class="badge-soon" style="color: #25d366; border-color: rgba(37,211,102,0.4); background: rgba(37,211,102,0.1);">Thumb</span>' : ""}
-                        ${!isVideoKind && stream.closeGroupOnLive ? ` <span class="badge-soon" style="color: #f39c12; border-color: rgba(243,156,18,0.4); background: rgba(243,156,18,0.1);" title="Fecha o grupo durante lives"><i class="fas fa-lock"></i> Fechar Grupo${stream.closeGroupDuration ? ` (${stream.closeGroupDuration}m)` : ""}</span>` : ""}
+                        ${!isVideoKind && stream.closeGroupOnLive ? ` <span class="badge-soon" style="color: #f39c12; border-color: rgba(243,156,18,0.4); background: rgba(243,156,18,0.1);" title="Fecha o grupo durante lives"><i class="fas fa-lock"></i> Fechar Grupo${stream.closeGroupDuration ? ` (${escapeHtml(String(stream.closeGroupDuration))}m)` : ""}</span>` : ""}
                     </td>
                     <td>
                         <button class="btn btn-xs btn-primary btn-edit-stream" data-platform="${platform}" data-index="${index}"><i class="fas fa-edit"></i> Editar</button>
@@ -2229,9 +2229,9 @@ document.addEventListener("DOMContentLoaded", () => {
 					const itemDiv = document.createElement("div");
 					itemDiv.className = "form-group toggle-row-compact mb-2";
 					itemDiv.innerHTML = `
-                        <span class="toggle-label"><i class="fas fa-bullhorn text-secondary"></i> ${ch.apelido}</span>
+                        <span class="toggle-label"><i class="fas fa-bullhorn text-secondary"></i> ${escapeHtml(ch.apelido)}</span>
                         <label class="switch-toggle">
-                            <input type="checkbox" class="stream-forward-ch-checkbox" data-jid="${ch.canal_jid}" ${isChecked ? "checked" : ""}>
+                            <input type="checkbox" class="stream-forward-ch-checkbox" data-jid="${escapeHtml(ch.canal_jid)}" ${isChecked ? "checked" : ""}>
                             <span class="slider-round"></span>
                         </label>
                     `;
@@ -2352,13 +2352,13 @@ document.addEventListener("DOMContentLoaded", () => {
 					}
 				};
 			} else {
-				const mediaLink = `/media-direct/${media.content}?token=${token}`;
+				const mediaLink = mediaUrl(media.content);
 				const captionVal = typeof media.caption === "string" ? media.caption : "";
 
 				div.innerHTML = `
-                    <img src="${mediaLink}" class="inline-media-thumb" alt="${media.type}" onerror="this.src='/android-chrome-192x192.png'">
+                    <img src="${mediaLink}" class="inline-media-thumb" alt="${escapeHtml(media.type)}" onerror="this.src='/android-chrome-192x192.png'">
                     <div class="inline-media-info">
-                        <span class="inline-media-badge">${getIcon(media.type)} ${media.type}</span>
+                        <span class="inline-media-badge">${getIcon(media.type)} ${escapeHtml(media.type)}</span>
                         <div class="inline-media-caption">${captionVal ? formatWhatsAppMarkdown(captionVal) : '<span class="text-muted">(Sem legenda)</span>'}</div>
                     </div>
                     <div class="inline-media-actions">
@@ -2607,7 +2607,7 @@ document.addEventListener("DOMContentLoaded", () => {
 		if (!trigger) return;
 		if (
 			!(await showCustomConfirm(
-				`Tem certeza que deseja apagar o comando "${escapeHtml(trigger)}"?`,
+				`Tem certeza que deseja apagar o comando "${trigger}"?`,
 				"Excluir Comando"
 			))
 		)
@@ -2667,11 +2667,11 @@ document.addEventListener("DOMContentLoaded", () => {
                     </div>
                 </td>
                 <td>
-                    <strong>${cmd.startsWith}</strong>
+                    <strong>${escapeHtml(cmd.startsWith)}</strong>
                     ${!cmd.active ? ' <span class="text-danger text-sm">(Desativado)</span>' : ""}
                     ${cmd.replyInPvivate ? ' <span class="badge-soon" style="color:#04a9f0; border-color:#04a9f0;">PV</span>' : ""}
                 </td>
-                <td>${respPreview}</td>
+                <td>${escapeHtml(respPreview)}</td>
             `;
 
 			tr.querySelector(".btn-edit-cmd").onclick = () => openCommandModal(cmd);
@@ -2716,7 +2716,7 @@ document.addEventListener("DOMContentLoaded", () => {
 				addResponseInput("text", "");
 			}
 
-			els.cmdMetadata.innerHTML = `Criado por: ${cmd.metadata?.createdBy || "?"} em ${new Date(cmd.metadata?.createdAt || Date.now()).toLocaleString("pt-BR")}<br>Usado ${cmd.count || 0} vezes.`;
+			els.cmdMetadata.innerHTML = `Criado por: ${escapeHtml(cmd.metadata?.createdBy || "?")} em ${escapeHtml(new Date(cmd.metadata?.createdAt || Date.now()).toLocaleString("pt-BR"))}<br>Usado ${escapeHtml(String(cmd.count || 0))} vezes.`;
 		} else {
 			els.cmdTrigger.value = "";
 			els.cmdActive.checked = true;
@@ -2776,7 +2776,7 @@ document.addEventListener("DOMContentLoaded", () => {
 			els.cmdWaMedia.classList.remove("hidden");
 
 			if (type === "image" || type === "sticker") {
-				els.cmdWaMedia.innerHTML = `<img src="/media-direct/${filename}?token=${token}" onerror="this.src='/android-chrome-192x192.png'">`;
+				els.cmdWaMedia.innerHTML = `<img src="${mediaUrl(filename)}" onerror="this.src='/android-chrome-192x192.png'">`;
 			} else if (type === "video" || type === "gif") {
 				els.cmdWaMedia.innerHTML = `<div class="wa-thumb-placeholder"><i class="fas fa-play"></i> Vídeo / GIF</div>`;
 			} else if (type === "audio") {
@@ -2799,7 +2799,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     </div>
                 `;
 			} else {
-				els.cmdWaMedia.innerHTML = `<div class="wa-thumb-placeholder">[Mídia ${type}]</div>`;
+				els.cmdWaMedia.innerHTML = `<div class="wa-thumb-placeholder">[Mídia ${escapeHtml(type)}]</div>`;
 			}
 
 			els.cmdWaText.innerHTML = caption ? formatWhatsAppMarkdown(caption) : "";
@@ -2986,17 +2986,18 @@ document.addEventListener("DOMContentLoaded", () => {
 			const convertLinkHtml = isVideo
 				? ` | <a href="#" class="media-link btn-convert-gif">Converter pra GIF</a>`
 				: "";
-			const mediaLink = `/media-direct/${mediaContent}?token=${token}`;
 			div.innerHTML = `${orderHtml}
                 <div class="resp-body">
                     <div class="media-preview form-control" style="font-size: 0.88rem;">
-                        ${getIcon(mediaType)} <span class="media-type-lbl">${mediaType}</span>: <a href="${mediaLink}" target="_blank" class="media-link">Ver Mídia</a>${convertLinkHtml} 
-                        ${mediaCaption ? ` (${mediaCaption})` : ""}
+                        ${getIcon(mediaType)} <span class="media-type-lbl">${escapeHtml(mediaType)}</span>: <a href="${mediaUrl(mediaContent)}" target="_blank" class="media-link">Ver Mídia</a>${convertLinkHtml}
+                        <span class="media-caption-lbl"></span>
                     </div>
-                    <input type="hidden" class="cmd-response-input" value="${value}">
+                    <input type="hidden" class="cmd-response-input">
                 </div>
                 ${removeHtml}
             `;
+			if (mediaCaption) div.querySelector(".media-caption-lbl").textContent = ` (${mediaCaption})`;
+			div.querySelector(".cmd-response-input").value = value;
 
 			if (isVideo) {
 				div.querySelector(".btn-convert-gif").onclick = (e) => {
@@ -3317,15 +3318,15 @@ document.addEventListener("DOMContentLoaded", () => {
 			} else {
 				const existingNick = (groupData.nicks || []).find((n) => n.numero === p.pn);
 				const currentApelido = existingNick ? existingNick.apelido : "";
-				actionBtn = `<input type="text" class="form-control text-sm input-nickname" value="${currentApelido}" data-pn="${p.pn}" placeholder="Apelido..." style="min-width: 100px;">`;
+				actionBtn = `<input type="text" class="form-control text-sm input-nickname" value="${escapeHtml(currentApelido)}" data-pn="${escapeHtml(p.pn)}" placeholder="Apelido..." style="min-width: 100px;">`;
 			}
 
 			const pn = p.pn ? p.pn.split("@")[0] : "-";
 			const lid = p.lid ? p.lid.split("@")[0] : "-";
 
 			tr.innerHTML = `
-                <td>${pn} ${p.admin ? '<span class="status-pill status-pill-active text-xs">Admin</span>' : ""}</td>
-                <td style="font-family: monospace; font-size: 0.78rem;">${lid}</td>
+                <td>${escapeHtml(pn)} ${p.admin ? '<span class="status-pill status-pill-active text-xs">Admin</span>' : ""}</td>
+                <td style="font-family: monospace; font-size: 0.78rem;">${escapeHtml(lid)}</td>
                 <td>${actionBtn}</td>
             `;
 
@@ -3418,7 +3419,7 @@ document.addEventListener("DOMContentLoaded", () => {
 			const tag = document.createElement("span");
 			tag.className = "tag";
 			tag.innerHTML = `
-                <span>${clean}</span>
+                <span>${escapeHtml(clean)}</span>
                 <span class="remove" title="Remover">&times;</span>
             `;
 			tag.querySelector(".remove").onclick = () => {
@@ -3455,8 +3456,8 @@ document.addEventListener("DOMContentLoaded", () => {
 			const emojis = getWarningEmojis(w.count);
 
 			tr.innerHTML = `
-                <td><strong>${cleanNum}</strong></td>
-                <td><span class="status-pill status-pill-paused">${emojis} ${w.count} aviso(s)</span></td>
+                <td><strong>${escapeHtml(cleanNum)}</strong></td>
+                <td><span class="status-pill status-pill-paused">${emojis} ${escapeHtml(String(w.count))} aviso(s)</span></td>
                 <td>
                     <button type="button" class="btn btn-xs btn-danger btn-del-warn" title="Remover Advertência"><i class="fas fa-trash"></i></button>
                 </td>
@@ -3506,9 +3507,9 @@ document.addEventListener("DOMContentLoaded", () => {
 		webhooks.forEach((wh, index) => {
 			const tr = document.createElement("tr");
 			tr.innerHTML = `
-                <td><strong>${wh.name}</strong></td>
-                <td><code class="text-xs">${wh.header?.name}: ${wh.header?.value} (${wh.headerValue || "match"})</code></td>
-                <td><span class="text-sm">${(wh.template || "").substring(0, 30)}...</span></td>
+                <td><strong>${escapeHtml(wh.name)}</strong></td>
+                <td><code class="text-xs">${escapeHtml(`${wh.header?.name}: ${wh.header?.value} (${wh.headerValue || "match"})`)}</code></td>
+                <td><span class="text-sm">${escapeHtml(String(wh.template || "").substring(0, 30))}...</span></td>
                 <td>
                     <button type="button" class="btn btn-xs btn-danger btn-del-webhook"><i class="fas fa-trash"></i></button>
                 </td>
@@ -3644,7 +3645,7 @@ document.addEventListener("DOMContentLoaded", () => {
 			const tr = document.createElement("tr");
 			tr.innerHTML = `
                 <td><strong>${escapeHtml(limit.command)}</strong></td>
-                <td>${limit.maxUses}x a cada ${limit.hours}h</td>
+                <td>${escapeHtml(String(limit.maxUses))}x a cada ${escapeHtml(String(limit.hours))}h</td>
                 <td>${describeCommandLimitScope(limit.scope)}</td>
                 <td>${limit.ignoreAdmins ? "Fora do limite" : "Limitados"}</td>
                 <td>
@@ -3655,9 +3656,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 			tr.querySelector(".btn-edit-command-limit").onclick = () => openCommandLimitModal(index);
 			tr.querySelector(".btn-del-command-limit").onclick = async () => {
-				if (
-					await showCustomConfirm(`Remover o limite do comando "${escapeHtml(limit.command)}"?`)
-				) {
+				if (await showCustomConfirm(`Remover o limite do comando "${limit.command}"?`)) {
 					groupData.commandLimits.splice(index, 1);
 					setDirty(true);
 					renderCommandLimits();
@@ -3746,6 +3745,11 @@ document.addEventListener("DOMContentLoaded", () => {
 		"Sábado"
 	];
 
+	/** URL da mídia de um comando/saudação (o nome do arquivo vem dos dados do grupo). */
+	function mediaUrl(file) {
+		return `/media-direct/${encodeURIComponent(file || "")}?token=${token}`;
+	}
+
 	function escapeHtml(str) {
 		if (!str) return "";
 		return String(str)
@@ -3822,8 +3826,8 @@ document.addEventListener("DOMContentLoaded", () => {
             <div class="schedule-info">
                 <div class="schedule-header">
                     <span>${emoji}</span>
-                    <span class="schedule-badge-id">[${s.id}]</span>
-                    <span class="schedule-time">${horaStr}</span>
+                    <span class="schedule-badge-id">[${escapeHtml(String(s.id))}]</span>
+                    <span class="schedule-time">${escapeHtml(horaStr)}</span>
                     <span class="text-muted" style="font-size: 0.82rem;">(${recorrenciaStr} — ${acaoText})</span>
                 </div>
                 ${fraseHtml}
@@ -3926,7 +3930,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 	async function deleteSchedule(id) {
 		const confirmed = await showCustomConfirm(
-			`Deseja realmente remover o agendamento <b>[${id}]</b>?`,
+			`Deseja realmente remover o agendamento [${id}]?`,
 			"Excluir Agendamento"
 		);
 		if (!confirmed) return;
@@ -3964,7 +3968,7 @@ document.addEventListener("DOMContentLoaded", () => {
 			if (!file) return;
 
 			const confirmed = await showCustomConfirm(
-				`Deseja importar os comandos do arquivo "${file.name}"?<br>Comandos existentes com o mesmo gatilho serão atualizados.`,
+				`Deseja importar os comandos do arquivo "${file.name}"?\nComandos existentes com o mesmo gatilho serão atualizados.`,
 				"Importar Comandos (.zip)"
 			);
 			if (!confirmed) {
@@ -3986,7 +3990,7 @@ document.addEventListener("DOMContentLoaded", () => {
 				if (result.success) {
 					await loadData();
 					await showCustomAlert(
-						`Importação concluída!<br><b>${result.importedCount}</b> comando(s) e <b>${result.mediaCount}</b> mídia(s) restauradas.`,
+						`Importação concluída!\n${result.importedCount} comando(s) e ${result.mediaCount} mídia(s) restauradas.`,
 						"Sucesso"
 					);
 				} else {
@@ -4039,7 +4043,7 @@ document.addEventListener("DOMContentLoaded", () => {
 					// 1. Check Group ID
 					if (backupGroupId && backupGroupId !== groupId) {
 						const allowCrossGroup = await showCustomConfirm(
-							`⚠️ <b>Atenção:</b> Este arquivo de backup foi gerado a partir de outro grupo (<code class="text-xs">${backupGroupId}</code>).<br><br>Aplicar estas configurações sobrescreverá as preferências do grupo atual (<code class="text-xs">${groupId}</code>). Deseja continuar?`,
+							`⚠️ Atenção: este arquivo de backup foi gerado a partir de outro grupo (${backupGroupId}).\n\nAplicar estas configurações sobrescreverá as preferências do grupo atual (${groupId}). Deseja continuar?`,
 							"Grupo Diferente Detectado"
 						);
 						if (!allowCrossGroup) return;
@@ -4056,7 +4060,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 						if (!checkRes.available) {
 							const newName = await showCustomPrompt(
-								`O nome "<b>${targetName}</b>" já está em uso por outro grupo no sistema.<br>Por favor, defina um nome único para este grupo:`,
+								`O nome "${targetName}" já está em uso por outro grupo no sistema.\nPor favor, defina um nome único para este grupo:`,
 								targetName + "_novo",
 								"Nome Duplicado"
 							);
@@ -4433,7 +4437,7 @@ document.addEventListener("DOMContentLoaded", () => {
 					}
 
 					if (modalSaida) modalSaida.classList.add("hidden");
-					await customAlert(
+					await showCustomAlert(
 						"A Ravena saiu do grupo amigavelmente. As portas ficam abertas para nos reencontrarmos no futuro! Agradecemos o tempo juntos.",
 						"Saída Concluída"
 					);
@@ -4445,7 +4449,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     `;
 				} catch (err) {
 					console.error(err);
-					await customAlert(`Falha ao remover o bot: ${err.message}`, "Erro");
+					await showCustomAlert(`Falha ao remover o bot: ${err.message}`, "Erro");
 					btnConfirmarSaida.disabled = false;
 					btnConfirmarSaida.innerHTML =
 						'<i class="fas fa-sign-out-alt"></i> Confirmar Saída do Bot';
@@ -4465,7 +4469,7 @@ document.addEventListener("DOMContentLoaded", () => {
 			renderDossierHistory(history);
 		} catch (e) {
 			console.error(e);
-			els.dossiesHistoryList.innerHTML = `<p class="text-danger">Erro ao carregar histórico: ${e.message}</p>`;
+			els.dossiesHistoryList.innerHTML = `<p class="text-danger">Erro ao carregar histórico: ${escapeHtml(e.message)}</p>`;
 		}
 	}
 
@@ -4492,11 +4496,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
 			div.innerHTML = `
                 <div class="dossie-header">
-                    <span class="dossie-date">${date}</span>
-                    <span class="dossie-score ${scoreClass}">Nota: ${item.problematic_score}/10</span>
+                    <span class="dossie-date">${escapeHtml(date)}</span>
+                    <span class="dossie-score ${scoreClass}">Nota: ${escapeHtml(String(item.problematic_score))}/10</span>
                 </div>
-                <div class="dossie-type">${item.type}</div>
-                <div class="dossie-summary">${item.summary}</div>
+                <div class="dossie-type">${escapeHtml(item.type)}</div>
+                <div class="dossie-summary">${escapeHtml(item.summary)}</div>
             `;
 			els.dossiesHistoryList.appendChild(div);
 		});

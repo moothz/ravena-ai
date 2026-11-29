@@ -73,7 +73,7 @@ Acesse a interface web para ler o QR Code ou código de pareamento:
 ```
 http://localhost:5001/qrcode/<nome-do-bot>
 ```
-*(Utilize o usuário e senha definidos em `managementUser` e `managementPW` no `bots.json`)*.
+*(Utilize o usuário e senha definidos em `managementUser` e `managementPW` no `bots.json`)*. Instância sem esses dois campos não tem essa página: o pareamento dela fica em `/admin`, na área Instâncias.
 
 Na primeira vez, ou se a instância tiver sido apagada por inatividade, use o botão **Criar** antes de ler o QR Code.
 

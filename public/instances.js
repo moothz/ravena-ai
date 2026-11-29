@@ -910,7 +910,11 @@ document.addEventListener("DOMContentLoaded", () => {
 				restartBtn.disabled = true;
 				restartBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Reiniciando...';
 				try {
-					const resp = await fetch(`/restart/${bot.nome}`);
+					const resp = await fetch(`/restart/${encodeURIComponent(bot.nome)}`, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: "{}"
+					});
 					const resJson = await resp.json();
 					showToast(`Reinício de '${bot.nome}': ${resJson.message || "Sucesso"}`, "success");
 					setTimeout(() => fetchBots(true), 2500);
@@ -933,7 +937,11 @@ document.addEventListener("DOMContentLoaded", () => {
 				logoutBtn.disabled = true;
 				logoutBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Desconectando...';
 				try {
-					const resp = await fetch(`/logout/${bot.nome}`);
+					const resp = await fetch(`/logout/${encodeURIComponent(bot.nome)}`, {
+						method: "POST",
+						headers: { "Content-Type": "application/json" },
+						body: "{}"
+					});
 					const resJson = await resp.json();
 					showToast(`Logout '${bot.nome}': ${resJson.message || resJson.status}`, "info");
 					setTimeout(() => fetchBots(true), 2500);

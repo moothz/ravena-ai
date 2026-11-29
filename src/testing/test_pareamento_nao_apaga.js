@@ -155,7 +155,11 @@ async function abrirTelaQueCaiAntesDeCarregar() {
 }
 
 async function pedir(rota, status = 200) {
-	const res = await fetch(`${baseUrl}/${rota}/rav-teste`, { headers: { authorization: auth } });
+	const res = await fetch(`${baseUrl}/${rota}/rav-teste`, {
+		method: "POST",
+		headers: { authorization: auth, "content-type": "application/json" },
+		body: "{}"
+	});
 	assert.strictEqual(res.status, status);
 }
 

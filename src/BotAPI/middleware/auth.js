@@ -160,6 +160,54 @@ function isAdmin(api, req) {
 	return false;
 }
 
+/** Validade do token da página /qrcode/:botId (renovado a cada consulta de estado da página). */
+const INSTANCE_PAGE_TOKEN_TTL_MS = 15 * 60 * 1000;
+
+/**
+ * A instância tem usuário e senha de gerente próprios (managementUser/managementPW)?
+ * @param {Object} bot
+ * @returns {boolean}
+ */
+function hasManagerCredentials(bot) {
+	return Boolean(bot && bot.managementUser && bot.managementPW);
+}
+
+function instancePageSignature(api, bot, expiresAt) {
+	return crypto
+		.createHmac("sha256", getAdminSessionSecret(api))
+		.update(
+			JSON.stringify(["instance-page", bot.id, expiresAt, bot.managementUser, bot.managementPW])
+		)
+		.digest("hex");
+}
+
+/**
+ * Token curto da página /qrcode/:botId: vale só para as rotas :botId desta instância, vai no
+ * cabeçalho Authorization: Bearer e cai quando o usuário ou a senha do gerente mudam.
+ * @param {Object} api - Instância da BotAPI
+ * @param {Object} bot - instância com credencial de gerente
+ * @returns {string}
+ */
+function createInstancePageToken(api, bot) {
+	const expiresAt = Date.now() + INSTANCE_PAGE_TOKEN_TTL_MS;
+	return `${expiresAt}.${instancePageSignature(api, bot, expiresAt)}`;
+}
+
+/**
+ * @param {Object} api - Instância da BotAPI
+ * @param {Object} bot
+ * @param {string} token
+ * @returns {boolean}
+ */
+function isValidInstancePageToken(api, bot, token) {
+	if (!hasManagerCredentials(bot) || typeof token !== "string") return false;
+	const parts = token.split(".");
+	if (parts.length !== 2) return false;
+	const expiresAt = Number(parts[0]);
+	if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) return false;
+	return safeSecretEquals(parts[1], instancePageSignature(api, bot, expiresAt));
+}
+
 /**
  * Cria o middleware de autenticação básica
  * @param {Object} api - Instância da BotAPI
@@ -175,9 +223,20 @@ function createAuthenticateBasic(api) {
 		// credencial própria da instância continua valendo para quem só tem ela.
 		if (isAdmin(api, req)) return next();
 
+		const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization || "");
+		if (bearer) {
+			const bot = botId && api.bots.find((b) => b.id === botId);
+			if (bot && isValidInstancePageToken(api, bot, bearer[1])) return next();
+			return res.status(401).json({
+				status: "error",
+				reason: "page_token_invalid",
+				message: "O acesso desta página expirou ou a senha mudou."
+			});
+		}
+
 		if (botId) {
 			const bot = api.bots.find((b) => b.id === botId);
-			if (bot && bot.managementUser && bot.managementPW) {
+			if (hasManagerCredentials(bot)) {
 				user = bot.managementUser;
 				pass = bot.managementPW;
 				api.logger.debug(`[authenticateBasic] Using credentials for bot '${botId}'`);
@@ -335,6 +394,9 @@ module.exports = {
 	setAdminSessionCookie,
 	clearAdminSessionCookie,
 	isAdmin,
+	hasManagerCredentials,
+	createInstancePageToken,
+	isValidInstancePageToken,
 	createAuthenticateBasic,
 	createAuthenticateUPS
 };

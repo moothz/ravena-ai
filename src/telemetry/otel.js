@@ -60,7 +60,6 @@ function compactDiagLogger(base) {
 }
 
 function start() {
-	const maskTelegramToken = require("../utils/maskTelegramToken");
 	const { NodeSDK } = require("@opentelemetry/sdk-node");
 	const { diag, DiagConsoleLogger, DiagLogLevel } = require("@opentelemetry/api");
 	const { resourceFromAttributes } = require("@opentelemetry/resources");
@@ -94,12 +93,8 @@ function start() {
 			process.env.OTEL_DEPLOYMENT_ENVIRONMENT || process.env.NODE_ENV || "production"
 	});
 
-	// Remove query string (pode ter key=/token=) e o token de bot do Telegram (/bot<token>/metodo).
-	const sanitizePath = (p) =>
-		maskTelegramToken(String(p || "").split("?")[0])
-			.replace(/\/bot[^/]+/, "/bot***")
-			.replace(/[0-9]{6,}/g, "{n}")
-			.replace(/[^/]*(@|%40)(c\.us|g\.us|lid|s\.whatsapp\.net)/gi, "{id}");
+	// Sem query string, token do Telegram, IDs nem o que o usuário digitou (ver sanitizePath.js).
+	const { sanitizePath } = require("./sanitizePath");
 
 	// Liga cada span de cliente HTTP ao span "command <nome>" ativo, para o resultado do comando
 	// refletir a resposta do waifuletes/Jardim (ver telemetry/index.js → noteDownstream).
@@ -109,7 +104,7 @@ function start() {
 	const rememberCommand = (span, host, method, path) => {
 		try {
 			const cmd = helpers().currentCommandSpan();
-			if (cmd) pendingCalls.set(span, { cmd, host, method, path: sanitizePath(path) });
+			if (cmd) pendingCalls.set(span, { cmd, host, method, path: sanitizePath(path, host) });
 		} catch {}
 	};
 	const noteResponse = (span, status) => {
@@ -135,11 +130,14 @@ function start() {
 			} catch {}
 		},
 		responseHook: (span, { response }) => noteResponse(span, response?.statusCode),
-		startSpanHook: (req) => ({
-			"url.full": `${req.origin}${sanitizePath(req.path)}`,
-			"url.path": sanitizePath(req.path),
-			"url.query": undefined
-		})
+		startSpanHook: (req) => {
+			let host = "";
+			try {
+				host = new URL(req.origin).host;
+			} catch {}
+			const path = sanitizePath(req.path, host);
+			return { "url.full": `${req.origin}${path}`, "url.path": path, "url.query": undefined };
+		}
 	});
 
 	const sdk = new NodeSDK({
@@ -192,7 +190,7 @@ function start() {
 							}
 							if (typeof req.path !== "string") return;
 							const host = req.getHeader("host") || req.host || "";
-							const path = sanitizePath(req.path);
+							const path = sanitizePath(req.path, host);
 							span.setAttribute("url.full", `${req.protocol || "http:"}//${host}${path}`);
 							rememberCommand(span, host, req.method, req.path);
 						},

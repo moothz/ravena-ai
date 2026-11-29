@@ -83,7 +83,9 @@ async function novoCenario({ existe, ...opcoes }) {
 		phoneNumber: "5511999990001",
 		whatsgoApiUrl: `http://127.0.0.1:${await escutar(app)}`,
 		whatsgoApiKey: "chave-teste",
-		webhookHost: "127.0.0.1"
+		webhookHost: "127.0.0.1",
+		managementUser: "gestor-teste",
+		managementPW: "senha-gestor-teste"
 	});
 	botApi.bots.splice(0, botApi.bots.length, bot);
 	const webhook = (event) => bot._handleWebhook({ body: { event, data: {} } }, { sendStatus() {} });
@@ -104,7 +106,12 @@ async function novoDesconectado() {
 
 async function pedir(rota) {
 	const caminho = rota.includes("/") ? rota : `${rota}/rav-teste`;
-	const res = await fetch(`${baseUrl}/${caminho}`, { headers: { authorization: auth } });
+	const leitura = rota === "qrcode-status";
+	const res = await fetch(`${baseUrl}/${caminho}`, {
+		method: leitura ? "GET" : "POST",
+		headers: { authorization: auth, ...(leitura ? {} : { "content-type": "application/json" }) },
+		body: leitura ? undefined : "{}"
+	});
 	return { status: res.status, corpo: await res.json() };
 }
 

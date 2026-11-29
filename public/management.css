@@ -1334,6 +1334,10 @@ textarea.form-control {
     z-index: 3000 !important;
 }
 
+#dialog-message {
+    white-space: pre-line;
+}
+
 .modal-content {
     background: #120b29;
     border: 1px solid var(--border-highlight);

@@ -37,7 +37,7 @@ function getBase64ByteSize(str) {
  * - GET  /api/llm/queue             - Consulta o status da fila de requisições LLM
  * - POST /api/llm/queue/clear       - Limpa a fila de requisições pendentes da LLM
  * - GET  /api/llm/stats             - Estatísticas de uso da LLM por período
- * - GET  /llm-stats                 - Estatísticas e ações rápidas sobre a LLM (?clear, ?sendReport, ?queue)
+ * - GET  /llm-stats                 - Estatísticas da LLM (?queue mostra a fila)
  * - POST /api/llm/report/send       - Envio manual do relatório diário de uso de IA
  * - GET  /api/public-commands       - Retorna o catálogo categorizado de comandos públicos do bot
  *
@@ -550,34 +550,12 @@ function registerServicesRoutes(api) {
 		}
 	});
 
-	// Endpoint para estatísticas de LLM (com suporte a ações rápidas ?clear, ?sendReport, ?queue)
+	// Estatísticas de LLM (?queue mostra a fila). Limpar a fila e mandar o relatório são POST:
+	// /api/llm/queue/clear e /api/llm/report/send.
 	app.get("/llm-stats", api.authenticateBasic, api.strictLimiter, async (req, res) => {
 		try {
 			const StatsService = require("../../services/StatsService");
 			const statsService = new StatsService();
-
-			if (req.query.clear !== undefined || req.query.clearQueue !== undefined) {
-				const cleared = statsService.clearQueue("Limpo via /llm-stats?clear");
-				return res.json({
-					status: "ok",
-					cleared,
-					timestamp: Date.now(),
-					queue: statsService.getQueueStatus()
-				});
-			}
-
-			if (req.query.sendReport !== undefined) {
-				const LLMDailyReportService = require("../../services/LLMDailyReportService");
-				const reportService = LLMDailyReportService.getInstance();
-				const result = await reportService.sendReportNow(
-					"📊 <b>Relatório de IA (Disparo Manual) — Ravena Bot</b>"
-				);
-				return res.json({
-					status: result.success ? "ok" : "error",
-					timestamp: Date.now(),
-					report: result
-				});
-			}
 
 			if (req.query.queue !== undefined) {
 				const queueStatus = statsService.getQueueStatus();

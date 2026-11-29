@@ -356,7 +356,7 @@ export async function renderPareamento(root, ctx, bot) {
 		start();
 		say("Iniciando conexão…");
 		// Sem await: a tela aparece já, e o QR chega pelo SSE ou pela resposta.
-		botFetch(bot, `/qrcode-initconnect/${id}`).then(
+		botFetch(bot, `/qrcode-initconnect/${id}`, { method: "POST" }).then(
 			(d) => {
 				if (closed) return;
 				if (d.connected || (d.extra && d.extra.ok)) ctx.refresh();

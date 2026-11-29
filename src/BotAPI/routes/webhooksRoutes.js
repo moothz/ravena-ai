@@ -1,4 +1,5 @@
 const DonorBonusService = require("../../services/DonorBonusService");
+const { isPrivateDonationMessage } = require("../../utils/privateDonation");
 
 /**
  * Registra rotas de webhooks externos, doações, monitoramento de energia (UPS), carga e Copa
@@ -228,7 +229,7 @@ function registerWebhooksRoutes(api) {
 					.map((h) => ({
 						ts: h.ts,
 						valor: h.valor,
-						msg: h.msg || ""
+						msg: isPrivateDonationMessage(h.msg) ? "" : h.msg || ""
 					}))
 			});
 		} catch (error) {

@@ -28,6 +28,10 @@ async function main() {
 		prefix: "!"
 	});
 	fakeBotDisconnected.isConnected = false;
+	for (const bot of [fakeBotConnected, fakeBotDisconnected]) {
+		bot.managementUser = `gestor-${bot.id}`;
+		bot.managementPW = "senha-gestor-teste";
+	}
 
 	const eventHandler = new EventHandler();
 	const botApi = new BotAPI({
@@ -46,19 +50,19 @@ async function main() {
 	};
 
 	try {
-		// 1. Testando GET /reconnect/:botId
-		console.log("\n1. Testando GET /reconnect/:botId...");
-		const reconnectRes = await axios.get(`${baseUrl}/reconnect/bot-conectado`, authConfig);
-		assert.strictEqual(reconnectRes.status, 200, "GET /reconnect deve retornar 200");
+		// 1. Testando POST /reconnect/:botId
+		console.log("\n1. Testando POST /reconnect/:botId...");
+		const reconnectRes = await axios.post(`${baseUrl}/reconnect/bot-conectado`, {}, authConfig);
+		assert.strictEqual(reconnectRes.status, 200, "POST /reconnect deve retornar 200");
 		assert.strictEqual(reconnectRes.data.status, "ok", "Resposta deve ter status ok");
-		console.log("✓ GET /reconnect/:botId executou com sucesso");
+		console.log("✓ POST /reconnect/:botId executou com sucesso");
 
-		// 2. Testando GET /recreate/:botId
-		console.log("\n2. Testando GET /recreate/:botId...");
-		const recreateRes = await axios.get(`${baseUrl}/recreate/bot-conectado`, authConfig);
-		assert.strictEqual(recreateRes.status, 200, "GET /recreate deve retornar 200");
+		// 2. Testando POST /recreate/:botId
+		console.log("\n2. Testando POST /recreate/:botId...");
+		const recreateRes = await axios.post(`${baseUrl}/recreate/bot-conectado`, {}, authConfig);
+		assert.strictEqual(recreateRes.status, 200, "POST /recreate deve retornar 200");
 		assert.strictEqual(recreateRes.data.status, "ok", "Resposta deve ter status ok");
-		console.log("✓ GET /recreate/:botId executou com sucesso");
+		console.log("✓ POST /recreate/:botId executou com sucesso");
 
 		// 3. Testando GET /qrcode/:botId para BOT CONECTADO
 		console.log("\n3. Testando HTML do /qrcode/:botId quando CONECTADO...");
