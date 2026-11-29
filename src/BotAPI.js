@@ -10,6 +10,7 @@ const Database = require("./utils/Database");
 const ExternalAuthService = require("./services/ExternalAuthService");
 const ServiceProviderService = require("./services/ServiceProviderService");
 const WebManagement = require("./utils/WebManagement");
+const { isPrivateDonationMessage } = require("./utils/privateDonation");
 
 // Middlewares
 const {
@@ -704,8 +705,7 @@ class BotAPI {
 	 */
 	async notifyGroupsAboutDonation(name, amount, message, donationTotal = 0, existingDonor = null) {
 		try {
-			const ignorar =
-				typeof message === "string" && /#\s*rav(?:ena)?\s*priva(?:da|te)/i.test(message);
+			const ignorar = isPrivateDonationMessage(message);
 
 			const totalMsg =
 				donationTotal > 0
