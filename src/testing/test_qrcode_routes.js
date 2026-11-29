@@ -9,6 +9,7 @@ const axios = require("axios");
 const BotAPI = require("../BotAPI");
 const FakeBot = require("./FakeBot");
 const EventHandler = require("../EventHandler");
+const { pairingCode, sanitizePairing } = require("../utils/pairingCode");
 
 async function main() {
 	console.log("=== INICIANDO TESTES DO /qrcode E AÇÕES DE CONEXÃO ===");
@@ -119,6 +120,10 @@ async function main() {
 			htmlDisconn.includes("Código de Pareamento"),
 			"HTML DEVE conter seção Código de Pareamento"
 		);
+		assert(
+			htmlDisconn.includes("Aguardando código..."),
+			"HTML DEVE começar com 'Aguardando código...' enquanto não chega um código válido"
+		);
 
 		// Deve conter botões Tentar Reconectar, Recriar, Desconectar
 		assert(htmlDisconn.includes("Tentar Reconectar"), "HTML deve conter botão Tentar Reconectar");
@@ -133,6 +138,35 @@ async function main() {
 			"HTML deve conter a descrição mesmo quando desconectado"
 		);
 		console.log("✓ /qrcode quando DESCONECTADO exibe connect-area, QR code, botões e descrição");
+
+		console.log("\n5. O parser de pareamento só aceita o código de 8 caracteres XXXX-XXXX...");
+		assert.strictEqual(pairingCode("AB12-C3D4"), "AB12-C3D4");
+		assert.strictEqual(pairingCode("ABCD-1234"), "ABCD-1234", "formato da WhatsGoAPI (whatsmeow)");
+		assert.strictEqual(pairingCode(" ab12-c3d4 "), "ab12-c3d4");
+		assert.strictEqual(pairingCode("AB12C3D4"), "AB12-C3D4", "sem hífen sai como XXXX-XXXX");
+		assert.strictEqual(pairingCode("AB12CD"), "", "6 caracteres não é código de pareamento");
+		assert.strictEqual(pairingCode("https://wa.me/5511999990001?code=AB12-C3D4"), "");
+		assert.strictEqual(pairingCode("2@AbCdEf123,XyZ456,QwE789="), "");
+		assert.strictEqual(pairingCode("ABCD-12345"), "");
+		assert.strictEqual(pairingCode("AB1-2C3D4"), "");
+		assert.strictEqual(pairingCode("AB12C3D"), "");
+		assert.strictEqual(pairingCode("AB12-C3D4-"), "");
+		assert.strictEqual(pairingCode(""), "");
+		assert.strictEqual(pairingCode(undefined), "");
+		assert.deepStrictEqual(
+			sanitizePairing({
+				type: "qr_update",
+				code: "https://call.whatsapp.com/verification/xyz",
+				qrCode: "base64"
+			}),
+			{ type: "qr_update", code: "", qrCode: "base64" }
+		);
+		assert.deepStrictEqual(sanitizePairing({ pairingCode: "AB12C3D4" }), {
+			pairingCode: "AB12-C3D4"
+		});
+		assert.deepStrictEqual(sanitizePairing({ pairingCode: "AB12CD" }), { pairingCode: "" });
+		assert.deepStrictEqual(sanitizePairing({ type: "connected" }), { type: "connected" });
+		console.log("✓ link e código fora do formato viram 'sem código'; a página mostra a espera");
 
 		console.log("\n=== TODOS OS TESTES PASSARAM COM SUCESSO! ===");
 		if (botApi.server) {

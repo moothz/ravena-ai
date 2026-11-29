@@ -35,6 +35,7 @@ const SenderDropMonitor = require("./services/SenderDropMonitor");
 const PvSafetyService = require("./services/PvSafetyService");
 const MessageThrottler = require("./services/MessageThrottler");
 const BotBanManager = require("./utils/BotBanManager");
+const { pairingCode, sanitizePairing } = require("./utils/pairingCode");
 
 // Utils
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -122,6 +123,7 @@ class WhatsAppBotGo {
 
 		// Acesso pelo painel por terceiros
 		this.privado = options.privado ?? false;
+		this.blockRemovedores = options.blockRemovedores;
 		this.extras = options.extras || {};
 		this.managementUser = options.managementUser ?? process.env.BOTAPI_USER ?? "admin";
 		this.managementPW = options.managementPW ?? process.env.BOTAPI_PASSWORD ?? "batata123";
@@ -2365,9 +2367,9 @@ class WhatsAppBotGo {
 								);
 								const qrCodeResponse = await this.apiClient.get(`/instance/qr`, {}, false);
 
-								connectData.pairingCode = pairingCodeResponse?.data?.PairingCode || "";
+								connectData.pairingCode = pairingCode(pairingCodeResponse?.data?.PairingCode);
 								connectData.qrCode = qrCodeResponse?.data?.Qrcode || "";
-								connectData.code = qrCodeResponse?.data?.Code || "";
+								connectData.code = pairingCode(qrCodeResponse?.data?.Code);
 
 								this.logger.info(
 									`[${this.id}] PairingCode: ${connectData.pairingCode || "(vazio)"}, QR: ${connectData.qrCode ? "ok" : "(vazio)"}`
@@ -2542,7 +2544,7 @@ class WhatsAppBotGo {
 	 * Transmite atualização de QR code / pairing code para clientes SSE da página de conexão
 	 */
 	broadcastQRUpdate(data) {
-		const payload = `data: ${JSON.stringify(data)}\n\n`;
+		const payload = `data: ${JSON.stringify(sanitizePairing(data))}\n\n`;
 		this.qrSseClients.forEach((res) => {
 			try {
 				res.write(payload);
@@ -2812,7 +2814,7 @@ class WhatsAppBotGo {
 					const qrData = payload.data;
 					if (qrData) {
 						const qrCodeBase64 = qrData.qrcode || ""; // data:image/png;base64,...
-						const qrCode = qrData.code || "";
+						const qrCode = pairingCode(qrData.code);
 
 						this.connectDataCache = {
 							timestamp: Date.now(),

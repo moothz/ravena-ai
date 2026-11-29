@@ -30,6 +30,7 @@ const Database = require("./utils/Database");
 const Group = require("./models/Group");
 const Logger = require("./utils/Logger");
 const AdminUtils = require("./utils/AdminUtils");
+const { removalPunishment } = require("./utils/removalPunishment");
 const CustomVariableProcessor = require("./utils/CustomVariableProcessor");
 const LLMService = require("./services/LLMService");
 const SpeechCommands = require("./functions/SpeechCommands");
@@ -2952,10 +2953,16 @@ Para fazer a configuração do grupo sem poluir aqui, envie \`!g-painel\`, ou me
 								}
 
 								// Auto-bloqueio se removido em menos de 7 dias e quem removeu não é doador
-								// Aplica-se a bots normais e comunitários (apenas VIP e privado são isentos)
+								// blockRemovedores decide o tamanho da punição (src/utils/removalPunishment.js):
+								// "full" bloqueia quem removeu e os admins, "invites" só bloqueia convites,
+								// "none" não bloqueia nada.
 								let blockLogsText = "";
 								const msgSubsequentCommands = "";
-								const shouldPunishRemoval = !bot.vip && !bot.privado;
+								const removalPunishmentKind = removalPunishment(bot);
+								const shouldPunishRemoval = removalPunishmentKind !== "none";
+								telemetry.setAttrs({
+									"ravena.group.removal_punishment": removalPunishmentKind
+								});
 
 								const currentPeriod =
 									periods && periods.length > 0 ? periods[periods.length - 1] : null;
@@ -2998,8 +3005,8 @@ Para fazer a configuração do grupo sem poluir aqui, envie \`!g-painel\`, ou me
 								const cleanRespPhone = bot.numeroResponsavel
 									? String(bot.numeroResponsavel).replace(/\D/g, "").split("@")[0]
 									: null;
-								const isRemovedByAdminComunitaria = Boolean(
-									bot.comunitario &&
+								const isRemovedByResponsavel = Boolean(
+									(bot.comunitario || bot.privado) &&
 									cleanRespPhone &&
 									cleanRemoverPhone &&
 									(cleanRemoverPhone === cleanRespPhone ||
@@ -3018,7 +3025,7 @@ Para fazer a configuração do grupo sem poluir aqui, envie \`!g-painel\`, ou me
 									isLessThan7Days &&
 									cleanRemoverPhone &&
 									!isRemovedBySelf &&
-									!isRemovedByAdminComunitaria &&
+									!isRemovedByResponsavel &&
 									!isRemoverSuperAdmin &&
 									!isAmigavel
 								) {
@@ -3062,7 +3069,7 @@ Para fazer a configuração do grupo sem poluir aqui, envie \`!g-painel\`, ou me
 									isLessThan7Days &&
 									cleanRemoverPhone &&
 									!isRemovedBySelf &&
-									!isRemovedByAdminComunitaria &&
+									!isRemovedByResponsavel &&
 									!isRemoverSuperAdmin &&
 									!isRemoverDonator &&
 									!isAmigavel
@@ -3103,51 +3110,58 @@ Para fazer a configuração do grupo sem poluir aqui, envie \`!g-painel\`, ou me
 									const blockLogParts = [];
 
 									if (isLessThan24Hours) {
-										// Nova punição (< 24 horas): Block geral (sa-block) em quem convidou, quem removeu e todos os admins do grupo
-										const targetNumbersSet = new Set();
-										if (cleanRemoverPhone) targetNumbersSet.add(cleanRemoverPhone);
-										if (cleanInviterPhone) targetNumbersSet.add(cleanInviterPhone);
+										// Block geral (sa-block) em quem convidou, quem removeu e todos os admins do grupo:
+										// só com blockRemovedores ligado; sem ela ficam apenas os bloqueios de convite.
+										if (removalPunishmentKind === "full") {
+											const targetNumbersSet = new Set();
+											if (cleanRemoverPhone) targetNumbersSet.add(cleanRemoverPhone);
+											if (cleanInviterPhone) targetNumbersSet.add(cleanInviterPhone);
 
-										let adminEntries = [];
-										if (Array.isArray(group.admins)) {
-											adminEntries = group.admins;
-										} else if (typeof group.admins === "string") {
-											try {
-												adminEntries = JSON.parse(group.admins);
-											} catch (e) {
-												adminEntries = [];
-											}
-										}
-
-										for (const adminEntry of adminEntries) {
-											if (!adminEntry) continue;
-											const adminClean = String(adminEntry).replace(/\D/g, "").split("@")[0];
-											if (adminClean && adminClean.length >= 8) {
-												targetNumbersSet.add(adminClean);
-											}
-										}
-
-										const filteredTargets = Array.from(targetNumbersSet).filter((num) => {
-											if (!num) return false;
-											if (botNumbers.includes(num)) return false;
-											if (this.adminUtils.isSuperAdmin(num)) return false;
-											if (isDonorNumber(num)) return false;
-											return true;
-										});
-
-										if (filteredTargets.length > 0) {
-											const blockCmd = `!sa-blockList ${filteredTargets.join(", ")}`;
-											try {
-												const blockRes = await this.commandHandler.superAdmin.blockList(
-													bot,
-													{ group: groupId, author: cleanRemoverPhone || "system", isSystem: true },
-													[filteredTargets.join(", ")]
-												);
-												if (blockRes && blockRes.content) {
-													blockLogParts.push(`> *${blockCmd}*\n${blockRes.content}`);
+											let adminEntries = [];
+											if (Array.isArray(group.admins)) {
+												adminEntries = group.admins;
+											} else if (typeof group.admins === "string") {
+												try {
+													adminEntries = JSON.parse(group.admins);
+												} catch (e) {
+													adminEntries = [];
 												}
-											} catch (cmdErr) {
-												this.logger.error("Erro ao rodar blockList (<24h):", cmdErr);
+											}
+
+											for (const adminEntry of adminEntries) {
+												if (!adminEntry) continue;
+												const adminClean = String(adminEntry).replace(/\D/g, "").split("@")[0];
+												if (adminClean && adminClean.length >= 8) {
+													targetNumbersSet.add(adminClean);
+												}
+											}
+
+											const filteredTargets = Array.from(targetNumbersSet).filter((num) => {
+												if (!num) return false;
+												if (botNumbers.includes(num)) return false;
+												if (this.adminUtils.isSuperAdmin(num)) return false;
+												if (isDonorNumber(num)) return false;
+												return true;
+											});
+
+											if (filteredTargets.length > 0) {
+												const blockCmd = `!sa-blockList ${filteredTargets.join(", ")}`;
+												try {
+													const blockRes = await this.commandHandler.superAdmin.blockList(
+														bot,
+														{
+															group: groupId,
+															author: cleanRemoverPhone || "system",
+															isSystem: true
+														},
+														[filteredTargets.join(", ")]
+													);
+													if (blockRes && blockRes.content) {
+														blockLogParts.push(`> *${blockCmd}*\n${blockRes.content}`);
+													}
+												} catch (cmdErr) {
+													this.logger.error("Erro ao rodar blockList (<24h):", cmdErr);
+												}
 											}
 										}
 
@@ -3173,7 +3187,11 @@ Para fazer a configuração do grupo sem poluir aqui, envie \`!g-painel\`, ou me
 										}
 
 										if (blockLogParts.length > 0) {
-											blockLogsText = `\n\n🛡️ *Bloqueio GERAL (< 24h & não doador - Admins + Remover + Inviter):*\n${blockLogParts.join("\n\n")}`;
+											const titulo =
+												removalPunishmentKind === "full"
+													? "Bloqueio GERAL (< 24h & não doador - Admins + Remover + Inviter)"
+													: "Bloqueio de convites (< 24h & não doador - blockRemovedores desligado)";
+											blockLogsText = `\n\n🛡️ *${titulo}:*\n${blockLogParts.join("\n\n")}`;
 										}
 									} else {
 										// Punição padrão (24h a 7 dias): Apenas bloqueio de invites

@@ -239,10 +239,11 @@ export async function renderPareamento(root, ctx, bot) {
 	qrImg.hidden = true;
 	const qrWait = h("p", { class: "muted", text: "Aguardando o QR code…" });
 	const pairCode = h("output", {
-		class: "inst-pair-code mono",
+		class: "inst-pair-code mono waiting",
 		"aria-label": "Código de pareamento",
-		text: "—"
+		text: "Aguardando código…"
 	});
+	let shownPairCode = "";
 	const apply = (d) => {
 		if (!d) return;
 		const src = qrSrc(d.qrCode);
@@ -251,8 +252,10 @@ export async function renderPareamento(root, ctx, bot) {
 			qrImg.hidden = false;
 			qrWait.hidden = true;
 		}
-		const code = d.pairingCode || d.code || "";
-		if (code) pairCode.textContent = String(code);
+		const arrived = String(d.pairingCode || d.code || "");
+		if (arrived) shownPairCode = arrived;
+		pairCode.textContent = shownPairCode || "Aguardando código…";
+		pairCode.classList.toggle("waiting", !shownPairCode);
 	};
 
 	const body = [missing ? h("div", { class: "inst-actions" }, create, refresh) : actions, msg];

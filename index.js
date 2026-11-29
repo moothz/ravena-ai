@@ -244,6 +244,7 @@ async function main() {
 					phoneNumber: rBot.numero, // Número de telefone para solicitar código de pareamento
 					supportMsg: rBot.msgSuporte ?? false,
 					privado: rBot.privado, // Número de telefone para solicitar código de pareamento
+					blockRemovedores: rBot.blockRemovedores,
 					eventHandler,
 					//stabilityMonitor: stabilityMonitor,
 					prefix: rBot.customPrefix || process.env.DEFAULT_PREFIX || "!",

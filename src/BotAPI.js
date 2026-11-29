@@ -302,6 +302,8 @@ class BotAPI {
 	 *    - GET  /qrcode-initconnect/:botId         -> Iniciar conexão/pareamento
 	 *    - GET  /qrcode-stream/:botId              -> SSE: Stream de QR code ao vivo
 	 *    - GET  /qrcode/:botId                     -> Interface visual HTML de pareamento
+	 *    - GET  /qrcode-config/:botId              -> Configuração da instância para o gerente
+	 *    - POST /qrcode-config/:botId              -> Salvar configuração allowlisted do gerente
 	 *    - GET  /api/bots                          -> Lista instâncias do bots.json + runtime
 	 *    - POST /api/bots                          -> Salvar e recarregar bots.json (Admin)
 	 *    - GET  /api/logs                          -> SSE: Logs em tempo real do PM2 (Admin)

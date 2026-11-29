@@ -70,7 +70,9 @@ async function novoCenario({ existe, ...opcoes }) {
 		if (estado.falhaNoStatus) return res.status(500).json({ error: "erro" });
 		res.json({ data: sessao });
 	});
-	app.post("/instance/pair", (req, res) => res.json({ data: { PairingCode: "ABCD-1234" } }));
+	app.post("/instance/pair", (req, res) =>
+		res.json({ data: { PairingCode: estado.codigo ?? "ABCD-1234" } })
+	);
 	app.get("/instance/qr", (req, res) => res.json({ data: { Code: "2@ficticio" } }));
 	app.put("/instance/:id/advanced-settings", (req, res) =>
 		res.status(estado.falhaNosAjustes ? 500 : 200).json({ message: "ajustes" })
@@ -111,7 +113,8 @@ async function abrirPagina() {
 	assert.strictEqual(res.status, 200);
 	const html = await res.text();
 	const tela = html.slice(html.indexOf("<body>"), html.indexOf("<script>"));
-	const botoes = [...tela.matchAll(/<button class="btn-(?!refresh)[^>]*>([^<]*)</g)];
+	// Só os botões de conexão: o refresh e os do cartão de configuração ficam de fora.
+	const botoes = [...tela.matchAll(/<button class="btn-(?!refresh|config)[^>]*>([^<]*)</g)];
 	return { tela, botoes: botoes.map((b) => b[1].trim()) };
 }
 
@@ -192,6 +195,18 @@ const cenarios = {
 		assert.strictEqual(conexao.status, 200);
 		assert.strictEqual(conexao.corpo.instanceExists, true);
 		assert.strictEqual(conexao.corpo.extra.connectData.pairingCode, "ABCD-1234");
+	},
+	"o código da WhatsGoAPI chega como XXXX-XXXX e o de 6 caracteres fica de fora": async () => {
+		for (const [codigo, esperado] of [
+			["AB12C3D4", "AB12-C3D4"],
+			["AB12-C3D4", "AB12-C3D4"],
+			["AB12CD", ""]
+		]) {
+			await novoCenario({ existe: true, codigo });
+			const conexao = await pedir("qrcode-initconnect");
+			assert.strictEqual(conexao.status, 200);
+			assert.strictEqual(conexao.corpo.extra.connectData.pairingCode, esperado, codigo);
+		}
 	},
 	"criar com a marca sem valor também não apaga": async () => {
 		const { estado } = await novoCenario({ existe: true });
