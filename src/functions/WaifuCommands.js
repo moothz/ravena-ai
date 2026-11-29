@@ -1140,6 +1140,13 @@ function formatTimeBR(date, options = {}) {
 	});
 }
 
+/** Data/hora do casamento no fuso de Brasília: "29/11/2026 às 23:30". */
+function formatMarriedAtBR(date) {
+	if (!date || isNaN(new Date(date).getTime())) return "";
+	const day = new Date(date).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+	return `${day} às ${formatTimeBR(date)}`;
+}
+
 function formatDateTimeBR(date, options = {}) {
 	if (!date || isNaN(new Date(date).getTime())) return "";
 	return new Date(date).toLocaleString("pt-BR", {
@@ -4762,7 +4769,8 @@ async function verHarem(bot, message, args) {
 
 					const numStr = String(index + 1).padStart(2, "0");
 					text += `${numStr}. ⭐ ${emojiRarity} *${char.name}*${sm} — _${char.series}_\n`;
-					text += `   ↳ ID: \`${char.id}\` | 🔑 *${item.keys}/10*\n`;
+					const favMarriedAt = formatMarriedAtBR(item.marriedAt);
+					text += `   ↳ ID: \`${char.id}\` | 🔑 *${item.keys}/10*${favMarriedAt ? ` | 💍 ${favMarriedAt}` : ""}\n`;
 				});
 				text += `\n`;
 			}
@@ -6501,6 +6509,14 @@ async function detalhesPersonagem(bot, message, args, group = null, navContext =
 				text += `🌟 Com Wishlist: *${singleWishStr}%* (*+50%* | 1 em ${rarityStat.singleWishOneInX?.toLocaleString("pt-BR") || "?"})\n`;
 			}
 
+			if (char.isClaimed && char.owner) {
+				// marriedAt: casamento, compra por cotas ou compra nos classificados (tudo conta como casamento)
+				const ownerName = char.owner?.name || "Outro jogador";
+				const marriedAtStr = formatMarriedAtBR(char.marriedAt);
+				text += `💑 Casada(o) com: *${ownerName}*${marriedAtStr ? ` desde *${marriedAtStr}*` : ""}\n`;
+			} else {
+				text += `💚 Solteira(o): livre para casamento!\n`;
+			}
 			text += `💍 Total de casamentos: *${char.claimCount ?? 0}*\n`;
 		}
 
