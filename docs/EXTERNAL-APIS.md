@@ -178,7 +178,7 @@ A Ravena possui uma interface web nativa para gerenciar os provedores de serviç
    ```
    http://localhost:5000/admin#/provedores
    ```
-   *(Utilize as credenciais definidas em `managementUser` e `managementPW` no `bots.json`)*.
+   *(Utilize as credenciais de admin da BotAPI, `BOTAPI_USER` e `BOTAPI_PASSWORD` no `.env`)*.
 2. Na interface visual, você pode:
    - Adicionar ou remover provedores de LLM, Whisper, Bonsai, F5-TTS, ComfyUI, etc.
    - Ativar ou desativar provedores individualmente através de um toggle.
