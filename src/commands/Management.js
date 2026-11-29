@@ -15,6 +15,11 @@ const GroupMonitoringService = require("../services/GroupMonitoringService");
 const PvSafetyService = require("../services/PvSafetyService");
 const storageService = require("../services/StorageService");
 const telemetry = require("../telemetry");
+const {
+	MIN_INTERACT_COOLDOWN,
+	MAX_INTERACT_COOLDOWN,
+	clampInteractCooldown
+} = require("../utils/interactCooldown");
 
 // Plataformas com vídeos gravados além de lives (aceitam o modo "video" em !g-<plataforma>-midia)
 const VIDEO_PLATFORMS = new Set(["youtube", "tiktok"]);
@@ -6577,7 +6582,7 @@ class Management {
 		if (args.length === 0 || isNaN(parseInt(args[0]))) {
 			return new ReturnMessage({
 				chatId: group.id,
-				content: `🕐 Cooldown atual: ${group.interact.cooldown} minutos\n\nUse !g-interagir-cd [minutos] para alterar. Valores entre 1 minuto e 12 horas (720 minutos).`
+				content: `🕐 Cooldown atual: ${group.interact.cooldown} minutos\n\nUse !g-interagir-cd [minutos] para alterar. Valores entre ${MIN_INTERACT_COOLDOWN} minutos e 12 horas (${MAX_INTERACT_COOLDOWN} minutos).`
 			});
 		}
 
@@ -6585,16 +6590,20 @@ class Management {
 		let textoMinimo = "";
 		let textoMaximo = "";
 
-		let cooldown = parseInt(args[0]);
-		if (cooldown < 1) {
-			textoMinimo = " (mínimo de 1 minuto)";
-			cooldown = 1; // Mínimo 1 minuto
+		const pedido = parseInt(args[0]);
+		const cooldown = clampInteractCooldown(pedido);
+		if (pedido < MIN_INTERACT_COOLDOWN) {
+			textoMinimo = ` (mínimo de ${MIN_INTERACT_COOLDOWN} minutos)`;
 		}
 
-		if (cooldown > 720) {
-			textoMaximo = " (máximo de 12 horas / 720 minutos)";
-			cooldown = 720; // Máximo 12 horas
+		if (pedido > MAX_INTERACT_COOLDOWN) {
+			textoMaximo = ` (máximo de 12 horas / ${MAX_INTERACT_COOLDOWN} minutos)`;
 		}
+
+		telemetry.setAttrs({
+			"ravena.interact.cooldown_min": cooldown,
+			"ravena.interact.cooldown_clamped": cooldown !== pedido
+		});
 
 		// Atualiza cooldown
 		group.interact.cooldown = cooldown;

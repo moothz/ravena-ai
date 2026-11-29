@@ -14,6 +14,7 @@ const CmdUsage = require("./utils/CmdUsage");
 const ProfilePictureHelper = require("./utils/ProfilePictureHelper");
 const PhoneUtils = require("./utils/PhoneUtils");
 const storageService = require("./services/StorageService");
+const { clampInteractCooldown } = require("./utils/interactCooldown");
 const {
 	CommandLimitTracker,
 	COMMAND_LIMIT_SCOPES,
@@ -2813,13 +2814,8 @@ class CommandHandler {
 				// Verifica o último tempo de interação para cooldown
 				const now = Date.now();
 				const lastInteraction = group.interact.lastInteraction ?? 0;
-				let cdMinutos = group.interact.cooldown ?? 60;
-				if (cdMinutos < 1) {
-					cdMinutos = 1; // Limite mínimo 1 minuto
-				}
-				if (cdMinutos > 720) {
-					cdMinutos = 720; // Limite máximo 12 horas (720 minutos)
-				}
+				// Limites: mínimo 20 minutos, máximo 12 horas (720 minutos)
+				const cdMinutos = clampInteractCooldown(group.interact.cooldown ?? 60);
 				const cooldown = cdMinutos * 60 * 1000; // Converte minutos para milissegundos
 
 				if (now - lastInteraction >= cooldown) {

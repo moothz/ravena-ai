@@ -6,6 +6,8 @@
  * toRow(obj)   → column map    (used by saveGroup)
  */
 
+const { clampInteractCooldown } = require("../../interactCooldown");
+
 const GroupMapper = {
 	/**
 	 * Convert a DB row (real columns) into the JS object shape
@@ -74,6 +76,9 @@ const GroupMapper = {
 				});
 				if (parsed && parsed.proporcao === undefined) {
 					parsed.proporcao = 50;
+				}
+				if (parsed && typeof parsed === "object") {
+					parsed.cooldown = clampInteractCooldown(parsed.cooldown);
 				}
 				return parsed;
 			})(),

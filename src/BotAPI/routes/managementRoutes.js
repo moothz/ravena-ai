@@ -2,6 +2,7 @@ const path = require("path");
 const fs = require("fs").promises;
 const { spawn } = require("child_process");
 const { upload } = require("../middleware/upload");
+const { clampInteractCooldown } = require("../../utils/interactCooldown");
 const GrupoAgendamentos = require("../../commands/modules/GrupoAgendamentos");
 const { validateRegexFilter } = require("../../utils/RegexFilterValidator");
 const { validateCommandLimits } = require("../../utils/CommandLimits");
@@ -626,6 +627,11 @@ function registerManagementRoutes(api) {
 
 			if (changes.monitoring !== undefined) {
 				delete changes.monitoring;
+			}
+
+			// Cooldown das interações automáticas: mínimo 20 min, máximo 720 min
+			if (changes.interact && typeof changes.interact === "object") {
+				changes.interact.cooldown = clampInteractCooldown(changes.interact.cooldown);
 			}
 			api.logger.info(
 				`[management][${token}][${groupId}] UPDATED Group data:\n${JSON.stringify(changes, null, 2)}`

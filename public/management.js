@@ -878,7 +878,7 @@ document.addEventListener("DOMContentLoaded", () => {
 		const percentVal = parseInt(document.getElementById("interaction-chance").value, 10) || 1;
 		groupData.interact.chance = Math.min(100, Math.max(1, percentVal)) * 100;
 		const cdVal = parseInt(document.getElementById("interaction-cooldown").value, 10) || 30;
-		groupData.interact.cooldown = Math.min(720, Math.max(1, cdVal));
+		groupData.interact.cooldown = Math.min(720, Math.max(20, cdVal));
 		const proporcaoSlider = document.getElementById("interaction-proporcao");
 		if (proporcaoSlider) {
 			groupData.interact.proporcao = parseInt(proporcaoSlider.value);
@@ -1215,10 +1215,10 @@ document.addEventListener("DOMContentLoaded", () => {
 		const chanceDescEl = document.getElementById("chance-desc-val");
 		if (chanceDescEl) chanceDescEl.textContent = percentVal + "%";
 
-		const cooldownVal = Math.min(720, Math.max(1, parseInt(interact.cooldown, 10) || 30));
+		const cooldownVal = Math.min(720, Math.max(20, parseInt(interact.cooldown, 10) || 30));
 		const cooldownInputEl = document.getElementById("interaction-cooldown");
 		if (cooldownInputEl) {
-			cooldownInputEl.min = 1;
+			cooldownInputEl.min = 20;
 			cooldownInputEl.max = 720;
 			cooldownInputEl.value = cooldownVal;
 		}
