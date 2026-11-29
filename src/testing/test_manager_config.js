@@ -1,7 +1,8 @@
 /**
  * Prova da allowlist de configuração do gerente (rotas /qrcode-config/:botId da página /qrcode):
  * sem credencial é 401, o gerente de uma instância não lê nem escreve a outra, e campo fora da
- * allowlist é recusado sem tocar no bots.json. Números e nomes 100% sintéticos.
+ * allowlist é recusado sem tocar no bots.json. A página aberta segue autenticada depois de trocar
+ * a senha e pede login de novo quando a credencial cai. Números e nomes 100% sintéticos.
  */
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
@@ -9,6 +10,7 @@ process.env.DISABLE_ACTIVITY = "true";
 const assert = require("assert");
 const path = require("path");
 const fs = require("fs").promises;
+const vm = require("vm");
 
 const FIXTURE = path.join(__dirname, "../../temp/bots-manager-config.json");
 process.env.BOTS_JSON_PATH = FIXTURE;
@@ -52,6 +54,69 @@ const as = (user, pass) => ({
 	validateStatus: () => true
 });
 const anon = { validateStatus: () => true };
+
+const until = async (cond, ms = 3000) => {
+	const end = Date.now() + ms;
+	while (!cond()) {
+		if (Date.now() > end) throw new Error("a página não chegou no estado esperado");
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+};
+
+function openPage(html, base) {
+	const byId = new Map();
+	class El {
+		constructor(tag) {
+			this.tagName = tag;
+			this.children = [];
+			this.style = {};
+			this.classList = { add() {}, remove() {}, toggle() {} };
+			this.textContent = "";
+			this.value = "";
+		}
+		get id() {
+			return this._id;
+		}
+		set id(value) {
+			this._id = value;
+			byId.set(value, this);
+		}
+		set innerHTML(_) {
+			this.children = [];
+		}
+		appendChild(child) {
+			this.children.push(child);
+			return child;
+		}
+		setAttribute() {}
+	}
+	const body = html.slice(html.indexOf("<body>"), html.indexOf("<script>"));
+	for (const [, id] of body.matchAll(/\sid="([^"]+)"/g)) new El("div").id = id;
+
+	const page = { requests: [], reloads: 0, pendingTimers: [], byId };
+	const context = vm.createContext({
+		document: { getElementById: (id) => byId.get(id) || null, createElement: (tag) => new El(tag) },
+		window: { location: { reload: () => page.reloads++ } },
+		fetch: async (url, options) => {
+			const res = await fetch(base + url, options);
+			page.requests.push({ path: url.split("?")[0], status: res.status });
+			return res;
+		},
+		EventSource: class {
+			close() {}
+		},
+		setInterval: () => 0,
+		clearInterval: () => {},
+		setTimeout: (fn) => page.pendingTimers.push(fn),
+		confirm: () => true,
+		atob,
+		btoa,
+		TextEncoder
+	});
+	vm.runInContext(html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>")), context);
+	page.fn = context;
+	return page;
+}
 
 async function main() {
 	console.log("=== CONFIGURAÇÃO DO GERENTE (/qrcode-config/:botId) ===");
@@ -249,6 +314,43 @@ async function main() {
 			401
 		);
 		console.log("✓ a senha nova autentica; a antiga não vale mais");
+
+		console.log("\n[9] A página aberta continua autenticada depois de trocar a senha");
+		const tela = await axios.get(`${base}/qrcode/ravena-beta`, as("gestor-beta", "senha-beta-123"));
+		assert.strictEqual(tela.status, 200);
+		fakeBeta._checkInstanceStatusAndConnect = async () => ({});
+		const page = openPage(tela.data, base);
+		await until(() => page.byId.has("cfg-managementPW"));
+		page.byId.get("cfg-managementPW").value = "senha-beta-nova-1";
+		await page.fn.saveConfig();
+		assert.strictEqual(
+			(await readFixture()).find((b) => b.nome === "ravena-beta").managementPW,
+			"senha-beta-nova-1"
+		);
+		page.requests.length = 0;
+		await page.fn.loadConfig();
+		await page.fn.checkStatus();
+		assert.deepStrictEqual(
+			page.requests.map((r) => `${r.path} ${r.status}`),
+			["/qrcode-config/ravena-beta 200", "/qrcode-status/ravena-beta 200"],
+			"depois de salvar, a página já manda a senha nova"
+		);
+		assert.strictEqual(page.byId.get("auth-notice").textContent, "");
+		assert.strictEqual(page.reloads, 0);
+		console.log("✓ a página troca a credencial na hora e não leva 401");
+
+		console.log("\n[10] Credencial derrubada por fora: aviso e login de novo");
+		await axios.post(
+			`${base}/qrcode-config/ravena-beta`,
+			{ managementPW: "senha-beta-outra" },
+			admin
+		);
+		page.fn.checkStatus();
+		await until(() => page.byId.get("auth-notice").textContent !== "");
+		assert.strictEqual(page.reloads, 0, "o aviso aparece antes de recarregar");
+		page.pendingTimers.forEach((fn) => fn());
+		assert.strictEqual(page.reloads, 1, "a página recarrega para o navegador pedir o login");
+		console.log("✓ 401 mostra o aviso e força um login novo");
 
 		console.log("\n=== TODOS OS TESTES DA CONFIG DO GERENTE PASSARAM ===");
 	} finally {
