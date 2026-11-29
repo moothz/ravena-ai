@@ -17,6 +17,7 @@ const axios = require("axios");
 const BotAPI = require("../BotAPI");
 const FakeBot = require("./FakeBot");
 const EventHandler = require("../EventHandler");
+const { removalPunishment } = require("../utils/removalPunishment");
 
 const TEST_PORT = 5998;
 
@@ -33,6 +34,7 @@ const BETA = {
 	nome: "ravena-beta",
 	numero: "5511999990002",
 	enabled: true,
+	comunitario: true,
 	managementUser: "gestor-beta",
 	managementPW: "senha-beta-123"
 };
@@ -66,6 +68,7 @@ async function main() {
 	const fakeBeta = new FakeBot({
 		id: "ravena-beta",
 		phoneNumber: "5511999990002",
+		comunitario: true,
 		managementUser: "gestor-beta",
 		managementPW: "senha-beta-123"
 	});
@@ -199,12 +202,30 @@ async function main() {
 		assert.strictEqual(fakeAlfa.ignorePV, true);
 		console.log("✓ salvo no arquivo e aplicado na instância em tempo real");
 
-		console.log("\n[7] blockRemovedores lido na página vem do padrão quando não está salvo");
+		console.log("\n[7] blockRemovedores aparece na comunitária e na privada, ligado por padrão");
 		const betaLeitura = await axios.get(`${base}/qrcode-config/ravena-beta`, admin);
-		assert.strictEqual(betaLeitura.data.values.blockRemovedores, true);
 		const gamaLeitura = await axios.get(`${base}/qrcode-config/ravena-gama`, admin);
-		assert.strictEqual(gamaLeitura.data.values.blockRemovedores, false);
-		console.log("✓ padrão: true para todas, exceto a privada");
+		for (const leitura of [betaLeitura, gamaLeitura]) {
+			assert(
+				leitura.data.fields.some((f) => f.key === "blockRemovedores"),
+				"campo na página"
+			);
+			assert.strictEqual(leitura.data.values.blockRemovedores, true, "sem o campo salvo, bane");
+		}
+		assert.strictEqual(removalPunishment(fakeGama), "full");
+		const gamaDesligou = await axios.post(
+			`${base}/qrcode-config/ravena-gama`,
+			{ blockRemovedores: false },
+			as("gestor-gama", "senha-gama-123")
+		);
+		assert.strictEqual(gamaDesligou.status, 200);
+		assert.strictEqual(gamaDesligou.data.values.blockRemovedores, false);
+		assert.strictEqual(
+			(await readFixture()).find((b) => b.nome === "ravena-gama").blockRemovedores,
+			false
+		);
+		assert.strictEqual(removalPunishment(fakeGama), "invites", "a punição segue o que foi salvo");
+		console.log("✓ o gerente da privada desliga o bloqueio, fica salvo e a punição obedece");
 
 		console.log("\n[8] Trocar a senha da página pela página passa a valer na hora");
 		const trocou = await axios.post(

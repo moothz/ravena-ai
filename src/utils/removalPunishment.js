@@ -1,12 +1,12 @@
-const isExempt = (bot) => Boolean(bot && (bot.vip || bot.privado));
+const isVip = (bot) => Boolean(bot?.vip);
 
 function blocksRemovers(bot) {
-	return typeof bot?.blockRemovedores === "boolean" ? bot.blockRemovedores : !isExempt(bot);
+	return typeof bot?.blockRemovedores === "boolean" ? bot.blockRemovedores : !isVip(bot);
 }
 
 function removalPunishment(bot) {
 	if (blocksRemovers(bot)) return "full";
-	return isExempt(bot) ? "none" : "invites";
+	return isVip(bot) ? "none" : "invites";
 }
 
 module.exports = { blocksRemovers, removalPunishment };

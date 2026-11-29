@@ -1,7 +1,7 @@
 /**
  * Prova da flag blockRemovedores na punição de quem removeu a ravena do grupo:
- * "full" bloqueia quem removeu e os admins (como é hoje), "invites" só bloqueia convites,
- * "none" não bloqueia. Sem o campo salvo, o bot se comporta exatamente como antes.
+ * "full" bloqueia quem removeu e os admins, "invites" só bloqueia convites, "none" não bloqueia.
+ * Sem o campo salvo, comum, comunitária e privada punem; só a VIP fica de fora.
  * Números e grupos sintéticos.
  */
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
@@ -10,6 +10,7 @@ process.env.DISABLE_ACTIVITY = "true";
 const assert = require("assert");
 const EventHandler = require("../EventHandler");
 const FakeBot = require("./FakeBot");
+const WhatsAppBotGo = require("../WhatsAppBotGo");
 const ReturnMessage = require("../models/ReturnMessage");
 const { blocksRemovers, removalPunishment } = require("../utils/removalPunishment");
 
@@ -94,15 +95,25 @@ async function leave(eventHandler, bot, groupsMap, ageMs) {
 async function main() {
 	console.log("=== blockRemovedores NA PUNIÇÃO POR REMOÇÃO ===");
 
-	console.log("\n[1] Punição dos bots sem o campo salva é o que já era");
+	console.log("\n[1] Sem o campo salvo só a VIP deixa de punir");
 	assert.strictEqual(removalPunishment({ id: "a" }), "full");
-	assert.strictEqual(removalPunishment({ id: "a", privado: true }), "none");
+	assert.strictEqual(removalPunishment({ id: "a", comunitario: true }), "full");
+	assert.strictEqual(removalPunishment({ id: "a", privado: true }), "full");
 	assert.strictEqual(removalPunishment({ id: "a", vip: true }), "none");
+	assert.strictEqual(removalPunishment({ id: "a", vip: true, privado: true }), "none");
 	assert.strictEqual(removalPunishment({ id: "a", blockRemovedores: false }), "invites");
-	assert.strictEqual(removalPunishment({ id: "a", privado: true, blockRemovedores: true }), "full");
-	assert.strictEqual(blocksRemovers({ id: "a" }), true);
-	assert.strictEqual(blocksRemovers({ id: "a", privado: true }), false);
-	assert.strictEqual(blocksRemovers({ id: "a", blockRemovedores: false }), false);
+	assert.strictEqual(
+		removalPunishment({ id: "a", privado: true, blockRemovedores: false }),
+		"invites"
+	);
+	assert.strictEqual(removalPunishment({ id: "a", vip: true, blockRemovedores: true }), "full");
+	assert.strictEqual(removalPunishment({ id: "a", vip: true, blockRemovedores: false }), "none");
+	assert.strictEqual(blocksRemovers({ id: "a", privado: true }), true);
+	assert.strictEqual(blocksRemovers({ id: "a", vip: true }), false);
+	assert.strictEqual(
+		blocksRemovers({ id: "a", comunitario: true, blockRemovedores: false }),
+		false
+	);
 	console.log("✓ full / invites / none conforme a flag e o padrão por tipo de bot");
 
 	console.log("\n[2] Bot comum removido em < 24 h: block geral + bloqueio de convites");
@@ -136,25 +147,48 @@ async function main() {
 	assert.ok(!log3.includes("Bloqueio GERAL"), "sem punição geral no log");
 	console.log("✓ com a flag desligada só o blockInvites roda");
 
-	console.log("\n[4] Bot privado sem o campo: nada é bloqueado (como hoje)");
+	console.log("\n[4] Bot privado sem o campo: pune como a comunitária");
 	const caso4 = setup();
 	const bot4 = newBot({ privado: true });
 	const log4 = await leave(caso4.eventHandler, bot4, caso4.groupsMap, 3 * 60 * 60 * 1000);
-	assert.deepStrictEqual(caso4.executados, [], "ravena privada não pune");
-	assert.ok(!log4.includes("Bloqueio"), "sem seção de bloqueio no log");
-	console.log("✓ privada sem o campo salva mantém o comportamento atual");
-
-	console.log("\n[5] Bot privado com blockRemovedores true volta a punir");
-	const caso5 = setup();
-	const bot5 = newBot({ privado: true, blockRemovedores: true });
-	await leave(caso5.eventHandler, bot5, caso5.groupsMap, 3 * 60 * 60 * 1000);
 	assert.ok(
-		caso5.executados.some((b) => b.cmd === "blockList"),
-		"blockList executado quando a flag liga"
+		caso4.executados.some((b) => b.cmd === "blockList"),
+		"ravena privada sem o campo bloqueia quem removeu"
 	);
-	console.log("✓ a flag ligada vale também para ravena privada");
+	assert.ok(log4.includes("Bloqueio GERAL"), "log traz a punição geral");
+	console.log("✓ privada sem o campo salvo bloqueia quem removeu e os admins");
 
-	console.log("\n[6] Entre 24 h e 7 dias: só bloqueio de convites, com ou sem a flag");
+	console.log("\n[5] Bot privado com blockRemovedores false: só convites");
+	const caso5 = setup();
+	const bot5 = newBot({ privado: true, blockRemovedores: false });
+	await leave(caso5.eventHandler, bot5, caso5.groupsMap, 3 * 60 * 60 * 1000);
+	assert.deepStrictEqual(
+		caso5.executados.map((b) => b.cmd),
+		["blockInvites"],
+		"o gerente da privada desliga o bloqueio de pessoas"
+	);
+	console.log("✓ a flag desligada vale também para ravena privada");
+
+	console.log("\n[6] Bot VIP sem o campo: nada é bloqueado (como hoje)");
+	const caso6 = setup();
+	const bot6 = newBot({ vip: true });
+	const log6 = await leave(caso6.eventHandler, bot6, caso6.groupsMap, 3 * 60 * 60 * 1000);
+	assert.deepStrictEqual(caso6.executados, [], "ravena VIP não pune");
+	assert.ok(!log6.includes("Bloqueio"), "sem seção de bloqueio no log");
+	console.log("✓ VIP sem o campo mantém o comportamento atual");
+
+	console.log(
+		"\n[7] O responsável da privada ou da comunitária tirando a própria ravena não é punido"
+	);
+	for (const tipo of ["privado", "comunitario"]) {
+		const caso = setup();
+		const bot = newBot({ [tipo]: true, numeroResponsavel: REMOVER });
+		await leave(caso.eventHandler, bot, caso.groupsMap, 3 * 60 * 60 * 1000);
+		assert.deepStrictEqual(caso.executados, [], `${tipo}: o responsável não é bloqueado`);
+	}
+	console.log("✓ quem cuida da ravena pode tirá-la de um grupo sem ser bloqueado");
+
+	console.log("\n[8] Entre 24 h e 7 dias: só bloqueio de convites, com ou sem a flag");
 	for (const blockRemovedores of [undefined, false, true]) {
 		const caso = setup();
 		const bot = newBot(blockRemovedores === undefined ? {} : { blockRemovedores });
@@ -167,6 +201,21 @@ async function main() {
 		);
 	}
 	console.log("✓ punição de convites independe da flag nessa faixa de tempo");
+
+	console.log("\n[9] A escolha salva no bots.json chega ao bot quando ele é criado (restart)");
+	for (const blockRemovedores of [false, true]) {
+		const bot = new WhatsAppBotGo({
+			id: "ravena-restart",
+			phoneNumber: BOT_PHONE,
+			whatsgoApiUrl: "http://127.0.0.1:9",
+			whatsgoApiKey: "chave-teste",
+			webhookHost: "127.0.0.1",
+			privado: true,
+			blockRemovedores
+		});
+		assert.strictEqual(blocksRemovers(bot), blockRemovedores, `salvo ${blockRemovedores}`);
+	}
+	console.log("✓ o construtor guarda blockRemovedores e a punição segue o que foi salvo");
 
 	console.log("\n=== TODOS OS TESTES DE blockRemovedores PASSARAM ===");
 }
