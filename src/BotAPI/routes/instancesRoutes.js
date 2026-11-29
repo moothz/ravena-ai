@@ -2,6 +2,14 @@ const path = require("path");
 const fs = require("fs").promises;
 const { spawn } = require("child_process");
 const telemetry = require("../../telemetry");
+const {
+	readBotsConfig,
+	updateBotsConfig,
+	findLiveBot,
+	findBotConfig,
+	syncLiveBot
+} = require("../services/botsConfig");
+const { managerView, parseManagerPatch } = require("../services/managerConfig");
 
 const REFUSALS = {
 	no_instance: {
@@ -18,6 +26,17 @@ const REFUSALS = {
 			"Não foi possível confirmar se a instância existe na WhatsGoAPI. Nada foi criado nem apagado."
 	}
 };
+
+/** Campos de runtime que o GET /api/bots acrescenta e o POST descarta. */
+const RUNTIME_KEYS = [
+	"_runtime",
+	"connected",
+	"msgsHr",
+	"responseTime",
+	"groupsCount",
+	"lastMessageReceived",
+	"isLive"
+];
 
 function refuse(res, reason) {
 	telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": reason });
@@ -61,6 +80,8 @@ function postponePendingCleanup(bot) {
  * - GET  /qrcode-initconnect/:botId  - Dispara fluxo de conexão e emparelhamento
  * - GET  /qrcode-stream/:botId       - SSE em tempo real de QR code e pairing code
  * - GET  /qrcode/:botId              - Interface visual HTML de pareamento e conexão
+ * - GET  /qrcode-config/:botId       - Configuração da instância para o gerente (allowlist)
+ * - POST /qrcode-config/:botId       - Salva a configuração allowlisted e sincroniza ao vivo
  * - GET  /api/bots                   - Lista instâncias do bots.json enriquecidas com runtime
  * - POST /api/bots                   - Atualiza e persiste bots.json com sincronização ao vivo
  * - GET  /api/logs                   - Stream SSE de logs do processo do bot (PM2)
@@ -507,7 +528,7 @@ function registerInstancesRoutes(api) {
       animation: spin 0.8s linear infinite;
     }
     @keyframes spin { 100% { transform: rotate(360deg); } }
-    .bot-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
+    .bot-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; padding-right: 2.75rem; }
     .bot-icon { width: 48px; height: 48px; background: var(--green); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; flex-shrink: 0; }
     .bot-title h1 { font-size: 1.2rem; font-weight: 700; }
     .bot-title p { font-size: 0.82rem; color: var(--text-muted); margin-top: 0.2rem; }
@@ -527,6 +548,7 @@ function registerInstancesRoutes(api) {
     #qr-img.refreshing { opacity: 0.4; }
     .pairing-section h2 { font-size: 1rem; font-weight: 600; color: var(--text-muted); text-align: center; margin-bottom: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; }
     #pairing-code { font-family: 'Courier New', monospace; font-size: 2.2rem; font-weight: 700; letter-spacing: 0.1em; color: var(--green); text-align: center; padding: 1rem; background: rgba(37,211,102,0.08); border: 1px solid rgba(37,211,102,0.2); border-radius: 0.75rem; min-height: 4rem; display: flex; align-items: center; justify-content: center; }
+    #pairing-code.waiting { font-family: inherit; font-size: 0.9rem; font-weight: 500; letter-spacing: 0; color: var(--text-muted); }
     .help-box {
       background: rgba(79, 142, 247, 0.08);
       border: 1px solid rgba(79, 142, 247, 0.2);
@@ -552,6 +574,38 @@ function registerInstancesRoutes(api) {
     .btn-warning:hover { background: var(--orange); color: #000; }
     .btn-danger { background: rgba(255,77,77,0.15); color: var(--red); border: 1px solid rgba(255,77,77,0.3); }
     .btn-danger:hover { background: var(--red); color: #fff; }
+    .config-card { margin-top: 1.5rem; }
+    .config-title { font-size: 1rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
+    .config-note { font-size: 0.82rem; color: var(--text-muted); margin-bottom: 1rem; line-height: 1.4; }
+    .config-status { font-size: 0.85rem; min-height: 1.2rem; margin-bottom: 0.5rem; }
+    .config-status.ok { color: var(--green); }
+    .config-status.error { color: var(--red); }
+    .config-section { margin: 1.25rem 0; }
+    .config-section h3 { font-size: 0.86rem; font-weight: 700; color: var(--text); margin-bottom: 0.6rem; }
+    .config-field { margin-bottom: 0.9rem; }
+    .config-field > label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.3rem; }
+    .config-field input[type="text"], .config-field input[type="tel"], .config-field input[type="number"], .config-field input[type="password"], .config-field textarea {
+      width: 100%; padding: 0.55rem 0.7rem; background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 0.5rem; color: var(--text); font-family: inherit; font-size: 0.9rem;
+    }
+    .config-field textarea { min-height: 5.5rem; resize: vertical; }
+    .config-check { display: flex; align-items: flex-start; gap: 0.6rem; }
+    .config-check input { margin-top: 0.2rem; width: 1.1rem; height: 1.1rem; flex-shrink: 0; accent-color: var(--green); }
+    .config-check label { margin-bottom: 0; }
+    .config-hint { display: block; font-size: 0.78rem; color: var(--text-muted); margin-top: 0.25rem; line-height: 1.35; }
+    @media (max-width: 420px) {
+      body { padding: 1rem 0.5rem; }
+      .card { padding: 1.5rem 1rem; }
+      #pairing-code { font-size: 1.7rem; letter-spacing: 0.06em; }
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f2f4fa; --surface: #ffffff; --surface2: #eaeef7; --border: #d3dae7;
+        --text: #1b2333; --text-muted: #566072; --green: #12874a; --green-dark: #0d6b3a;
+        --yellow: #a8880a; --red: #c62828; --blue: #2f6bd8; --orange: #b96a17;
+      }
+      #pairing-code { background: rgba(18,135,74,0.08); border-color: rgba(18,135,74,0.25); }
+    }
     .footer { margin-top: 1.5rem; text-align: center; font-size: 0.78rem; color: var(--text-muted); }
   </style>
 </head>
@@ -598,7 +652,7 @@ function registerInstancesRoutes(api) {
       </div>
       <div class="pairing-section">
         <h2>Código de Pareamento</h2>
-        <div id="pairing-code">—</div>
+        <div id="pairing-code" class="waiting">Aguardando código...</div>
       </div>
     </div>`
 		}
@@ -630,6 +684,16 @@ function registerInstancesRoutes(api) {
 			}
     </div>
   </div>
+  <div class="card config-card">
+    <h2 class="config-title">Configuração desta ravena</h2>
+    <p class="config-note">Estas opções são só desta instância, desta página. O que não aparece aqui é administrado pelo painel.</p>
+    <div id="config-status" class="config-status" role="status" aria-live="polite"></div>
+    <div id="config-body"><p class="config-note">Carregando configuração...</p></div>
+    <div class="btn-row">
+      <button class="btn-config btn-secondary" onclick="loadConfig()">Recarregar</button>
+      <button class="btn-config btn-primary" id="config-save" onclick="saveConfig()" disabled>Salvar</button>
+    </div>
+  </div>
   <div class="footer">RavenaBot AI &bull; WhatsApp Connection Manager</div>
   <script>
     const botId = "${botId}";
@@ -638,19 +702,27 @@ function registerInstancesRoutes(api) {
     let instanceExists = ${instanceExists};
     let acting = false;
     const statusBox = document.getElementById('status-msg');
+    let pairCode = '';
+
+    function applyPairing(d) {
+      const pc = document.getElementById('pairing-code');
+      if (!pc) return;
+      const arrived = d.pairingCode || d.code || '';
+      if (/^(?:[A-Za-z0-9]{6}|[A-Za-z0-9]{4}-?[A-Za-z0-9]{4})$/.test(arrived)) pairCode = arrived;
+      pc.textContent = pairCode || 'Aguardando código...';
+      pc.classList.toggle('waiting', !pairCode);
+    }
 
     function applyConnectData(d) {
       if (!d) return;
       const qri = document.getElementById('qr-img');
       const qrp = document.getElementById('qr-placeholder');
-      const pc = document.getElementById('pairing-code');
       if (d.qrCode && qri) {
         qri.src = d.qrCode.startsWith('data:') ? d.qrCode : 'data:image/png;base64,' + d.qrCode;
         qri.style.display = 'inline-block';
         if (qrp) qrp.style.display = 'none';
       }
-      const code = d.pairingCode || d.code || '';
-      if (code && pc) { pc.textContent = code; }
+      applyPairing(d);
     }
 
     function startSSE() {
@@ -781,7 +853,152 @@ function registerInstancesRoutes(api) {
       } catch(e) { if (msg) msg.textContent = 'Erro de rede: ' + e.message; }
     }
 
+    let configFields = [];
+    const configInputs = new Map();
+
+    function configStatus(text, kind) {
+      const el = document.getElementById('config-status');
+      if (!el) return;
+      el.textContent = text || '';
+      el.className = 'config-status' + (kind ? ' ' + kind : '');
+    }
+
+    function fieldInput(f, value) {
+      if (f.type === 'bool') {
+        const c = document.createElement('input');
+        c.type = 'checkbox';
+        c.checked = Boolean(value);
+        return c;
+      }
+      if (f.type === 'text') {
+        const t = document.createElement('textarea');
+        t.value = value || '';
+        if (f.maxLength) t.maxLength = f.maxLength;
+        return t;
+      }
+      const i = document.createElement('input');
+      if (f.type === 'number' || f.type === 'days') {
+        i.type = 'number';
+        if (f.min !== undefined) i.min = f.min;
+        if (f.max !== undefined) i.max = f.max;
+        i.step = f.step !== undefined ? f.step : 1;
+        i.value = value === undefined || value === null ? '' : value;
+      } else if (f.type === 'password') {
+        i.type = 'password';
+        i.value = '';
+        i.autocomplete = 'new-password';
+      } else {
+        i.type = f.type === 'phone' ? 'tel' : 'text';
+        i.value = value || '';
+        i.autocomplete = 'off';
+      }
+      if (f.maxLength) i.maxLength = f.maxLength;
+      if (f.placeholder) i.placeholder = f.placeholder;
+      return i;
+    }
+
+    function renderConfig(d) {
+      const body = document.getElementById('config-body');
+      if (!body) return;
+      body.innerHTML = '';
+      configInputs.clear();
+      configFields = d.fields || [];
+      const values = d.values || {};
+      for (const s of d.sections || []) {
+        const fields = configFields.filter(function (f) { return f.section === s.id; });
+        if (!fields.length) continue;
+        const sec = document.createElement('div');
+        sec.className = 'config-section';
+        const title = document.createElement('h3');
+        title.textContent = s.title;
+        sec.appendChild(title);
+        for (const f of fields) {
+          const wrap = document.createElement('div');
+          wrap.className = 'config-field' + (f.type === 'bool' ? ' config-check' : '');
+          const input = fieldInput(f, values[f.key]);
+          input.id = 'cfg-' + f.key;
+          const label = document.createElement('label');
+          label.setAttribute('for', input.id);
+          label.textContent = f.label;
+          if (f.type === 'bool') { wrap.appendChild(input); wrap.appendChild(label); }
+          else { wrap.appendChild(label); wrap.appendChild(input); }
+          if (f.hint) {
+            const hint = document.createElement('span');
+            hint.className = 'config-hint';
+            hint.textContent = f.hint;
+            wrap.appendChild(hint);
+          }
+          configInputs.set(f.key, input);
+          sec.appendChild(wrap);
+        }
+        body.appendChild(sec);
+      }
+      const save = document.getElementById('config-save');
+      if (save) save.disabled = configFields.length === 0;
+    }
+
+    function collectConfig() {
+      const patch = {};
+      for (const f of configFields) {
+        const input = configInputs.get(f.key);
+        if (!input) continue;
+        if (f.type === 'bool') patch[f.key] = input.checked;
+        else if (f.type === 'number' || f.type === 'days') {
+          if (input.value !== '') patch[f.key] = Number(input.value);
+        } else if (f.type === 'password') {
+          if (input.value !== '') patch[f.key] = input.value;
+        } else patch[f.key] = input.value;
+      }
+      return patch;
+    }
+
+    async function loadConfig() {
+      configStatus('');
+      try {
+        const r = await fetch('/qrcode-config/' + botId + authQuery, { credentials: 'same-origin' });
+        const d = await r.json().catch(function () { return {}; });
+        if (!r.ok) {
+          configStatus(d.message || 'Não foi possível carregar a configuração.', 'error');
+          return;
+        }
+        renderConfig(d);
+      } catch(e) {
+        configStatus('Erro de rede ao carregar a configuração.', 'error');
+      }
+    }
+
+    async function saveConfig() {
+      const patch = collectConfig();
+      if (!Object.keys(patch).length) {
+        configStatus('Nada para salvar.', 'error');
+        return;
+      }
+      const btn = document.getElementById('config-save');
+      if (btn) btn.disabled = true;
+      configStatus('Salvando...');
+      try {
+        const r = await fetch('/qrcode-config/' + botId + authQuery, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch)
+        });
+        const d = await r.json().catch(function () { return {}; });
+        if (!r.ok) {
+          configStatus((d.field ? d.field + ': ' : '') + (d.message || 'Não foi possível salvar.'), 'error');
+        } else {
+          renderConfig(d);
+          configStatus('Configuração salva e aplicada.', 'ok');
+        }
+      } catch(e) {
+        configStatus('Erro de rede ao salvar.', 'error');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
     (function init() {
+      loadConfig();
       if (isConnected) {
         setInterval(checkStatus, 5000);
         return;
@@ -801,27 +1018,101 @@ function registerInstancesRoutes(api) {
 		res.send(htmlResponse);
 	});
 
+	// ── Configuração da própria instância pela página /qrcode (gerente ou admin) ──
+	// A allowlist de campos está em services/managerConfig.js: campo fora da lista é recusado
+	// antes de tocar no bots.json. O gerente só chega na instância da própria credencial
+	// (api.authenticateBasic compara com managementUser/managementPW do :botId) e o admin geral
+	// chega em qualquer uma.
+	const refuseConfig = (res, reason, extra = {}) => {
+		telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": reason });
+		return res.status(400).json({ status: "error", reason, ...extra });
+	};
+
+	const managerConfigTarget = (botId) => {
+		const liveBot = api.bots.find((b) => b.id === botId);
+		return { liveBot, phoneNumber: liveBot?.phoneNumber };
+	};
+
+	app.get("/qrcode-config/:botId", api.authenticateBasic, async (req, res) => {
+		const { liveBot, phoneNumber } = managerConfigTarget(req.params.botId);
+		try {
+			const config = findBotConfig(await readBotsConfig(), req.params.botId, phoneNumber);
+			if (!config) {
+				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "not_in_bots" });
+				return res.status(404).json({
+					status: "error",
+					reason: "not_in_bots",
+					message: "Esta instância ainda não está no bots.json."
+				});
+			}
+			res.json({ status: "ok", ...managerView(config) });
+		} catch (error) {
+			api.logger.error("Erro ao ler a configuração da instância para o gerente:", error);
+			res.status(500).json({ status: "error", message: "Falha ao ler a configuração." });
+		}
+	});
+
+	app.post("/qrcode-config/:botId", api.authenticateBasic, api.strictLimiter, async (req, res) => {
+		if (!req.is("application/json")) {
+			return refuseConfig(res, "invalid_body", { message: "Envie a configuração em JSON." });
+		}
+		const { botId } = req.params;
+		const { liveBot, phoneNumber } = managerConfigTarget(botId);
+		try {
+			const current = await readBotsConfig();
+			const config = findBotConfig(current, botId, phoneNumber);
+			if (!config) {
+				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "not_in_bots" });
+				return res.status(404).json({
+					status: "error",
+					reason: "not_in_bots",
+					message: "Esta instância ainda não está no bots.json."
+				});
+			}
+
+			const parsed = parseManagerPatch(config, req.body);
+			if (parsed.reason) {
+				return refuseConfig(res, parsed.reason, {
+					field: parsed.field,
+					message: parsed.message || "Não foi possível aplicar o que foi enviado."
+				});
+			}
+
+			const saved = await updateBotsConfig("manager", async (bots) => {
+				const entry = findBotConfig(bots, botId, phoneNumber);
+				if (!entry) return null;
+				Object.assign(entry, parsed.patch);
+				return bots;
+			});
+			if (!saved) {
+				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "not_in_bots" });
+				return res.status(404).json({
+					status: "error",
+					reason: "not_in_bots",
+					message: "Esta instância ainda não está no bots.json."
+				});
+			}
+
+			api.invalidateCemiterioCache?.();
+			const updated = findBotConfig(saved, botId, phoneNumber);
+			if (liveBot) syncLiveBot(liveBot, updated);
+			telemetry.setAttrs({ "ravena.instance.config.fields": Object.keys(parsed.patch).length });
+
+			res.json({
+				status: "ok",
+				message: "Configuração salva e aplicada em tempo real.",
+				...managerView(updated)
+			});
+		} catch (error) {
+			api.logger.error("Erro ao salvar a configuração da instância para o gerente:", error);
+			res.status(500).json({ status: "error", message: "Falha ao salvar a configuração." });
+		}
+	});
+
 	// Dashboard / Instances: Get bots configuration enriched with runtime status
 	app.get("/api/bots", api.authenticateBasic, async (req, res) => {
 		try {
-			const botsJsonPath = path.join(__dirname, "../../../bots.json");
-			let data = [];
-			try {
-				const fileContent = await fs.readFile(botsJsonPath, "utf8");
-				data = JSON.parse(fileContent);
-			} catch (readErr) {
-				if (readErr.code !== "ENOENT") throw readErr;
-				if (!process.env.BOTS_JSON) {
-					api.logger.warn("bots.json not found, returning empty array.");
-					return res.json([]);
-				}
-				// Sem bots.json: usa a variável BOTS_JSON (mesma regra do index.js)
-				data = JSON.parse(process.env.BOTS_JSON);
-			}
-
-			if (!Array.isArray(data)) {
-				data = [];
-			}
+			const data = await readBotsConfig();
 
 			let runtimeStatusMap = new Map();
 			try {
@@ -972,121 +1263,47 @@ function registerInstancesRoutes(api) {
 			}
 		}
 
-		const botsJsonPath = path.join(__dirname, "../../../bots.json");
-
-		let currentBots = [];
-		try {
-			const currentData = await fs.readFile(botsJsonPath, "utf8");
-			currentBots = JSON.parse(currentData) || [];
-		} catch {
-			// arquivo pode não existir ainda
-		}
-
-		const incomingNames = new Set(botsData.map((b) => b.nome));
-		if (Array.isArray(currentBots)) {
-			for (const prevBot of currentBots) {
-				if (prevBot && prevBot.nome && !incomingNames.has(prevBot.nome)) {
-					botsData.push({
-						...prevBot,
-						enabled: false
-					});
-					api.logger.warn(
-						`[BotAPI] Instância '${prevBot.nome}' foi preservada e marcada como desativada (deleção não permitida).`
-					);
-				}
-			}
-		}
-
 		try {
 			const cleanBotsData = botsData.map((b) => {
 				const copy = { ...b };
-				delete copy._runtime;
-				delete copy.connected;
-				delete copy.msgsHr;
-				delete copy.responseTime;
-				delete copy.groupsCount;
-				delete copy.lastMessageReceived;
-				delete copy.isLive;
+				for (const key of RUNTIME_KEYS) delete copy[key];
 				return copy;
 			});
 
-			await fs.writeFile(botsJsonPath, JSON.stringify(cleanBotsData, null, 2), "utf8");
+			const saved = await updateBotsConfig("admin", async (currentBots) => {
+				const incomingNames = new Set(cleanBotsData.map((b) => b.nome));
+				const list = [...cleanBotsData];
+				for (const prevBot of currentBots) {
+					if (prevBot && prevBot.nome && !incomingNames.has(prevBot.nome)) {
+						list.push({ ...prevBot, enabled: false });
+						api.logger.warn(
+							`[BotAPI] Instância '${prevBot.nome}' foi preservada e marcada como desativada (deleção não permitida).`
+						);
+					}
+				}
+				return list;
+			});
+
 			api.invalidateCemiterioCache?.();
 
 			let synchronizedCount = 0;
-			for (const botConfig of cleanBotsData) {
-				const liveBot = api.bots.find(
-					(b) =>
-						b.id === botConfig.nome ||
-						(botConfig.numero &&
-							b.phoneNumber &&
-							String(b.phoneNumber) === String(botConfig.numero))
-				);
-
+			for (const botConfig of saved) {
+				const liveBot = findLiveBot(api.bots, botConfig);
 				if (liveBot) {
-					liveBot.enabled = Boolean(botConfig.enabled);
-					liveBot.nomeExibir = botConfig.nomeExibir || botConfig.nome;
-					liveBot.prefix = botConfig.customPrefix || (liveBot.useTelegram ? "/" : "!");
-					liveBot.privado = Boolean(botConfig.privado);
-					liveBot.vip = Boolean(botConfig.vip);
-					liveBot.comunitario = Boolean(botConfig.comunitario);
-					liveBot.banido = Boolean(botConfig.banido);
-					liveBot.ignorePV = Boolean(botConfig.ignorePV);
-					liveBot.autoDownloadPV = Boolean(botConfig.autoDownloadPV);
-					liveBot.ignoreInvites = Boolean(botConfig.ignoreInvites);
-					liveBot.pvAI = Boolean(botConfig.pvAI);
-					// Sincronizar rateLimit e delays orgânicos em tempo real sem reiniciar o bot
-					const newRateLimit = typeof botConfig.ratelimit === "number" ? botConfig.ratelimit : 0;
-					const newDelayMin = typeof botConfig.delayMin === "number" ? botConfig.delayMin : 0;
-					const newDelayMax =
-						typeof botConfig.delayMax === "number" ? botConfig.delayMax : liveBot.privado ? 0 : 2;
-					if (liveBot.throttler) {
-						liveBot.throttler.rateLimit = newRateLimit;
-						liveBot.throttler.delayMin = newDelayMin;
-						liveBot.throttler.delayMax = newDelayMax;
-					}
-					liveBot.rateLimit = newRateLimit;
-					liveBot.delayMin = newDelayMin;
-					liveBot.delayMax = newDelayMax;
-					liveBot.updateStatus =
-						botConfig.updateStatus !== undefined ? Boolean(botConfig.updateStatus) : true;
-					liveBot.sendJoinInfo =
-						botConfig.sendJoinInfo !== undefined ? Boolean(botConfig.sendJoinInfo) : true;
-					liveBot.aiPersonality = botConfig.aiPersonality || "";
-					liveBot.supportMsg = botConfig.msgSuporte || botConfig.supportMsg || null;
-					liveBot.numeroResponsavel = botConfig.numeroResponsavel || null;
-					if (botConfig.dataNascimento !== undefined)
-						liveBot.dataNascimento = botConfig.dataNascimento;
-					if (botConfig.dataMorte !== undefined) liveBot.dataMorte = botConfig.dataMorte;
-					if (botConfig.managementUser) liveBot.managementUser = botConfig.managementUser;
-					if (botConfig.managementPW) liveBot.managementPW = botConfig.managementPW;
-					if (botConfig.grupoLogs !== undefined) liveBot.grupoLogs = botConfig.grupoLogs;
-					if (botConfig.grupoAvisos !== undefined) liveBot.grupoAvisos = botConfig.grupoAvisos;
-					if (botConfig.grupoInvites !== undefined) {
-						liveBot.grupoInvites = botConfig.grupoInvites || process.env.GRUPO_INVITES;
-					}
-					if (botConfig.dossieGroups !== undefined) liveBot.dossieGroups = botConfig.dossieGroups;
-					if (botConfig.linkGrupao !== undefined) liveBot.linkGrupao = botConfig.linkGrupao;
-					if (botConfig.linkAvisos !== undefined) liveBot.linkAvisos = botConfig.linkAvisos;
-					if (botConfig.linkComunidade !== undefined)
-						liveBot.linkComunidade = botConfig.linkComunidade;
-					if (botConfig.deleteMessagesInterval !== undefined)
-						liveBot.deleteMessagesInterval = botConfig.deleteMessagesInterval;
-					liveBot.extras = botConfig.extras ? JSON.parse(JSON.stringify(botConfig.extras)) : {};
-
+					syncLiveBot(liveBot, botConfig);
 					synchronizedCount++;
 				}
 			}
 
 			api.logger.info(
-				`[BotAPI] Configuração de ${cleanBotsData.length} instâncias salva e ${synchronizedCount} atualizadas em tempo real.`
+				`[BotAPI] Configuração de ${saved.length} instâncias salva e ${synchronizedCount} atualizadas em tempo real.`
 			);
 
 			res.json({
 				status: "ok",
 				message: "Configurações salvas e sincronizadas em tempo real.",
 				synchronizedCount,
-				total: cleanBotsData.length
+				total: saved.length
 			});
 		} catch (error) {
 			api.logger.error("Error writing to bots.json:", error);

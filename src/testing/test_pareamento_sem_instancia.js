@@ -111,7 +111,8 @@ async function abrirPagina() {
 	assert.strictEqual(res.status, 200);
 	const html = await res.text();
 	const tela = html.slice(html.indexOf("<body>"), html.indexOf("<script>"));
-	const botoes = [...tela.matchAll(/<button class="btn-(?!refresh)[^>]*>([^<]*)</g)];
+	// Só os botões de conexão: o refresh e os do cartão de configuração ficam de fora.
+	const botoes = [...tela.matchAll(/<button class="btn-(?!refresh|config)[^>]*>([^<]*)</g)];
 	return { tela, botoes: botoes.map((b) => b[1].trim()) };
 }
 
