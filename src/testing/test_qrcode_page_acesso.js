@@ -205,6 +205,7 @@ async function main() {
 		}
 		console.log("✓ instância sem gerente próprio mostra o aviso, sem página funcional");
 	} finally {
+		botApi.server.closeAllConnections();
 		await botApi.stop();
 	}
 }
