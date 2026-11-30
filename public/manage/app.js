@@ -5,6 +5,7 @@ import { resetScope, validateField } from "./fields.js";
 import { loadVariables } from "./preview.js";
 import { commandsWidget, loadCommands } from "./commands.js";
 import { greetingsWidget } from "./greetings.js";
+import { mountSearch, foundSections, search, targetElement } from "./search.js";
 
 const WIDGET_PATHS = { greetings: ["greetings", "farewells"] };
 
@@ -19,26 +20,111 @@ const sectionPaths = (section) => [
 	...(section.paths || [])
 ];
 
-const sectionChanged = (section) => sectionPaths(section).some((p) => isChanged(p));
+const childrenOf = (section) => SECTIONS.filter((s) => s.parent === section.id);
+
+const sectionChanged = (section) =>
+	sectionPaths(section).some((p) => isChanged(p)) || childrenOf(section).some(sectionChanged);
+
+let query = "";
+let found = new Set();
+let pending = null;
 
 function current() {
 	const id = location.hash.replace(/^#\/?/, "");
 	return SECTIONS.find((s) => s.id === id) || SECTIONS[0];
 }
 
-function paintNav() {
-	const active = current();
-	nav.replaceChildren(
-		...SECTIONS.map((s) =>
+function dot(section) {
+	if (found.has(section.id))
+		return h("span", { class: "nav-dot", "data-found": "", title: "Tem resultado da busca" });
+	if (sectionChanged(section))
+		return h("span", { class: "nav-dot", title: "Alterações não salvas" });
+	return null;
+}
+
+function navLink(section, active, extra = {}) {
+	return h(
+		"a",
+		{ href: `#/${section.id}`, "aria-current": section === active ? "page" : undefined, ...extra },
+		icon(section.icon),
+		h("span", { text: section.title }),
+		dot(section)
+	);
+}
+
+function paintHub(box, section) {
+	box.replaceChildren(
+		...childrenOf(section).map((k) =>
 			h(
 				"a",
-				{ href: `#/${s.id}`, "aria-current": s === active ? "page" : undefined },
-				icon(s.icon),
-				h("span", { text: s.title }),
-				sectionChanged(s) ? h("span", { class: "nav-dot", title: "Alterações não salvas" }) : null
+				{ class: "subnav-item", href: `#/${k.id}` },
+				icon(k.icon),
+				h(
+					"span",
+					{ class: "subnav-text" },
+					h("strong", { text: k.title }),
+					h("span", { text: typeof k.blurb === "function" ? k.blurb() : k.blurb || "" })
+				),
+				dot(k)
 			)
 		)
 	);
+}
+
+function paintNav() {
+	const active = current();
+	nav.replaceChildren(
+		...SECTIONS.filter((s) => !s.parent).flatMap((s) => {
+			const kids = childrenOf(s);
+			const link = navLink(s, active, {
+				"data-parent-active": active.parent === s.id ? "" : undefined
+			});
+			if (!kids.length) return [link];
+			return [
+				link,
+				h(
+					"div",
+					{ class: "nav-sub", role: "group", "aria-label": `Itens de ${s.title}` },
+					kids.map((k) => navLink(k, active, { class: "nav-child" }))
+				)
+			];
+		})
+	);
+	const hub = main.querySelector(".subnav");
+	if (hub) paintHub(hub, active);
+}
+
+function markFound() {
+	for (const el of main.querySelectorAll("[data-found]")) el.removeAttribute("data-found");
+	const section = current();
+	for (const hit of search(query)) {
+		if (hit.section !== section) continue;
+		targetElement(main, hit.target)?.setAttribute("data-found", "");
+	}
+}
+
+function reveal(target) {
+	let el = targetElement(main, target);
+	if (!el) return;
+	if (el.hidden || !el.offsetParent) el = el.closest(".card") || el;
+	el.scrollIntoView({ block: "center", behavior: "smooth" });
+	el.classList.remove("flash");
+	void el.offsetWidth;
+	el.classList.add("flash");
+	setTimeout(() => el.classList.remove("flash"), 1800);
+}
+
+function onQuery(value) {
+	query = value;
+	found = foundSections(value);
+	paintNav();
+	markFound();
+}
+
+function onPick(hit) {
+	if (current() === hit.section) return reveal(hit.target);
+	pending = hit.target;
+	location.hash = `#/${hit.section.id}`;
 }
 
 function hero() {
@@ -83,22 +169,41 @@ function hero() {
 function render() {
 	resetScope();
 	const section = current();
+	const parent = section.parent ? SECTIONS.find((s) => s.id === section.parent) : null;
 	const parts = [
 		h(
 			"header",
 			{ class: "page-head" },
+			parent
+				? h("a", { class: "page-back", href: `#/${parent.id}` }, icon("left"), parent.title)
+				: null,
 			h("h1", { text: section.title }),
 			h("p", { text: section.intro })
 		)
 	];
 	if (section.id === "inicio") parts.push(hero());
-	if (section.widget === "commands") parts.push(commandsWidget());
-	if (section.widget === "greetings") parts.push(...greetingsWidget());
+	if (childrenOf(section).length)
+		parts.push(h("nav", { class: "subnav", "aria-label": `Itens de ${section.title}` }));
+	const widgets = [];
+	if (section.widget === "commands") widgets.push(commandsWidget());
+	if (section.widget === "greetings") widgets.push(...greetingsWidget());
+	widgets.forEach((el, i) => el.setAttribute("data-widget", String(i)));
+	parts.push(...widgets);
 	parts.push(...renderCards(section));
-	for (const tool of section.tools || []) parts.push(tool({ refresh: render }));
+	(section.tools || []).forEach((tool, i) => {
+		const el = tool({ refresh: render });
+		el.setAttribute("data-tool", String(i));
+		parts.push(el);
+	});
 	main.replaceChildren(...parts);
 	paintNav();
+	markFound();
 	document.title = `${section.title} · ${store.draft.name || "Grupo"} · Ravena`;
+	if (pending) {
+		const target = pending;
+		pending = null;
+		requestAnimationFrame(() => reveal(target));
+	}
 }
 
 function paintSavebar() {
@@ -193,6 +298,10 @@ async function boot() {
 	startTimer(new Date(session.expiresAt).getTime());
 
 	subscribe(paintSavebar);
+	mountSearch(document.getElementById("search"), document.querySelector(".topbar"), {
+		onPick,
+		onQuery
+	});
 
 	document.getElementById("btn-save").addEventListener("click", (e) => save(e.currentTarget));
 	document.getElementById("btn-discard").addEventListener("click", () => {
@@ -201,7 +310,9 @@ async function boot() {
 		toast("Alterações descartadas.");
 	});
 	window.addEventListener("hashchange", () => {
+		const target = pending;
 		render();
+		if (target) return;
 		main.focus({ preventScroll: true });
 		window.scrollTo(0, 0);
 	});

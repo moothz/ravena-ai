@@ -41,7 +41,7 @@ function shell(spec, control, { inline = false } = {}) {
 	const error = h("p", { class: "setting-error", role: "alert", hidden: true });
 	const row = h(
 		"div",
-		{ class: `setting ${inline ? "inline" : "stack"}` },
+		{ class: `setting ${inline ? "inline" : "stack"}`, "data-path": spec.path },
 		h("label", { class: "setting-label", for: id, text: spec.label }),
 		h("div", { class: "setting-control" }, control),
 		spec.hint ? h("p", { class: "setting-hint", id: hintId, text: spec.hint }) : null,
@@ -233,7 +233,9 @@ const RENDER = {
 	},
 
 	custom(spec) {
-		return spec.render();
+		const el = spec.render();
+		el.setAttribute("data-path", spec.path);
+		return el;
 	}
 };
 
@@ -244,7 +246,7 @@ export function renderField(spec) {
 export function card(title, fields, extra) {
 	return h(
 		"section",
-		{ class: "card", "aria-label": title },
+		{ class: "card", "aria-label": title, "data-card": title || undefined },
 		title ? h("div", { class: "card-head" }, h("h2", { text: title })) : null,
 		h("div", { class: "card-body" }, fields.map(renderField), extra || null)
 	);

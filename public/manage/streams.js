@@ -392,7 +392,7 @@ function messageEditor({ id, title, hint, config, codes, render, ctx }) {
 	return section;
 }
 
-function openEditor(platformArg, index, onDone) {
+function openEditor(platformArg, index, onDone, { fixed = false } = {}) {
 	let platform = platformArg;
 	const existing = index === null ? null : channels(platform)[index];
 	const d = existing ? clone(existing) : defaults(platform);
@@ -415,15 +415,16 @@ function openEditor(platformArg, index, onDone) {
 		autofocus: true
 	});
 	const channelHint = h("p", { class: "field-hint" });
-	const platformSelect = existing
-		? null
-		: h(
-				"select",
-				{ id: "st-platform", class: "select" },
-				ORDER.map((p) =>
-					h("option", { value: p, text: PLATFORMS[p].label, selected: p === platform })
-				)
-			);
+	const platformSelect =
+		existing || fixed
+			? null
+			: h(
+					"select",
+					{ id: "st-platform", class: "select" },
+					ORDER.map((p) =>
+						h("option", { value: p, text: PLATFORMS[p].label, selected: p === platform })
+					)
+				);
 
 	const editors = [];
 	const refreshPreviews = () => editors.forEach((e) => e.refresh());
@@ -644,7 +645,7 @@ function openEditor(platformArg, index, onDone) {
 		body.replaceChildren(
 			h(
 				"div",
-				{ class: existing ? "" : "two" },
+				{ class: platformSelect ? "two" : "" },
 				platformSelect ? field("st-platform", "Plataforma", platformSelect) : null,
 				field("st-channel", "Canal", channel)
 			),
@@ -701,7 +702,11 @@ function openEditor(platformArg, index, onDone) {
 
 	paint();
 	const ui = sheet({
-		title: existing ? `${PLATFORMS[platform].label}: ${existing.channel}` : "Novo canal",
+		title: existing
+			? `${PLATFORMS[platform].label}: ${existing.channel}`
+			: fixed
+				? `Novo canal do ${PLATFORMS[platform].label}`
+				: "Novo canal",
 		body,
 		foot: [removeHost, apply]
 	});
@@ -758,15 +763,18 @@ function preview(platform, entry) {
 	return "Sem mensagem";
 }
 
-export function streamsWidget() {
+export function streamsWidget(only = null) {
+	const platforms = only ? [only] : ORDER;
+	const label = only ? PLATFORMS[only].label : null;
 	const list = h("div", { class: "cmd-list", "aria-live": "polite" });
 	const count = h("span", { class: "badge" });
+	const note = h("p", { class: "field-hint", style: "margin:0 0 10px" });
 	const add = h(
 		"button",
 		{
 			type: "button",
 			class: "btn btn-primary",
-			onClick: () => openEditor("twitch", null, paint)
+			onClick: () => openEditor(only || "twitch", null, paint, { fixed: Boolean(only) })
 		},
 		icon("plus"),
 		"Novo canal"
@@ -775,9 +783,14 @@ export function streamsWidget() {
 	function paint() {
 		const n = total();
 		const max = limit();
-		count.textContent = `${n}/${max}`;
+		count.textContent = only ? String(channels(only).length) : `${n}/${max}`;
 		add.disabled = n >= max;
-		const rows = ORDER.flatMap((platform) =>
+		note.textContent = only
+			? n >= max
+				? `O grupo já acompanha ${n} de ${max} canais somando todas as plataformas. Tire um para pôr outro.`
+				: `O grupo acompanha ${n} de ${max} canais somando todas as plataformas. Salve na barra de baixo.`
+			: "Twitch, Kick, YouTube e TikTok. Salve na barra de baixo.";
+		const rows = platforms.flatMap((platform) =>
 			channels(platform).map((entry, i) =>
 				h(
 					"button",
@@ -786,7 +799,7 @@ export function streamsWidget() {
 					h(
 						"span",
 						{ class: "cmd-meta" },
-						h("span", { class: "badge", text: PLATFORMS[platform].label }),
+						only ? null : h("span", { class: "badge", text: PLATFORMS[platform].label }),
 						...tags(platform, entry).map((t) => h("span", { class: "badge", text: t }))
 					),
 					h("span", { class: "cmd-preview", text: preview(platform, entry) })
@@ -800,28 +813,23 @@ export function streamsWidget() {
 						h(
 							"div",
 							{ class: "empty" },
-							h("strong", { text: "Nenhum canal" }),
-							"Avise o grupo quando alguém entrar ao vivo ou postar vídeo."
+							h("strong", { text: only ? `Nenhum canal do ${label}` : "Nenhum canal" }),
+							PLATFORMS[only || "youtube"].videos || !only
+								? "Avise o grupo quando alguém entrar ao vivo ou postar vídeo."
+								: "Avise o grupo quando alguém entrar ao vivo."
 						)
 					])
 		);
 	}
 	paint();
 
+	const title = only ? `Canais do ${label}` : "Avisos de live e vídeos";
 	return h(
 		"section",
-		{ class: "card", "aria-label": "Avisos de live e vídeos" },
-		h("div", { class: "card-head" }, h("h2", { text: "Avisos de live e vídeos" }), count),
-		h(
-			"div",
-			{ class: "card-body" },
-			h("p", {
-				class: "field-hint",
-				style: "margin:0 0 10px",
-				text: "Twitch, Kick, YouTube e TikTok. Salve na barra de baixo."
-			}),
-			h("div", { class: "toolbar" }, add),
-			list
-		)
+		{ class: "card", "aria-label": title },
+		h("div", { class: "card-head" }, h("h2", { text: title }), count),
+		h("div", { class: "card-body" }, note, h("div", { class: "toolbar" }, add), list)
 	);
 }
+
+export const streamsFor = (platform) => () => streamsWidget(platform);
