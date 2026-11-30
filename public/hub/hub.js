@@ -960,7 +960,10 @@ function menuCard(app, body) {
 
 const standalone = () =>
 	window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isIos = () =>
+	/iphone|ipad|ipod/i.test(navigator.userAgent) ||
+	(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isMobile = () => isIos() || /android|mobile/i.test(navigator.userAgent);
 const INSTALL_DISMISSED_KEY = "hub-install-dismissed";
 let installEvent = null;
 const installListeners = new Set();
@@ -995,7 +998,7 @@ const IOS_HELP = "Toque em Compartilhar e depois em “Adicionar à Tela de Iní
 const OTHER_HELP = "No menu do navegador, procure “Instalar app” ou “Adicionar à tela inicial”.";
 
 function installBanner() {
-	if (standalone()) return;
+	if (standalone() || !isMobile()) return;
 	try {
 		if (localStorage.getItem(INSTALL_DISMISSED_KEY)) return;
 	} catch (e) {
@@ -1031,7 +1034,7 @@ function installBanner() {
 }
 
 function installCard() {
-	if (standalone()) return null;
+	if (standalone() || !isMobile()) return null;
 	const hint = h("p", { class: "field-hint", text: "Abre em tela cheia, como um app." });
 	const button = h("button", { type: "button", class: "btn btn-block" }, "Instalar como App");
 	button.addEventListener("click", async () => {
