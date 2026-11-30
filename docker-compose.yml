@@ -81,7 +81,7 @@ services:
     networks:
       - ravena-net
     ports:
-      - "${REMBG_LOCAL:-7000}:7000"
+      - "${PORTS_BIND:-0.0.0.0}:${REMBG_LOCAL:-7000}:7000"
     command: s --port 7000
     profiles:
       - rembg
@@ -113,7 +113,7 @@ services:
       - 1.1.1.1
       - 8.8.8.8
     ports:
-      - "${WHATSGOAPI_PORT:-9800}:${SERVER_PORT:-8080}"
+      - "${PORTS_BIND:-0.0.0.0}:${WHATSGOAPI_PORT:-9800}:${SERVER_PORT:-8080}"
     networks:
       - ravena-net
     volumes:
@@ -245,7 +245,7 @@ services:
     networks:
       - ravena-net
     ports:
-      - "${COBALT_PORT:-9090}:9000"
+      - "${PORTS_BIND:-0.0.0.0}:${COBALT_PORT:-9090}:9000"
     environment:
       - API_URL=http://cobalt:9000/
       - API_NAME=Ravena-Cobalt
