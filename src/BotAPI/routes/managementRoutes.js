@@ -6,6 +6,8 @@ const { clampInteractCooldown } = require("../../utils/interactCooldown");
 const GrupoAgendamentos = require("../../commands/modules/GrupoAgendamentos");
 const { validateRegexFilter } = require("../../utils/RegexFilterValidator");
 const { validateCommandLimits } = require("../../utils/CommandLimits");
+const CommandDraftService = require("../../services/CommandDraftService");
+const { DraftRejected } = CommandDraftService;
 const {
 	parseServerAddress,
 	formatServerAddress
@@ -859,6 +861,39 @@ function registerManagementRoutes(api) {
 		} catch (e) {
 			api.logger.error("Error fetching commands:", e);
 			res.status(500).json({ message: "Server error" });
+		}
+	});
+
+	app.post("/api/custom-commands/:groupId/ai-draft", api.strictLimiter, async (req, res) => {
+		const { groupId } = req.params;
+		const { token, description } = req.body || {};
+
+		try {
+			const webManagementData = await api.readWebManagementToken(token);
+			if (!webManagementData || webManagementData.groupId !== groupId) {
+				return res.status(401).json({ message: "Unauthorized" });
+			}
+			if (new Date() > new Date(webManagementData.expiresAt)) {
+				return res.status(401).json({ message: "Token expired" });
+			}
+
+			const groupData = await api.database.getGroup(groupId);
+			const commands = (await api.database.getCustomCommands(groupId)) || [];
+			const draft = await CommandDraftService.getInstance().draft({
+				groupId,
+				description,
+				prefix: (groupData?.prefix ?? "!").trim(),
+				existingTriggers: commands.filter((c) => !c.deleted).map((c) => c.startsWith)
+			});
+			res.json({ success: true, draft });
+		} catch (e) {
+			if (e instanceof DraftRejected) {
+				return res.status(e.reason === "rate_limit" ? 429 : 422).json({ message: e.message });
+			}
+			api.logger.error("Error drafting command with AI:", e);
+			res
+				.status(502)
+				.json({ message: "Não consegui falar com a IA agora. Tente de novo em instantes." });
 		}
 	});
 

@@ -319,6 +319,7 @@ class BotAPI {
 	 *    - GET  /api/custom-commands/:groupId      -> Listar comandos customizados do grupo
 	 *    - POST /api/custom-commands/:groupId      -> Criar/atualizar comando customizado
 	 *    - DELETE /api/custom-commands/:groupId/:name -> Excluir comando customizado
+	 *    - POST /api/custom-commands/:groupId/ai-draft -> Rascunho de comando pela IA (não grava)
 	 *    - GET  /api/custom-commands/:groupId/export-zip -> Exportar comandos customizados (ZIP)
 	 *    - POST /api/custom-commands/:groupId/import-zip -> Importar comandos customizados (ZIP)
 	 *    - GET  /api/group/check-import-name       -> Checar unicidade de nome para importação
