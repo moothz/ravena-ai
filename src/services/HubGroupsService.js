@@ -49,11 +49,47 @@ class HubGroupsService {
 		return this;
 	}
 
+	/**
+	 * Busca os participantes do grupo ao vivo no bot que está nele (o mesmo caminho do !g-painel).
+	 * Sem o chat, o AdminUtils cairia no cache de 12 h e quem perdeu o admin ainda passaria.
+	 */
+	async liveChat(group) {
+		const bots = this.database.botInstances || [];
+		const preferredId = await this.database.getActiveBotIdForGroup?.(group.id).catch(() => null);
+		const ordered = [
+			...bots.filter((b) => b && (b.id === preferredId || b.name === preferredId)),
+			...bots.filter((b) => b && b.id !== preferredId && b.name !== preferredId)
+		].filter(
+			(b) =>
+				b.isConnected !== false &&
+				!(b.useTelegram || b.useDiscord) &&
+				(typeof b.isParticipating !== "function" || b.isParticipating(group.id))
+		);
+		for (const bot of ordered) {
+			try {
+				const client = bot.client || bot;
+				if (typeof client.getChatById !== "function") continue;
+				const chat = await client.getChatById(group.id);
+				if (chat?.isGroup && !chat.notInGroup && chat.participants?.length) return { chat, bot };
+			} catch (err) {
+				this.logger.warn(`[hub] Bot ${bot.id} não leu o grupo: ${err.message}`);
+			}
+		}
+		return { chat: null, bot: null };
+	}
+
 	async stillAdmin(userIds, group) {
+		let live;
+		try {
+			live = await withTimeout(this.liveChat(group), CHECK_TIMEOUT_MS);
+		} catch (err) {
+			this.logger.warn(`[hub] Não consegui ler o grupo ${group?.id}: ${err.message}`);
+			live = { chat: null, bot: null };
+		}
 		for (const userId of userIds) {
 			try {
 				const ok = await withTimeout(
-					this.adminUtils.isAdmin(userId, group, false, null),
+					this.adminUtils.isAdmin(userId, group, live.chat, live.bot),
 					CHECK_TIMEOUT_MS
 				);
 				if (ok) return userId;

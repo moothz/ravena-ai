@@ -346,18 +346,40 @@ async function testGroups() {
 		groupName: "De outro"
 	});
 
-	const admins = new Set([`g1@g.us|${WA}`, `g2@g.us|${WA}`]);
+	const admins = new Set(["g1@g.us", "g2@g.us"]);
+	const chatOf = (id) => ({
+		isGroup: true,
+		participants: [
+			{ id: WA, isAdmin: admins.has(id) },
+			{ id: "5511999990009", isAdmin: true }
+		]
+	});
+	const bot = {
+		id: "botx",
+		isConnected: true,
+		isParticipating: () => true,
+		client: { getChatById: async (id) => chatOf(id) }
+	};
 	const groupsDb = {
 		g1: { id: "g1@g.us", name: "Grupo Um", botsInGroup: ["botx"] },
 		g2: { id: "g2@g.us", name: "Grupo Dois" },
 		g3: { id: "g3@g.us", name: "De outro" }
 	};
 	const database = {
+		botInstances: [bot],
 		getGroup: async (id) => Object.values(groupsDb).find((g) => g.id === id) || null,
 		getActiveBotIdForGroup: async () => "botx"
 	};
+	// Como o AdminUtils real: o cache de 12 h só vale quando não há participantes ao vivo.
+	const cached = new Set(["g2@g.us"]);
 	const adminUtils = {
-		isAdmin: async (user, group) => admins.has(`${group.id}|${String(user).split("@")[0]}`)
+		isAdmin: async (user, group, chat) => {
+			if (chat?.participants?.length)
+				return chat.participants.some(
+					(p) => String(p.id).split("@")[0] === String(user).split("@")[0] && p.isAdmin
+				);
+			return cached.has(group.id);
+		}
 	};
 	const service = new HubGroupsService({ store: wm, database, adminUtils, tokenMinutes: 30 });
 
@@ -368,7 +390,7 @@ async function testGroups() {
 		"só os grupos da pessoa"
 	);
 
-	admins.delete(`g2@g.us|${WA}`);
+	admins.delete("g2@g.us");
 	list = await service.list([WA]);
 	assert.deepStrictEqual(
 		list.map((g) => g.id),

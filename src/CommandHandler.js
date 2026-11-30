@@ -1035,6 +1035,10 @@ class CommandHandler {
 							if (isUserAdminInTarget) {
 								this.privateManagement[message.author] = targetGroup.id;
 								if (cleanAuthor) this.privateManagement[cleanAuthor] = targetGroup.id;
+								require("./utils/WebManagement")
+									.getInstance()
+									.recordUserGroup(message.author, targetGroup.id, targetGroup.name)
+									.catch(() => {});
 								this.logger.info(
 									`Usuário ${message.author} agora está gerenciando o grupo: ${targetGroup.name} (${targetGroup.id})`
 								);

@@ -6785,6 +6785,9 @@ class Management {
 
 			// Configura o gerenciamento do grupo pelo PV
 			privateManagement[message.author] = group.id;
+			WebManagement.getInstance()
+				.recordUserGroup(message.author, group.id, group.name)
+				.catch(() => {});
 			this.logger.info(
 				`Usuário ${message.author} ativou gerenciamento do grupo ${group.name} (${group.id}) via comando direto no grupo`
 			);

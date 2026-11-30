@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pré-preenche o "Meus grupos" do hub com quem já usou o !g-painel (histórico de comandos em
+ * Pré-preenche o "Meus grupos" do hub com quem já usou o !g-painel ou o !g-manage (histórico de comandos em
  * cmd_usage.db). O hub revalida o admin a cada listagem, então quem perdeu o admin não aparece.
  * Rode da raiz do projeto (/app no contêiner), depois do deploy que criou a tabela user_groups:
  *   docker exec ravena-ai node scripts/hub-backfill-grupos.js            # só mostra o que faria
@@ -36,7 +36,7 @@ function main() {
 	const pairs = usage
 		.prepare(
 			`SELECT user, group_id, MAX(timestamp) AS last_used FROM cmd_usage_log
-			 WHERE type = 'management' AND lower(command) = 'painel' AND group_id LIKE '%@g.us' AND timestamp >= ?
+			 WHERE type = 'management' AND lower(command) IN ('painel', 'manage') AND group_id LIKE '%@g.us' AND timestamp >= ?
 			 GROUP BY user, group_id`
 		)
 		.all(since);
