@@ -861,6 +861,130 @@ a {
 	gap: 8px;
 }
 
+.nowrap {
+	white-space: nowrap;
+}
+
+.member-list {
+	display: grid;
+	gap: 8px;
+	margin-top: 4px;
+}
+
+.member-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 11rem);
+	gap: 8px 12px;
+	align-items: center;
+	padding: 8px 8px 8px 14px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--surface);
+}
+
+.member-who {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.member-number {
+	font: 600 15px var(--mono);
+	overflow-wrap: anywhere;
+}
+
+.member-pick .cmd-preview {
+	-webkit-line-clamp: 1;
+}
+
+.warn-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto auto;
+	gap: 8px 12px;
+	align-items: center;
+	padding: 8px 8px 8px 14px;
+	border: 1px solid var(--line);
+	border-left: 3px solid var(--warn);
+	border-radius: var(--radius);
+	background: var(--surface);
+}
+
+.warn-row > div:has(.confirm-row) {
+	grid-column: 1 / -1;
+}
+
+.warn-who {
+	display: grid;
+	min-width: 0;
+}
+
+.dossier-list {
+	display: grid;
+	gap: 8px;
+}
+
+.dossier {
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--surface);
+}
+
+.dossier summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: var(--touch);
+	padding: 8px 14px;
+	cursor: pointer;
+}
+
+.dossier-date {
+	font-weight: 600;
+}
+
+.dossier-score {
+	padding: 2px 10px;
+	border-radius: 999px;
+	font-size: 13px;
+	font-weight: 700;
+	background: var(--surface-3);
+	color: var(--muted);
+}
+
+.dossier-score[data-tone="low"] {
+	color: var(--ok);
+}
+
+.dossier-score[data-tone="medium"] {
+	color: var(--warn);
+}
+
+.dossier-score[data-tone="high"] {
+	color: var(--danger);
+}
+
+.dossier-type {
+	margin: 0 14px 6px;
+	font-weight: 600;
+}
+
+.dossier-summary {
+	margin: 0 14px 14px;
+	color: var(--muted);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 420px) {
+	.member-row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
 .cmd-item[data-inactive] {
 	opacity: 0.6;
 }
