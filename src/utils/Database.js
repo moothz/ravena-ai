@@ -95,6 +95,7 @@ class Database {
 		this.sqlites = {}; // Cache for other sqlite connections (like 'pinto')
 		this.noBackupDatabases = new Set(); // Track databases that should not be backed up
 		this.schemas = {}; // Store schemas for restoration
+		this.appliedSchemas = {}; // Track distinct schema blocks applied per database
 		this.coreDb = null; // Main database connection
 
 		// Cache for custom variables file
@@ -1121,7 +1122,18 @@ class Database {
 			this.noBackupDatabases.add(name);
 		}
 
-		this.schemas[name] = schema;
+		const normalizedSchema = typeof schema === "string" ? schema.trim() : "";
+		if (!this.appliedSchemas[name]) {
+			this.appliedSchemas[name] = new Set();
+		}
+		const isNewSchema =
+			Boolean(normalizedSchema) && !this.appliedSchemas[name].has(normalizedSchema);
+		if (isNewSchema) {
+			this.appliedSchemas[name].add(normalizedSchema);
+			this.schemas[name] = this.schemas[name]
+				? `${this.schemas[name]}\n${normalizedSchema}`
+				: normalizedSchema;
+		}
 
 		if (!this.sqlites[name]) {
 			this.logger.info(
@@ -1129,10 +1141,15 @@ class Database {
 			);
 
 			// Initialize database schema in memory via mappers
-			this.mappers.exec(name, schema);
+			if (normalizedSchema) {
+				this.mappers.exec(name, normalizedSchema);
+			}
 
 			// Return mock wrapper for compatibility
 			this.sqlites[name] = new Sqlite3MockWrapper(name, this.mappers);
+		} else if (isNewSchema) {
+			this.logger.info(`[database][getSQLiteDb] Applying additional schema to SQLite DB '${name}'`);
+			this.mappers.exec(name, normalizedSchema);
 		}
 
 		return this.sqlites[name];
