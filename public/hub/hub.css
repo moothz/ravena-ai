@@ -215,18 +215,10 @@ body[data-page="hub"] .hub-main {
 	transform: translateY(-1px);
 }
 
-.app-card:disabled {
-	opacity: 0.7;
-	cursor: progress;
-}
 
-.app-card > svg {
-	position: absolute;
-	top: 12px;
-	right: 12px;
-	width: 16px;
-	height: 16px;
-	color: var(--faint);
+.app-card[aria-busy="true"] {
+	cursor: progress;
+	border-color: var(--primary);
 }
 
 .app-icon {
@@ -251,6 +243,20 @@ body[data-page="hub"] .hub-main {
 	color: var(--primary);
 	font-weight: 600;
 	font-size: 14px;
+}
+
+.app-stat-empty {
+	color: var(--muted);
+	font-weight: 500;
+}
+
+.hub-main h1,
+.app-text,
+.app-stat,
+.facts li,
+.game-row strong,
+.game-row p {
+	overflow-wrap: anywhere;
 }
 
 .app-text small {
@@ -282,6 +288,14 @@ body[data-page="hub"] .hub-main {
 	gap: 10px;
 }
 
+.stat-grid {
+	margin: 0;
+}
+
+.stat dd {
+	margin: 0;
+}
+
 .stat {
 	display: flex;
 	flex-direction: column;
@@ -301,12 +315,16 @@ body[data-page="hub"] .hub-main {
 
 .stat-value {
 	font-size: 20px;
+	font-weight: 700;
 	line-height: 1.2;
-	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
-.stat small {
-	color: var(--faint);
+.stat-sub {
+	color: var(--muted);
 	font-size: 12px;
 }
 
@@ -368,7 +386,32 @@ body[data-page="hub"] .card {
 		align-items: start;
 	}
 
-	body[data-page="hub"] .hub-main > :is(h1, .lead, .app-grid, .notice, .card[aria-label="Resumo"]) {
+	body[data-page="hub"] .hub-main > :is(h1, .lead, .app-grid, .notice, .span-all) {
 		grid-column: 1 / -1;
+	}
+}
+
+@media (max-width: 719px) {
+	.app-grid {
+		grid-template-columns: 1fr;
+		gap: 8px;
+	}
+
+	.app-card {
+		flex-direction: row;
+		align-items: center;
+		gap: 12px;
+		min-height: 72px;
+		padding: 12px 14px;
+	}
+
+	.app-icon {
+		width: 40px;
+		height: 40px;
+		flex: none;
+	}
+
+	.app-text small {
+		display: none;
 	}
 }

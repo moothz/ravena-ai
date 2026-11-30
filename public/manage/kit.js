@@ -86,7 +86,7 @@ export function toast(message, kind = "") {
 	const host = document.getElementById("toasts");
 	const el = h("div", {
 		class: `toast ${kind ? `toast-${kind}` : ""}`,
-		role: "status",
+		role: kind === "error" ? "alert" : "status",
 		text: message
 	});
 	host.append(el);
