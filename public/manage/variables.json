@@ -1,0 +1,345 @@
+{
+	"categories": [
+		{
+			"id": "pessoas",
+			"label": "Pessoas"
+		},
+		{
+			"id": "data",
+			"label": "Data e hora"
+		},
+		{
+			"id": "sorteio",
+			"label": "Sorteio"
+		},
+		{
+			"id": "grupo",
+			"label": "Grupo"
+		},
+		{
+			"id": "citacao",
+			"label": "Mensagem citada"
+		},
+		{
+			"id": "avancado",
+			"label": "Avançado"
+		},
+		{
+			"id": "stream",
+			"label": "Avisos de live",
+			"commands": false
+		},
+		{
+			"id": "boasvindas",
+			"label": "Boas-vindas e despedidas",
+			"commands": false,
+			"greetings": true
+		}
+	],
+	"variables": [
+		{
+			"code": "{pessoa}",
+			"category": "pessoas",
+			"label": "Quem mandou o comando",
+			"example": "Ana"
+		},
+		{
+			"code": "{nomeAutor}",
+			"category": "pessoas",
+			"label": "Nome de quem mandou",
+			"example": "Ana"
+		},
+		{
+			"code": "{mention}",
+			"category": "pessoas",
+			"label": "Marca quem foi citado ou alguém aleatório",
+			"example": "@Bruno"
+		},
+		{
+			"code": "{mentionOuEu}",
+			"category": "pessoas",
+			"label": "Marca quem foi citado ou quem mandou",
+			"example": "@Ana"
+		},
+		{
+			"code": "{singleMention}",
+			"category": "pessoas",
+			"label": "Repete a mesma marcação",
+			"example": "@Bruno"
+		},
+		{
+			"code": "{mentionPick}",
+			"category": "pessoas",
+			"label": "Marca uma pessoa escolhida no comando",
+			"example": "@Carla"
+		},
+		{
+			"code": "{membroRandom}",
+			"category": "pessoas",
+			"label": "Nome de um membro aleatório",
+			"example": "Diego"
+		},
+		{
+			"code": "{mentionAll}",
+			"category": "pessoas",
+			"label": "Marca todo mundo sem mostrar",
+			"example": ""
+		},
+		{
+			"code": "{fotoPerfil}",
+			"category": "pessoas",
+			"label": "Foto de perfil de quem mandou",
+			"example": "",
+			"media": "image"
+		},
+		{
+			"code": "{fotoPerfilMention}",
+			"category": "pessoas",
+			"label": "Foto de perfil de quem foi marcado",
+			"example": "",
+			"media": "image"
+		},
+		{
+			"code": "{day}",
+			"category": "data",
+			"label": "Dia da semana",
+			"example": "Segunda-feira"
+		},
+		{
+			"code": "{date}",
+			"category": "data",
+			"label": "Data de hoje",
+			"example": "12/01/2026"
+		},
+		{
+			"code": "{time}",
+			"category": "data",
+			"label": "Hora agora",
+			"example": "14:30:00"
+		},
+		{
+			"code": "{data-dia}",
+			"category": "data",
+			"label": "Dia (DD)",
+			"example": "12"
+		},
+		{
+			"code": "{data-mes}",
+			"category": "data",
+			"label": "Mês (MM)",
+			"example": "01"
+		},
+		{
+			"code": "{data-ano}",
+			"category": "data",
+			"label": "Ano (AAAA)",
+			"example": "2026"
+		},
+		{
+			"code": "{data-hora}",
+			"category": "data",
+			"label": "Hora (HH)",
+			"example": "14"
+		},
+		{
+			"code": "{data-minuto}",
+			"category": "data",
+			"label": "Minuto (MM)",
+			"example": "30"
+		},
+		{
+			"code": "{data-segundo}",
+			"category": "data",
+			"label": "Segundo (SS)",
+			"example": "05"
+		},
+		{
+			"code": "{randomPequeno}",
+			"category": "sorteio",
+			"label": "Número de 1 a 10",
+			"example": "7"
+		},
+		{
+			"code": "{randomMedio}",
+			"category": "sorteio",
+			"label": "Número de 1 a 100",
+			"example": "42"
+		},
+		{
+			"code": "{randomGrande}",
+			"category": "sorteio",
+			"label": "Número de 1 a 1000",
+			"example": "512"
+		},
+		{
+			"code": "{randomMuitoGrande}",
+			"category": "sorteio",
+			"label": "Número de 1 a 10000",
+			"example": "8191"
+		},
+		{
+			"code": "{rndDado-6}",
+			"category": "sorteio",
+			"label": "Dado de N lados (troque o 6)",
+			"example": "4",
+			"pattern": "^\\{rndDado-\\d+\\}$"
+		},
+		{
+			"code": "{rndDadoRange-1-100}",
+			"category": "sorteio",
+			"label": "Número entre A e B (troque 1 e 100)",
+			"example": "63",
+			"pattern": "^\\{rndDadoRange-\\d+-\\d+\\}$"
+		},
+		{
+			"code": "{somaRandoms}",
+			"category": "sorteio",
+			"label": "Soma dos números sorteados antes",
+			"example": "67"
+		},
+		{
+			"code": "{group}",
+			"category": "grupo",
+			"label": "Nome do grupo",
+			"example": "Grupo da Firma"
+		},
+		{
+			"code": "{nomeGrupo}",
+			"category": "grupo",
+			"label": "Nome do grupo",
+			"example": "Grupo da Firma"
+		},
+		{
+			"code": "{tituloGrupo}",
+			"category": "grupo",
+			"label": "Título do grupo no WhatsApp",
+			"example": "Grupo da Firma 🏢"
+		},
+		{
+			"code": "{contador}",
+			"category": "grupo",
+			"label": "Quantas vezes o comando já foi usado",
+			"example": "128"
+		},
+		{
+			"code": "{mensagemCitada}",
+			"category": "citacao",
+			"label": "Texto da mensagem citada",
+			"example": "olha isso aqui"
+		},
+		{
+			"code": "{midiaCitada}",
+			"category": "citacao",
+			"label": "Reenvia a mídia citada (sozinha na resposta)",
+			"example": "",
+			"media": "image"
+		},
+		{
+			"code": "{reddit-memes}",
+			"category": "avancado",
+			"label": "Post aleatório de um subreddit (troque memes)",
+			"example": "",
+			"media": "image",
+			"pattern": "^\\{reddit-[A-Za-z0-9_]+\\}$"
+		},
+		{
+			"code": "{cmd-!ping}",
+			"category": "avancado",
+			"label": "Roda outro comando e usa a resposta",
+			"example": "Pong! 🏓",
+			"pattern": "^\\{cmd-[^}]+\\}$"
+		},
+		{
+			"code": "{nomeCanal}",
+			"category": "stream",
+			"label": "Nome do canal",
+			"example": "canaldaana"
+		},
+		{
+			"code": "{titulo}",
+			"category": "stream",
+			"label": "Título da live",
+			"example": "Jogando até zerar"
+		},
+		{
+			"code": "{jogo}",
+			"category": "stream",
+			"label": "Jogo ou categoria",
+			"example": "Minecraft"
+		},
+		{
+			"code": "{author}",
+			"category": "stream",
+			"label": "Autor do vídeo",
+			"example": "Ana"
+		},
+		{
+			"code": "{title}",
+			"category": "stream",
+			"label": "Título do vídeo",
+			"example": "Vlog de domingo"
+		},
+		{
+			"code": "{link}",
+			"category": "stream",
+			"label": "Link do vídeo ou da live",
+			"example": "https://exemplo.com/live"
+		},
+		{
+			"code": "{pessoa}",
+			"category": "boasvindas",
+			"label": "Marca quem entrou ou saiu",
+			"example": "@Ana",
+			"scope": "greetings"
+		},
+		{
+			"code": "{pessoasVirgula}",
+			"category": "boasvindas",
+			"label": "Marca todos, separados por vírgula",
+			"example": "@Ana, @Bruno",
+			"scope": "greetings"
+		},
+		{
+			"code": "{pessoaEnter}",
+			"category": "boasvindas",
+			"label": "Marca todos, um por linha",
+			"example": "- @Ana\n- @Bruno",
+			"scope": "greetings"
+		},
+		{
+			"code": "{tituloGrupo}",
+			"category": "boasvindas",
+			"label": "Título do grupo no WhatsApp",
+			"example": "Grupo da Firma 🏢",
+			"scope": "greetings"
+		},
+		{
+			"code": "{nomeGrupo}",
+			"category": "boasvindas",
+			"label": "Nome do grupo na Ravena",
+			"example": "grupodafirma",
+			"scope": "greetings"
+		},
+		{
+			"code": "{plural_s}",
+			"category": "boasvindas",
+			"label": "Vira \"s\" quando entra mais de uma pessoa",
+			"example": "s",
+			"scope": "greetings"
+		},
+		{
+			"code": "{plural_m}",
+			"category": "boasvindas",
+			"label": "Vira \"m\" quando entra mais de uma pessoa",
+			"example": "m",
+			"scope": "greetings"
+		},
+		{
+			"code": "{plural_esao}",
+			"category": "boasvindas",
+			"label": "Vira \"é\" ou \"são\"",
+			"example": "são",
+			"scope": "greetings"
+		}
+	]
+}

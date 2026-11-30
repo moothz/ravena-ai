@@ -23,6 +23,7 @@ module.exports = [
 			"!public/dashboard.js",
 			"!public/management.js",
 			"!public/admin/**",
+			"!public/manage/**",
 			"coverage/**"
 		]
 	},
@@ -82,7 +83,7 @@ module.exports = [
 	{
 		// Painel /admin: módulos ES (app.js, core.js, areas/*.js). embed.js segue como script
 		// clássico (é carregado pelas telas antigas).
-		files: ["public/admin/**/*.js"],
+		files: ["public/admin/**/*.js", "public/manage/**/*.js"],
 		ignores: ["public/admin/embed.js"],
 		languageOptions: {
 			sourceType: "module"

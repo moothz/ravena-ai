@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt-BR">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="robots" content="noindex, nofollow" />
+		<meta name="theme-color" content="#05060d" />
+		<title>Painel do Grupo · Ravena</title>
+		<link rel="icon" href="/favicon-32x32.png" type="image/png" />
+		<link rel="stylesheet" href="/manage/manage.css?v=20261129-revamp" />
+		<link rel="modulepreload" href="/manage/app.js?v=20261129-revamp" />
+	</head>
+	<body>
+		<a class="skip" href="#main">Pular para o conteúdo</a>
+		<header class="topbar">
+			<img class="brand-mark" src="/android-chrome-192x192.png" alt="" width="32" height="32" />
+			<div class="topbar-title">
+				<span class="topbar-group" id="group-name">Carregando…</span>
+				<span class="topbar-sub">Painel do grupo</span>
+			</div>
+			<span class="session" id="session" title="Tempo até o link expirar" hidden></span>
+		</header>
+
+		<div class="shell">
+			<nav class="nav" id="nav" aria-label="Seções do painel"></nav>
+			<main id="main" class="main" tabindex="-1">
+				<div class="state" id="boot">
+					<span class="spinner" aria-hidden="true"></span>
+					<p>Abrindo o painel…</p>
+				</div>
+			</main>
+		</div>
+
+		<div class="savebar" id="savebar" role="region" aria-label="Alterações não salvas" hidden>
+			<span class="savebar-text" id="savebar-text"></span>
+			<button type="button" class="btn btn-ghost" id="btn-discard">Descartar</button>
+			<button type="button" class="btn btn-primary" id="btn-save">Salvar</button>
+		</div>
+
+		<div class="toasts" id="toasts" aria-live="polite"></div>
+		<script type="module" src="/manage/app.js?v=20261129-revamp"></script>
+	</body>
+</html>

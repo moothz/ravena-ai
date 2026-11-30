@@ -72,9 +72,9 @@ function setStaticCacheHeaders(res, filePath) {
 		res.setHeader("Cache-Control", "no-cache");
 		return;
 	}
-	// Módulos do painel /admin (core.js, areas/*.js...) são importados sem ?v=: revalidam
-	// sempre (ETag), senão um deploy misturaria app.js novo com módulos antigos por até 1 dia.
-	if (isAdminModule(filePath)) {
+	// Módulos dos painéis /admin e /manage são importados sem ?v=: revalidam sempre (ETag),
+	// senão um deploy misturaria app.js novo com módulos antigos por até 1 dia.
+	if (isPanelModule(filePath)) {
 		res.setHeader("Cache-Control", "no-cache");
 		return;
 	}
@@ -86,9 +86,9 @@ function setStaticCacheHeaders(res, filePath) {
 
 const STATIC_OPTIONS = { maxAge: "1d", etag: true, setHeaders: setStaticCacheHeaders };
 
-/** Arquivo .js/.css de public/admin/ (inclusive subpastas como areas/)? */
-const isAdminModule = (filePath) =>
-	/^admin[\\/].+\.(js|css)$/.test(path.relative(PUBLIC_DIR, filePath));
+/** Arquivo .js/.css/.json de public/admin/ ou public/manage/ (inclusive subpastas)? */
+const isPanelModule = (filePath) =>
+	/^(admin|manage)[\\/].+\.(js|css|json)$/.test(path.relative(PUBLIC_DIR, filePath));
 
 /**
  * Telas antigas de admin que já têm área nativa no /admin: caminho canônico → rota interna
@@ -839,7 +839,8 @@ function registerIndexRoutes(api) {
 	// Página de gerenciamento por token
 	app.get("/manage/:token", (req, res) => {
 		const { token } = req.params;
-		const filePath = path.join(__dirname, "../../../public/management.html");
+		const page = req.query.classic === "1" ? "management.html" : "manage/index.html";
+		const filePath = path.join(__dirname, "../../../public", page);
 		api.logger.info(`[management] => '${token}'`);
 		res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
 		res.setHeader("Pragma", "no-cache");

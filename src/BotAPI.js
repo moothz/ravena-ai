@@ -275,7 +275,7 @@ class BotAPI {
 	 *    - POST /logout                            -> Limpeza de cookie de sessão de admin
 	 *    - GET  /health                            -> Verificação de saúde em tempo real (RAM)
 	 *    - GET  /502                               -> Tela de manutenção/status offline
-	 *    - GET  /manage/:token                     -> Painel web de gerenciamento de grupo
+	 *    - GET  /manage/:token                     -> Painel web do grupo (public/manage/; ?classic=1 abre o antigo)
 	 *    - GET  /discord, /telegram                -> Redirecionamentos para convites sociais
 	 *    - GET  /cmd                               -> Visualizador de comandos públicos
 	 *    - GET  /docs, /api/docs                   -> Swagger/docs interativa de APIs
