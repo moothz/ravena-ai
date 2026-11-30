@@ -591,6 +591,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
 			els.loading.classList.add("hidden");
 			els.dashboard.classList.remove("hidden");
+			showNewPanelLink();
+			openSectionFromHash();
 		} catch (err) {
 			showError("Erro de conexão ao validar sessão: " + err.message);
 		}
@@ -622,6 +624,38 @@ document.addEventListener("DOMContentLoaded", () => {
 		} catch (e) {
 			showError("Erro ao carregar dados: " + e.message);
 		}
+	}
+
+	const CLASSIC_SECTIONS = {
+		"acc-membros": "Configurações Gerais",
+		"acc-monitoramento": "Moderação/Monitoramento",
+		"acc-frequencia": "Comandos",
+		"acc-agendamentos": "Automações",
+		"acc-streams": "Twitch",
+		"acc-webhooks": "Webhooks Externos",
+		"acc-advertencias": "Advertências do Grupo",
+		"acc-dossies": "Dossiês do Grupo",
+		"acc-backups": "Backups & Migração",
+		"acc-sair": "Remover Bot do Grupo"
+	};
+
+	function openSectionFromHash() {
+		const title = CLASSIC_SECTIONS[window.location.hash.slice(1)];
+		if (!title) return;
+		const item = Array.from(els.accordions).find(
+			(acc) => acc.querySelector(".accordion-header h3")?.textContent.trim() === title
+		);
+		if (!item) return;
+		item.classList.add("active");
+		item.scrollIntoView({ block: "start" });
+	}
+
+	function showNewPanelLink() {
+		const link = document.createElement("a");
+		link.href = window.location.pathname;
+		link.className = "btn btn-secondary btn-block mb-3";
+		link.textContent = "✨ Voltar para o painel novo";
+		els.dashboard.prepend(link);
 	}
 
 	function showError(msg) {

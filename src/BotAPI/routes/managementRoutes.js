@@ -6,6 +6,8 @@ const { clampInteractCooldown } = require("../../utils/interactCooldown");
 const GrupoAgendamentos = require("../../commands/modules/GrupoAgendamentos");
 const { validateRegexFilter } = require("../../utils/RegexFilterValidator");
 const { validateCommandLimits } = require("../../utils/CommandLimits");
+const CommandDraftService = require("../../services/CommandDraftService");
+const { DraftRejected } = CommandDraftService;
 const {
 	parseServerAddress,
 	formatServerAddress
@@ -37,6 +39,13 @@ const {
  */
 function registerManagementRoutes(api) {
 	const app = api.app;
+
+	const panelToken = async (token, groupId) => {
+		const data = await api.readWebManagementToken(token);
+		if (!data || data.groupId !== groupId) return null;
+		if (!(new Date(data.expiresAt) > new Date())) return null;
+		return data;
+	};
 
 	// Helper para recarregar comandos personalizados na memória dos bots
 	const reloadGroupCommands = async (groupId) => {
@@ -862,13 +871,46 @@ function registerManagementRoutes(api) {
 		}
 	});
 
+	app.post("/api/custom-commands/:groupId/ai-draft", api.strictLimiter, async (req, res) => {
+		const { groupId } = req.params;
+		const { token, description } = req.body || {};
+
+		try {
+			const webManagementData = await api.readWebManagementToken(token);
+			if (!webManagementData || webManagementData.groupId !== groupId) {
+				return res.status(401).json({ message: "Unauthorized" });
+			}
+			if (new Date() > new Date(webManagementData.expiresAt)) {
+				return res.status(401).json({ message: "Token expired" });
+			}
+
+			const groupData = await api.database.getGroup(groupId);
+			const commands = (await api.database.getCustomCommands(groupId)) || [];
+			const draft = await CommandDraftService.getInstance().draft({
+				groupId,
+				description,
+				prefix: (groupData?.prefix ?? "!").trim(),
+				existingTriggers: commands.filter((c) => !c.deleted).map((c) => c.startsWith)
+			});
+			res.json({ success: true, draft });
+		} catch (e) {
+			if (e instanceof DraftRejected) {
+				return res.status(e.reason === "rate_limit" ? 429 : 422).json({ message: e.message });
+			}
+			api.logger.error("Error drafting command with AI:", e);
+			res
+				.status(502)
+				.json({ message: "Não consegui falar com a IA agora. Tente de novo em instantes." });
+		}
+	});
+
 	// POST New Custom Command
 	app.post("/api/custom-commands/:groupId", async (req, res) => {
 		const { groupId } = req.params;
 		const { token, command } = req.body;
 
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				return res.status(401).json({ message: "Unauthorized" });
 			}
@@ -909,7 +951,7 @@ function registerManagementRoutes(api) {
 		const { token, command } = req.body;
 
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				return res.status(401).json({ message: "Unauthorized" });
 			}
@@ -962,7 +1004,7 @@ function registerManagementRoutes(api) {
 		const { token } = req.query;
 
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				return res.status(401).json({ message: "Unauthorized" });
 			}
@@ -993,7 +1035,7 @@ function registerManagementRoutes(api) {
 		const { token } = req.query;
 
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				return res.status(401).json({ message: "Unauthorized" });
 			}
@@ -1051,7 +1093,7 @@ function registerManagementRoutes(api) {
 		const { token } = req.query;
 
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				return res.status(401).json({ message: "Unauthorized" });
 			}
@@ -1070,7 +1112,7 @@ function registerManagementRoutes(api) {
 		const { token, tipo, hora, minuto, diaSemana, frase } = req.body;
 
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				return res.status(401).json({ message: "Unauthorized" });
 			}
@@ -1127,7 +1169,7 @@ function registerManagementRoutes(api) {
 		const { token } = req.query;
 
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				return res.status(401).json({ message: "Unauthorized" });
 			}
@@ -1167,7 +1209,7 @@ function registerManagementRoutes(api) {
 		}
 
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				if (req.file) await fs.unlink(req.file.path).catch(() => {});
 				return res.status(401).json({ message: "Unauthorized" });
@@ -1263,7 +1305,7 @@ function registerManagementRoutes(api) {
 			return res.status(400).json({ success: false, message: "Parâmetros ausentes." });
 		}
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				return res.status(401).json({ success: false, message: "Unauthorized" });
 			}
@@ -1289,7 +1331,7 @@ function registerManagementRoutes(api) {
 			return res.status(400).json({ success: false, message: "Parâmetros obrigatórios ausentes." });
 		}
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				return res.status(401).json({ success: false, message: "Não autorizado." });
 			}
@@ -1317,7 +1359,7 @@ function registerManagementRoutes(api) {
 			return res.status(400).json({ success: false, message: "Parâmetros obrigatórios ausentes." });
 		}
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				return res.status(401).json({ success: false, message: "Não autorizado." });
 			}
@@ -1338,7 +1380,7 @@ function registerManagementRoutes(api) {
 			return res.status(400).json({ success: false, message: "Parâmetros obrigatórios ausentes." });
 		}
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
+			const webManagementData = await panelToken(token, groupId);
 			if (!webManagementData || webManagementData.groupId !== groupId) {
 				return res.status(401).json({ success: false, message: "Não autorizado." });
 			}

@@ -275,7 +275,7 @@ class BotAPI {
 	 *    - POST /logout                            -> Limpeza de cookie de sessão de admin
 	 *    - GET  /health                            -> Verificação de saúde em tempo real (RAM)
 	 *    - GET  /502                               -> Tela de manutenção/status offline
-	 *    - GET  /manage/:token                     -> Painel web de gerenciamento de grupo
+	 *    - GET  /manage/:token                     -> Painel web do grupo (public/manage/; ?classic=1 abre o antigo)
 	 *    - GET  /discord, /telegram                -> Redirecionamentos para convites sociais
 	 *    - GET  /cmd                               -> Visualizador de comandos públicos
 	 *    - GET  /docs, /api/docs                   -> Swagger/docs interativa de APIs
@@ -319,6 +319,7 @@ class BotAPI {
 	 *    - GET  /api/custom-commands/:groupId      -> Listar comandos customizados do grupo
 	 *    - POST /api/custom-commands/:groupId      -> Criar/atualizar comando customizado
 	 *    - DELETE /api/custom-commands/:groupId/:name -> Excluir comando customizado
+	 *    - POST /api/custom-commands/:groupId/ai-draft -> Rascunho de comando pela IA (não grava)
 	 *    - GET  /api/custom-commands/:groupId/export-zip -> Exportar comandos customizados (ZIP)
 	 *    - POST /api/custom-commands/:groupId/import-zip -> Importar comandos customizados (ZIP)
 	 *    - GET  /api/group/check-import-name       -> Checar unicidade de nome para importação
