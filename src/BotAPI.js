@@ -384,6 +384,10 @@ class BotAPI {
 	 *    - GET  /hub                               -> Hub: resumo dos jogos e atalhos já logados
 	 *    - GET  /api/hub/overview                  -> Banco, pesca, slots, waifuletes, jardim e fatos da conta
 	 *    - POST /api/hub/open                      -> Link já logado do banco, waifuletes ou jardim (com ?hub=1)
+	 *    - GET  /api/hub/actions                   -> Opções da conta principal (com resumo de cada id) e estado do apagar tudo
+	 *    - POST /api/hub/principal                 -> Escolhe a conta principal (senha + frase); roda o job na hora
+	 *    - POST /api/hub/erase                     -> Pede para apagar tudo (senha + prova do !hub + frase); roda em 7 dias
+	 *    - POST /api/hub/erase/cancel              -> Desiste do apagar tudo enquanto não rodou
 	 */
 	setupRoutes() {
 		// OpenTelemetry: toda rota com :userId / :groupId grava o ID no span da requisição

@@ -4,7 +4,8 @@ const path = require("path");
 const { requireSameOriginJson } = require("../middleware/security");
 const AccountModule = require("../../services/AccountService");
 const HubOverviewModule = require("../../services/HubOverviewService");
-const { createRequireSession, failWith } = require("./accountRoutes");
+const { createRequireSession, failWith, maskIdentity } = require("./accountRoutes");
+const AccountJobModule = require("../../services/AccountJobService");
 const telemetry = require("../../telemetry");
 
 const { AccountError } = AccountModule;
@@ -41,10 +42,11 @@ function gameUserOf(identities) {
 	return (wa || identities[0])?.platformId || null;
 }
 
-function registerHubRoutes(api, { service, overview, openers } = {}) {
+function registerHubRoutes(api, { service, overview, openers, jobs } = {}) {
 	const { app } = api;
 	const accounts = () => service || AccountModule.getInstance();
 	const hub = () => overview || HubOverviewModule.getInstance();
+	const jobService = () => jobs || AccountJobModule.getInstance();
 	const open = openers || defaultOpeners();
 	const fail = failWith(api);
 	const requireSession = createRequireSession(accounts, fail);
@@ -80,6 +82,66 @@ function registerHubRoutes(api, { service, overview, openers } = {}) {
 		} catch (err) {
 			return fail(res, err);
 		}
+	});
+
+	app.get("/api/hub/actions", api.generalLimiter, requireSession, async (req, res) => {
+		try {
+			const accountId = req.account.accountId;
+			const [pending, principal] = await Promise.all([
+				jobService().pending(accountId),
+				jobService().principalOptions(accountId)
+			]);
+			const options = principal.available
+				? await Promise.all(
+						principal.options.map(async (o) => ({
+							platform: o.platform,
+							label: maskIdentity(o.platform, o.platformId),
+							phrase: o.phrase,
+							summary: await hub().overview(o.platformId)
+						}))
+					)
+				: [];
+			res.setHeader("Cache-Control", "no-store");
+			return res.json({
+				pending,
+				principal: { available: principal.available, options },
+				erase: { phrase: AccountJobModule.ERASE_PHRASE, graceDays: 7 }
+			});
+		} catch (err) {
+			return fail(res, err);
+		}
+	});
+
+	const action = (path, fn) =>
+		app.post(path, api.strictLimiter, requireSameOriginJson, requireSession, async (req, res) => {
+			try {
+				return res.json(await fn(req));
+			} catch (err) {
+				return fail(res, err);
+			}
+		});
+
+	action("/api/hub/principal", async (req) => {
+		const { platform, password, phrase } = req.body || {};
+		const job = await jobService().requestPrincipal(req.account.accountId, {
+			platform,
+			password,
+			phrase
+		});
+		return { job };
+	});
+
+	action("/api/hub/erase", async (req) => {
+		const { password, code, phrase } = req.body || {};
+		const job = await jobService().requestErase(req.account.accountId, { password, code, phrase });
+		return { job };
+	});
+
+	action("/api/hub/erase/cancel", async (req) => {
+		const cancelled = await jobService().cancel(req.account.accountId);
+		if (!cancelled)
+			throw new AccountError("nothing_to_cancel", "Não há pedido para apagar tudo esperando.", 404);
+		return { cancelled };
 	});
 
 	app.post(

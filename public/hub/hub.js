@@ -3,6 +3,9 @@ import { h, icon, toast, busy, confirmInline } from "/manage/kit.js";
 const main = document.getElementById("main");
 const PLATFORM = { whatsapp: "WhatsApp", telegram: "Telegram", discord: "Discord" };
 const DONE_URL = "/hub";
+const PROOF_KEY = "hub-proof";
+const WANT_PROOF_KEY = "hub-want-proof";
+const PROOF_TTL_MS = 9 * 60 * 1000;
 
 async function call(method, path, body) {
 	const res = await fetch(path, {
@@ -253,7 +256,17 @@ async function entrar() {
 	if (code && !claim?.valid) forgetCode();
 
 	if (session && claim?.valid) {
-		if (claim.username === session.username) return finish(`${where} já está na sua conta.`);
+		if (claim.username === session.username) {
+			sessionStorage.setItem(PROOF_KEY, JSON.stringify({ code, at: Date.now() }));
+			const wanted = sessionStorage.getItem(WANT_PROOF_KEY);
+			sessionStorage.removeItem(WANT_PROOF_KEY);
+			if (wanted) {
+				forgetCode();
+				sessionStorage.setItem("hub-flash", "Confirmação recebida. Continue abaixo.");
+				return location.assign(`/hub/conta#${wanted}`);
+			}
+			return finish(`${where} já está na sua conta.`);
+		}
 		if (claim.username)
 			return page(
 				"Este link é de outra conta",
@@ -382,6 +395,309 @@ function showFlash() {
 	}
 }
 
+const when = (ms) =>
+	new Date(ms).toLocaleString("pt-BR", {
+		day: "2-digit",
+		month: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit"
+	});
+
+function readProof() {
+	try {
+		const proof = JSON.parse(sessionStorage.getItem(PROOF_KEY) || "null");
+		if (proof && Date.now() - proof.at < PROOF_TTL_MS) return proof.code;
+	} catch {
+		/* prova corrompida vale como ausente */
+	}
+	sessionStorage.removeItem(PROOF_KEY);
+	return null;
+}
+
+function phraseField(id, phrase, onMatch) {
+	const input = h("input", {
+		id,
+		class: "input",
+		type: "text",
+		autocomplete: "off",
+		spellcheck: false,
+		autocapitalize: "off"
+	});
+	input.addEventListener("input", () =>
+		onMatch(input.value.trim().replace(/\s+/g, " ") === phrase)
+	);
+	input.addEventListener("paste", (e) => e.preventDefault());
+	return {
+		input,
+		el: h(
+			"div",
+			{ class: "field" },
+			h(
+				"label",
+				{ for: id },
+				"Digite exatamente: ",
+				h("strong", { class: "phrase", text: phrase })
+			),
+			input,
+			h("p", { class: "field-hint", text: "Colar está desligado de propósito." })
+		)
+	};
+}
+
+function summaryLine(o) {
+	const parts = [];
+	if (o.bank?.runas) parts.push(`${short(o.bank.runas)} runas`);
+	if (o.waifuletes?.harem) parts.push(`${short(o.waifuletes.harem)} no harém`);
+	if (o.waifuletes?.zinthos) parts.push(`${short(o.waifuletes.zinthos)} zinthos`);
+	if (o.jardim?.coins) parts.push(`${short(o.jardim.coins)} petalitas`);
+	if (o.pesca?.count) parts.push(plural(o.pesca.count, "peixe", "peixes"));
+	if (o.slots?.coins) parts.push(`${short(o.slots.coins)} fichas`);
+	return parts.length ? parts.join(" · ") : "Nada nos jogos";
+}
+
+function principalCard(actions, reload) {
+	const { principal, pending } = actions;
+	if (!principal.available) return null;
+	const body = h("div", { class: "card-body" });
+	const card = h(
+		"section",
+		{ class: "card danger-card", id: "principal", "aria-labelledby": "principal-title" },
+		h("div", { class: "card-head" }, h("h2", { id: "principal-title", text: "Conta principal" })),
+		body
+	);
+	if (pending?.kind === "principal") {
+		body.append(
+			h("p", {
+				class: "notice",
+				role: "status",
+				text:
+					pending.status === "stuck"
+						? "A troca parou no meio e precisa de ajuda. Fale com o suporte da Ravena."
+						: "A troca da conta principal está em andamento. Tentamos de novo sozinhos a cada 10 minutos."
+			})
+		);
+		return card;
+	}
+	body.append(
+		h("p", {
+			class: "field-hint",
+			text: "Os jogos usam o WhatsApp como conta principal. Se você jogava antes pelo Telegram ou Discord, escolha de qual plataforma ficam os dados. Eles passam para o WhatsApp, e os das outras são apagados, sem reembolso."
+		})
+	);
+	const choices = h("div", {
+		class: "choices",
+		role: "radiogroup",
+		"aria-label": "Plataforma principal"
+	});
+	const confirmHost = h("div", {});
+	for (const option of principal.options) {
+		const radio = h("input", {
+			type: "radio",
+			name: "principal",
+			value: option.platform,
+			id: `p-${option.platform}`
+		});
+		radio.addEventListener("change", () => showConfirm(option));
+		choices.append(
+			h(
+				"label",
+				{ class: "choice", for: `p-${option.platform}` },
+				radio,
+				h(
+					"span",
+					{},
+					h("strong", { text: `${PLATFORM[option.platform]} (${option.label})` }),
+					h("small", { text: summaryLine(option.summary) })
+				)
+			)
+		);
+	}
+	function showConfirm(option) {
+		const pass = passwordField("principal-pass", "Sua senha", "current-password");
+		const submit = h(
+			"button",
+			{ type: "submit", class: "btn btn-danger", disabled: true },
+			`Usar ${PLATFORM[option.platform]} como principal`
+		);
+		const phrase = phraseField("principal-phrase", option.phrase, (ok) => {
+			submit.disabled = !ok;
+		});
+		const error = h("p", { class: "setting-error", role: "alert", hidden: true });
+		const form = h(
+			"form",
+			{ class: "auth-form", novalidate: true },
+			phrase.el,
+			pass.el,
+			error,
+			submit
+		);
+		form.addEventListener("submit", (e) => {
+			e.preventDefault();
+			error.hidden = true;
+			busy(submit, "Trocando…", async () => {
+				try {
+					const { job } = await call("POST", "/api/hub/principal", {
+						platform: option.platform,
+						password: pass.input.value,
+						phrase: phrase.input.value
+					});
+					toast(
+						job.status === "done"
+							? `${PLATFORM[option.platform]} agora é a conta principal.`
+							: "Parte da troca ficou para depois. Tentamos de novo sozinhos.",
+						job.status === "done" ? "ok" : "error"
+					);
+					reload();
+				} catch (err) {
+					error.textContent = err.message;
+					error.hidden = false;
+				}
+			});
+		});
+		confirmHost.replaceChildren(form);
+	}
+	body.append(choices, confirmHost);
+	return card;
+}
+
+function eraseCard(actions, reload) {
+	const { erase, pending } = actions;
+	const body = h("div", { class: "card-body" });
+	const card = h(
+		"section",
+		{ class: "card danger-card", id: "apagar", "aria-labelledby": "apagar-title" },
+		h("div", { class: "card-head" }, h("h2", { id: "apagar-title", text: "Apagar tudo" })),
+		body
+	);
+	if (pending?.kind === "erase") {
+		const cancel = h(
+			"button",
+			{ type: "button", class: "btn btn-ghost" },
+			"Desistir e manter meus dados"
+		);
+		cancel.addEventListener("click", () =>
+			busy(cancel, "Cancelando…", async () => {
+				try {
+					await call("POST", "/api/hub/erase/cancel", {});
+					toast("Pedido cancelado. Nada foi apagado.", "ok");
+					reload();
+				} catch (err) {
+					toast(err.message, "error");
+				}
+			})
+		);
+		body.append(
+			h("p", {
+				class: "notice",
+				role: "status",
+				text:
+					pending.status === "scheduled"
+						? `Seus dados serão apagados em ${when(pending.runAfter)}. Até lá dá para desistir.`
+						: "Estamos apagando seus dados. Se algum jogo estiver fora do ar, tentamos de novo sozinhos."
+			}),
+			pending.status === "scheduled" ? cancel : null
+		);
+		return card;
+	}
+	if (pending) {
+		body.append(
+			h("p", { class: "field-hint", text: "Espere a troca da conta principal terminar." })
+		);
+		return card;
+	}
+	body.append(
+		h("p", {
+			class: "field-hint",
+			text: `Apaga a conta e o que é seu na Ravena, no Waifuletes e no Jardim: saldos, peixes, harém (os personagens voltam a ficar livres), fazenda, lembretes, rankings e o que a Ravena lembra de você. Fica ${erase.graceDays} dias esperando, e dá para desistir nesse tempo. Registros de moderação e de doação ficam.`
+		})
+	);
+	const proof = readProof();
+	if (!proof) {
+		const start = h("button", { type: "button", class: "btn btn-ghost" }, "Começar");
+		start.addEventListener("click", () => {
+			sessionStorage.setItem(WANT_PROOF_KEY, "apagar");
+			start.replaceWith(
+				h(
+					"ol",
+					{ class: "steps" },
+					h("li", {}, "Deixe esta página aberta neste navegador."),
+					h("li", {}, "No privado da Ravena, mande ", h("code", { text: "!hub" }), "."),
+					h("li", {}, "Abra o link: ele volta para cá já confirmado.")
+				)
+			);
+		});
+		body.append(
+			h("p", {
+				class: "field-hint",
+				text: "Primeiro confirme que é você pelo privado de uma plataforma da conta."
+			}),
+			start
+		);
+		return card;
+	}
+	const pass = passwordField("erase-pass", "Sua senha", "current-password");
+	const submit = h(
+		"button",
+		{ type: "submit", class: "btn btn-danger", disabled: true },
+		`Apagar tudo em ${erase.graceDays} dias`
+	);
+	const phrase = phraseField("erase-phrase", erase.phrase, (ok) => {
+		submit.disabled = !ok;
+	});
+	const error = h("p", { class: "setting-error", role: "alert", hidden: true });
+	const form = h(
+		"form",
+		{ class: "auth-form", novalidate: true },
+		phrase.el,
+		pass.el,
+		error,
+		submit
+	);
+	form.addEventListener("submit", (e) => {
+		e.preventDefault();
+		error.hidden = true;
+		busy(submit, "Pedindo…", async () => {
+			try {
+				await call("POST", "/api/hub/erase", {
+					password: pass.input.value,
+					code: proof,
+					phrase: phrase.input.value
+				});
+				sessionStorage.removeItem(PROOF_KEY);
+				toast(`Pedido feito. Seus dados serão apagados em ${erase.graceDays} dias.`, "ok");
+				reload();
+			} catch (err) {
+				if (err.reason === "proof_required") sessionStorage.removeItem(PROOF_KEY);
+				error.textContent = err.message;
+				error.hidden = false;
+			}
+		});
+	});
+	body.append(
+		h("p", { class: "notice-ok", role: "status", text: "Confirmação pelo privado recebida." }),
+		form
+	);
+	return card;
+}
+
+function dangerZone() {
+	const host = h("div", { class: "danger-zone" });
+	const load = async () => {
+		try {
+			const actions = await call("GET", "/api/hub/actions");
+			host.replaceChildren(
+				...[principalCard(actions, load), eraseCard(actions, load)].filter(Boolean)
+			);
+			const target = location.hash.slice(1);
+			if (target) document.getElementById(target)?.scrollIntoView({ block: "start" });
+		} catch (err) {
+			host.replaceChildren(h("p", { class: "field-hint", text: err.message }));
+		}
+	};
+	load();
+	return host;
+}
+
 async function conta() {
 	markNav("conta");
 	showFlash();
@@ -442,6 +758,8 @@ async function conta() {
 		})
 	);
 
+	const danger = dangerZone();
+
 	function paint() {
 		const linked = new Set(account.identities.map((i) => i.platform));
 		const missing = Object.keys(PLATFORM).filter((p) => !linked.has(p));
@@ -490,6 +808,7 @@ async function conta() {
 				)
 			),
 			passwordCard(),
+			danger,
 			logout
 		);
 	}

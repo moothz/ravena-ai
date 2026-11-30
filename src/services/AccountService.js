@@ -408,6 +408,33 @@ class AccountService {
 		});
 	}
 
+	async checkPassword(accountId, password) {
+		const account = await this.get("SELECT password_hash FROM accounts WHERE id = ?", [accountId]);
+		if (!account || !(await verifyPassword(password, account.password_hash)))
+			throw new AccountError("bad_credentials", "A senha não confere.", 401);
+	}
+
+	async deleteAccount(accountId) {
+		return telemetry.withSpan("account delete", {}, async (span) => {
+			const identities = await this.identities(accountId);
+			for (const i of identities) {
+				if (i.platform === "whatsapp") await this.links().unlinkWhatsApp(i.platformId);
+				else await this.links().unlink(i.platform, i.platformId);
+				await this.run("DELETE FROM account_codes WHERE platform = ? AND platform_id = ?", [
+					i.platform,
+					i.platformId
+				]);
+			}
+			for (const table of ["account_identities", "account_sessions", "account_ips"])
+				await this.run(`DELETE FROM ${table} WHERE account_id = ?`, [accountId]);
+			await this.run("DELETE FROM accounts WHERE id = ?", [accountId]);
+			telemetry.setAttrs(
+				{ "app.outcome": "ok", "ravena.account.identities": identities.length },
+				span
+			);
+		});
+	}
+
 	async changePassword(accountId, { current, next }) {
 		const account = await this.get("SELECT password_hash FROM accounts WHERE id = ?", [accountId]);
 		if (!account || !(await verifyPassword(current, account.password_hash)))
