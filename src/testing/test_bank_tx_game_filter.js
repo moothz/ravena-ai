@@ -19,6 +19,8 @@ const fakeDatabase = {
 	getSQLiteDb(name, schema) {
 		const db = open(name);
 		if (schema) db.exec(schema);
+		// O Database real devolve um wrapper com run(sql, params); o BichoService usa.
+		db.run ??= (sql, params = []) => db.prepare(sql).run(...params);
 		return db;
 	},
 	async dbRun(name, sql, params = []) {
@@ -77,6 +79,8 @@ const GAME_BY_STORED_VALUE = {
 	slots: "slots",
 	slots_prize: "slots",
 	admin: NO_GAME,
+	bicho_prize: NO_GAME,
+	bicho_refund: NO_GAME,
 	bonus: NO_GAME,
 	donor_bonus: NO_GAME,
 	market: NO_GAME

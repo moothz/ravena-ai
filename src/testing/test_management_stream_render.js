@@ -22,7 +22,7 @@ async function main() {
 	// 1. Validar que renderStreamSection declara isVideoKind
 	console.log("1. Validando declaração de isVideoKind dentro de renderStreamSection...");
 	const renderStreamSectionMatch = managementJs.match(
-		/function renderStreamSection\(platform\) \{([\s\S]*?)\n {4}\}/
+		/function renderStreamSection\(platform\) \{([\s\S]*?)\n\t\}/
 	);
 	assert.ok(renderStreamSectionMatch, "Função renderStreamSection deve existir em management.js");
 
@@ -42,7 +42,7 @@ async function main() {
 	// 2. Simular a execução do template literal de renderStreamSection para todas as plataformas com canais
 	console.log("2. Simulando renderStreamSection com canais existentes...");
 	const parseStreamPlatformMatch = managementJs.match(
-		/function parseStreamPlatform\(platform\) \{([\s\S]*?)\n {4}\}/
+		/function parseStreamPlatform\(platform\) \{([\s\S]*?)\n\t\}/
 	);
 	assert.ok(parseStreamPlatformMatch, "Função parseStreamPlatform deve existir");
 	const parseStreamPlatform = new Function("platform", parseStreamPlatformMatch[1]);

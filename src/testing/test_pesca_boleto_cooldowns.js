@@ -16,21 +16,21 @@ async function main() {
 	for (const cmd of bankModule.commands) {
 		assert.strictEqual(
 			cmd.cooldown,
-			3,
-			`Comando do banco '${cmd.name}' deveria ter cooldown de 3s (atual: ${cmd.cooldown})`
+			20,
+			`Comando do banco '${cmd.name}' deveria ter cooldown de 20s (atual: ${cmd.cooldown})`
 		);
 	}
-	console.log("✓ Todos os comandos do Banco possuem cooldown de 3s.");
+	console.log("✓ Todos os comandos do Banco possuem cooldown de 20s.");
 
 	// FazendaCommands cooldowns
 	for (const cmd of fazendaModule.commands) {
 		assert.strictEqual(
 			cmd.cooldown,
-			3,
-			`Comando da fazenda '${cmd.name}' deveria ter cooldown de 3s (atual: ${cmd.cooldown})`
+			20,
+			`Comando da fazenda '${cmd.name}' deveria ter cooldown de 20s (atual: ${cmd.cooldown})`
 		);
 	}
-	console.log("✓ Todos os comandos da Fazenda possuem cooldown de 3s.");
+	console.log("✓ Todos os comandos da Fazenda possuem cooldown de 20s.");
 
 	console.log("\n=== 2. Testando Pesca-Info ===");
 	const bot = new FakeBot({ id: "test-bot", grupoLogs: "logs@g.us" });
@@ -165,6 +165,8 @@ async function main() {
 		mentions: [targetAuthor]
 	});
 
+	// O mesmo autor já usou !pagar; o cooldown de 20s por usuário bloquearia este.
+	eventHandler.commandHandler.cooldownCache.clear();
 	await eventHandler.commandHandler.processCommand(bot, pagarLegitimo, "pagar", [], null);
 	assert.ok(bot.capturedMessages.length > 0, "Deveria responder ao pagamento legítimo");
 	const respostaPagamento = bot.capturedMessages[0].content;
@@ -180,6 +182,8 @@ async function main() {
 
 	// Testar pagar novamente (já quitado)
 	bot.resetCapture();
+	// O mesmo autor já usou !pagar; o cooldown de 20s por usuário bloquearia este.
+	eventHandler.commandHandler.cooldownCache.clear();
 	await eventHandler.commandHandler.processCommand(bot, pagarLegitimo, "pagar", [], null);
 	assert.ok(
 		bot.capturedMessages[0]?.content?.includes("já foi pago"),
