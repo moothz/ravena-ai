@@ -42,6 +42,7 @@ export function pickVariable({ scope = "commands" } = {}) {
 					const items = data.variables.filter(
 						(v) =>
 							v.category === cat.id &&
+							v.picker !== false &&
 							(!q || `${v.code} ${v.label} ${cat.label}`.toLowerCase().includes(q))
 					);
 					if (!items.length) return null;

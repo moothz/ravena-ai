@@ -6,6 +6,9 @@ import { schedulesWidget } from "./schedules.js";
 import { leaveWidget } from "./leave.js";
 import { webhooksWidget } from "./webhooks.js";
 import { backupWidget } from "./backup.js";
+import { membersWidget } from "./members.js";
+import { warningsWidget } from "./warnings.js";
+import { dossiersWidget } from "./dossiers.js";
 
 const digits = (v) => v.replace(/\D/g, "");
 
@@ -286,7 +289,8 @@ export const SECTIONS = [
 		id: "moderacao",
 		title: "Moderação",
 		icon: "shield",
-		intro: "Filtros que apagam mensagens e quem a Ravena ignora.",
+		intro: "Filtros que apagam mensagens, quem a Ravena ignora, advertências e dossiês.",
+		tools: [warningsWidget, dossiersWidget],
 		cards: [
 			{
 				title: "Links",
@@ -403,19 +407,15 @@ export const SECTIONS = [
 				]
 			}
 		],
-		classic: [
-			["acc-monitoramento", "Monitoramento", "Palavras vigiadas e ocorrências", "eye"],
-			["acc-advertencias", "Advertências", "Avisos dados a membros", "alert"],
-			["acc-dossies", "Dossiês", "Histórico de moderação", "archive"]
-		]
+		classic: [["acc-monitoramento", "Monitoramento", "Palavras vigiadas e ocorrências", "eye"]]
 	},
 	{
 		id: "mais",
 		title: "Mais",
 		icon: "grid",
 		intro: "Automações, interações, jogos e ferramentas avançadas.",
-		paths: ["webhooks"],
-		tools: [webhooksWidget, schedulesWidget, leaveWidget],
+		paths: ["webhooks", "nicks"],
+		tools: [membersWidget, webhooksWidget, schedulesWidget, leaveWidget],
 		cards: [
 			{
 				title: "Automações",
@@ -546,10 +546,7 @@ export const SECTIONS = [
 				]
 			}
 		],
-		classic: [
-			["acc-streams", "Avisos de live e vídeos", "Twitch, Kick, YouTube e TikTok", "tv"],
-			["acc-membros", "Membros", "Lista de quem está no grupo", "users"]
-		]
+		classic: [["acc-streams", "Avisos de live e vídeos", "Twitch, Kick, YouTube e TikTok", "tv"]]
 	}
 ];
 
