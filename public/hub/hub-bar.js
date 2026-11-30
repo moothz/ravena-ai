@@ -26,7 +26,7 @@
 		const bar = document.createElement("div");
 		bar.id = "ravena-hub-bar";
 		bar.setAttribute("role", "navigation");
-		bar.setAttribute("aria-label", "Hub da Ravena");
+		bar.setAttribute("aria-label", "Hub da Ravena-AI");
 		bar.style.cssText =
 			"position:relative;z-index:2147483000;display:flex;box-sizing:border-box;align-self:stretch;flex:none;align-items:center;gap:8px;height:44px;padding:0 12px;" +
 			"background:#05060d;border-bottom:1px solid rgba(122,112,190,.35);font:600 14px/1 Roboto,system-ui,sans-serif;";

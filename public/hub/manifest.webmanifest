@@ -1,8 +1,8 @@
 {
 	"id": "/hub",
-	"name": "Ravena Hub",
-	"short_name": "Ravena",
-	"description": "Tudo seu na Ravena num lugar só.",
+	"name": "Ravena-AI Hub",
+	"short_name": "Ravena-AI",
+	"description": "Tudo seu na Ravena-AI num lugar só.",
 	"lang": "pt-BR",
 	"start_url": "/hub?source=pwa",
 	"scope": "/",

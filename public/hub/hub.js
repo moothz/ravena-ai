@@ -148,7 +148,7 @@ function page(title, lead, ...content) {
 			...content
 		].filter(Boolean)
 	);
-	document.title = `${title} · Ravena`;
+	document.title = `${title} · Ravena-AI`;
 	main.focus({ preventScroll: true });
 }
 
@@ -313,7 +313,7 @@ async function entrar() {
 
 	if (claim?.valid) {
 		return page(
-			"Sua conta na Ravena",
+			"Sua conta na Ravena-AI",
 			`Crie uma conta ou entre numa que já tem. Seu ${where} fica vinculado a ela.`,
 			...tabs(
 				[
@@ -328,7 +328,7 @@ async function entrar() {
 	return page(
 		"Entrar no hub",
 		code
-			? "Este link expirou ou já foi usado. Entre com usuário e senha, ou mande !hub no privado da Ravena para receber outro."
+			? "Este link expirou ou já foi usado. Entre com usuário e senha, ou mande !hub no privado da Ravena-AI para receber outro."
 			: null,
 		loginForm(null),
 		h(
@@ -341,7 +341,7 @@ async function entrar() {
 				h(
 					"ol",
 					{ class: "steps" },
-					h("li", {}, "Abra o privado da Ravena no WhatsApp, Telegram ou Discord."),
+					h("li", {}, "Abra o privado da Ravena-AI no WhatsApp, Telegram ou Discord."),
 					h("li", {}, "Mande ", h("code", { text: "!hub" }), "."),
 					h("li", {}, "Abra o link que ela mandar e crie a conta.")
 				)
@@ -472,7 +472,7 @@ function principalCard(actions, reload) {
 				role: "status",
 				text:
 					pending.status === "stuck"
-						? "A troca parou no meio e precisa de ajuda. Fale com o suporte da Ravena."
+						? "A troca parou no meio e precisa de ajuda. Fale com o suporte da Ravena-AI."
 						: "A troca da conta principal está em andamento. Tentamos de novo sozinhos a cada 10 minutos."
 			})
 		);
@@ -608,7 +608,7 @@ function eraseCard(actions, reload) {
 	body.append(
 		h("p", {
 			class: "field-hint",
-			text: `Apaga a conta e o que é seu na Ravena, no Waifuletes e no Jardim: saldos, peixes, harém (os personagens voltam a ficar livres), fazenda, lembretes, rankings e o que a Ravena lembra de você. Fica ${erase.graceDays} dias esperando, e dá para desistir nesse tempo. Registros de moderação e de doação ficam.`
+			text: `Apaga a conta e o que é seu na Ravena-AI, no Waifuletes e no Jardim: saldos, peixes, harém (os personagens voltam a ficar livres), fazenda, lembretes, rankings e o que a Ravena-AI lembra de você. Fica ${erase.graceDays} dias esperando, e dá para desistir nesse tempo. Registros de moderação e de doação ficam.`
 		})
 	);
 	const proof = readProof();
@@ -621,7 +621,7 @@ function eraseCard(actions, reload) {
 					"ol",
 					{ class: "steps" },
 					h("li", {}, "Deixe esta página aberta neste navegador."),
-					h("li", {}, "No privado da Ravena, mande ", h("code", { text: "!hub" }), "."),
+					h("li", {}, "No privado da Ravena-AI, mande ", h("code", { text: "!hub" }), "."),
 					h("li", {}, "Abra o link: ele volta para cá já confirmado.")
 				)
 			);
@@ -797,7 +797,7 @@ async function conta() {
 									h(
 										"li",
 										{},
-										"No privado da Ravena nessa plataforma, mande ",
+										"No privado da Ravena-AI nessa plataforma, mande ",
 										h("code", { text: "!hub" }),
 										"."
 									),
@@ -857,7 +857,7 @@ const APPS = [
 	},
 	{
 		id: "home",
-		name: "Ravena",
+		name: "Ravena-AI",
 		img: "/os/img/icons/ravena.png",
 		menu: [
 			{ label: "App Principal", href: "/?hub=1" },
@@ -1012,7 +1012,7 @@ function installBanner() {
 		"div",
 		{ class: "install-banner", id: "install-banner", role: "region", "aria-label": "Instalar app" },
 		h("img", { src: "/android-chrome-192x192.png", alt: "", width: 40, height: 40 }),
-		h("div", { class: "grow" }, h("strong", { text: "Instalar a Ravena" }), hint),
+		h("div", { class: "grow" }, h("strong", { text: "Instalar a Ravena-AI" }), hint),
 		action,
 		dismiss
 	);
@@ -1140,7 +1140,7 @@ function factsCard(o) {
 	if (!o.fatos) return null;
 	return section(
 		"hub-fatos",
-		"O que a Ravena lembra de você",
+		"O que a Ravena-AI lembra de você",
 		o.fatos.length
 			? h(
 					"ul",
@@ -1149,7 +1149,7 @@ function factsCard(o) {
 				)
 			: h("p", {
 					class: "field-hint",
-					text: "Ainda nada. A Ravena aprende conforme você conversa nos grupos."
+					text: "Ainda nada. A Ravena-AI aprende conforme você conversa nos grupos."
 				}),
 		h("p", { class: "field-hint", text: "No privado, !fatos mostra a lista com um resumo." })
 	);
@@ -1187,7 +1187,7 @@ async function hub() {
 	if (!games || !facts) (games || facts)?.classList.add("span-all");
 	page(
 		`Olá, @${o.username}`,
-		"Tudo seu na Ravena num lugar só. Toque num jogo para entrar já logado.",
+		"Tudo seu na Ravena-AI num lugar só. Toque num jogo para entrar já logado.",
 		h(
 			"nav",
 			{ class: "app-grid", "aria-label": "Jogos e páginas" },
@@ -1205,7 +1205,7 @@ async function hub() {
 		games,
 		facts
 	);
-	document.title = "Hub · Ravena";
+	document.title = "Hub · Ravena-AI";
 	installBanner();
 }
 

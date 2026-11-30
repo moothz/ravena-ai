@@ -57,7 +57,7 @@ function registerHubRoutes(api, { service, overview, openers, jobs } = {}) {
 		if (!userId)
 			throw new AccountError(
 				"no_identity",
-				"Sua conta ainda não tem nenhuma plataforma vinculada. Mande !hub para a Ravena.",
+				"Sua conta ainda não tem nenhuma plataforma vinculada. Mande !hub para a Ravena-AI.",
 				409
 			);
 		return { userId, identities };
