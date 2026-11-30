@@ -8,6 +8,12 @@ const { validateRegexFilter } = require("../../utils/RegexFilterValidator");
 const { validateCommandLimits } = require("../../utils/CommandLimits");
 const { validateGroupWebhooks, groupWebhookUrl } = require("../../utils/GroupWebhooks");
 const { validateGroupNicks, removeWarnings } = require("../../utils/GroupMembers");
+const {
+	STREAM_PLATFORMS,
+	validateGroupStreams,
+	addedStreamChannels
+} = require("../../utils/GroupStreams");
+const telemetry = require("../../telemetry");
 const CommandDraftService = require("../../services/CommandDraftService");
 const { DraftRejected } = CommandDraftService;
 const {
@@ -62,11 +68,13 @@ function registerManagementRoutes(api) {
 		}
 	};
 
+	const maxStreams = () => parseInt(process.env.LIMIT_STREAMS, 10) || 20;
+
 	// Helper para verificar limites de grupo (armazenamento, comandos, streams)
 	const checkGroupLimits = async (groupId, checkType, data = null) => {
 		const MAX_STORAGE = (parseInt(process.env.LIMIT_STORAGE_MB, 10) || 1024) * 1024 * 1024;
 		const MAX_COMMANDS = parseInt(process.env.LIMIT_COMMANDS, 10) || 100;
-		const MAX_STREAMS = parseInt(process.env.LIMIT_STREAMS, 10) || 20;
+		const MAX_STREAMS = maxStreams();
 
 		if (checkType === "storage") {
 			let totalSize = 0;
@@ -157,15 +165,16 @@ function registerManagementRoutes(api) {
 
 		if (checkType === "streams") {
 			if (data && data.groupData) {
-				const g = data.groupData;
-				let totalStreams = 0;
-				totalStreams += (g.twitch || []).length;
-				totalStreams += (g.kick || []).length;
-				totalStreams += (g.youtube || []).length;
-				totalStreams += (g.tiktok || []).length;
-
-				if (totalStreams > MAX_STREAMS) {
-					throw new Error(`Limite de streams excedido (${MAX_STREAMS}).`);
+				const count = (g) =>
+					STREAM_PLATFORMS.reduce(
+						(total, platform) => total + (Array.isArray(g?.[platform]) ? g[platform].length : 0),
+						0
+					);
+				const totalStreams = count(data.groupData);
+				if (totalStreams > MAX_STREAMS && totalStreams > count(data.previous)) {
+					throw new Error(
+						`O grupo pode acompanhar até ${MAX_STREAMS} canais de live e vídeo. Tire um para pôr outro.`
+					);
 				}
 			}
 		}
@@ -198,7 +207,8 @@ function registerManagementRoutes(api) {
 				groupId: webManagementData.groupId,
 				groupName: webManagementData.groupName,
 				expiresAt: webManagementData.expiresAt,
-				webhookUrl: groupWebhookUrl(webManagementData.botId, webManagementData.groupId)
+				webhookUrl: groupWebhookUrl(webManagementData.botId, webManagementData.groupId),
+				streamLimit: maxStreams()
 			});
 		} catch (error) {
 			api.logger.error("Error validating token:", error);
@@ -518,7 +528,20 @@ function registerManagementRoutes(api) {
 				});
 			}
 
-			await checkGroupLimits(groupId, "streams", { groupData: changes });
+			try {
+				if (STREAM_PLATFORMS.some((platform) => changes[platform] !== undefined)) {
+					const validation = validateGroupStreams(changes);
+					if (!validation.valid) {
+						return res.status(400).json({ success: false, message: validation.error });
+					}
+					await checkGroupLimits(groupId, "streams", {
+						groupData: { ...groupData, ...changes },
+						previous: groupData
+					});
+				}
+			} catch (limitError) {
+				return res.status(400).json({ success: false, message: limitError.message });
+			}
 
 			if (changes.autoTranslateTo) {
 				const SUPPORTED_LANGUAGES = [
@@ -669,6 +692,8 @@ function registerManagementRoutes(api) {
 				`[management][${token}][${groupId}] UPDATED Group data:\n${JSON.stringify(changes, null, 2)}`
 			);
 
+			const addedStreams = addedStreamChannels(groupData, changes);
+
 			Object.entries(changes).forEach(([key, value]) => {
 				groupData[key] = value;
 			});
@@ -682,6 +707,20 @@ function registerManagementRoutes(api) {
 
 			if (changes.webhooks !== undefined && typeof api.reloadWebhooks === "function") {
 				await api.reloadWebhooks();
+			}
+
+			if (addedStreams.length > 0) {
+				const monitor = require("../../services/StreamMonitor").instance;
+				let subscribed = 0;
+				if (monitor?.isMonitoring) {
+					for (const { platform, channel } of addedStreams) {
+						if (monitor.subscribe(channel, platform)) subscribed += 1;
+					}
+				}
+				telemetry.setAttrs({
+					"ravena.streams.added": addedStreams.length,
+					"ravena.streams.subscribed": subscribed
+				});
 			}
 
 			return res.json({ success: true });
