@@ -371,6 +371,11 @@ async function main() {
 			groupMediaRetentionService.start();
 		}
 
+		// Pedidos do hub: apagar tudo (depois de 7 dias) e troca da conta principal que parou no meio
+		if (!disableActivity) {
+			require("./src/services/AccountJobService").getInstance().start();
+		}
+
 		// Carga horária do painel da economia (analytics.db, minuto 5), num worker_threads próprio para
 		// não pesar na thread do bot. Ver OBSERVABILITY.md
 		// ECONOMY_ANALYTICS_RUN_WITH_DISABLE_ACTIVITY=true liga mesmo com DISABLE_ACTIVITY=true: só para

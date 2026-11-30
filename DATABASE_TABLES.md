@@ -282,6 +282,22 @@ O vínculo da conta e o do `!vincular` são o mesmo: com WhatsApp e Telegram/Dis
 | `platform` / `platform_id` | TEXT | Quem pediu o link |
 | `created_at` / `expires_at` | INTEGER | ms |
 
+### `account_jobs`
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `id` | TEXT PK | UUID do pedido |
+| `account_id` | TEXT | Conta que pediu |
+| `kind` | TEXT | `erase` (apagar tudo) ou `principal` (escolher a conta principal) |
+| `payload` | TEXT | JSON. No `principal`, a plataforma escolhida e os passos (`erase` de cada id descartado e `move` do escolhido para o WhatsApp) |
+| `status` | TEXT | `scheduled`, `running`, `done`, `failed` (tenta de novo em 10 min), `stuck` (parou depois de 12 tentativas) ou `cancelled` |
+| `steps_done` | TEXT | JSON com os passos já feitos (`<op>:<id>:<local\|waifuletes\|jardim>` e `account`), para retomar sem repetir |
+| `run_after` | INTEGER | ms. No `erase`, o pedido mais 7 dias |
+| `attempts` / `last_error` | INTEGER / TEXT | Tentativas e o último erro |
+| `created_at` / `updated_at` | INTEGER | ms |
+
+O que cada passo apaga ou move na ravena está em `src/services/UserDataService.js` (`STORES`); o que fica de propósito, com o motivo, em `KEPT`. O teste `test_user_data` falha quando aparece tabela com coluna de usuário fora das duas listas.
+
 ### `account_ips`
 
 | Coluna | Tipo | Descrição |
