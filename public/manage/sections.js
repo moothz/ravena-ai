@@ -1,6 +1,7 @@
 import { h, icon } from "./kit.js";
 import { card } from "./fields.js";
 import { read, write, store } from "./store.js";
+import { limitsWidget } from "./limits.js";
 
 const digits = (v) => v.replace(/\D/g, "");
 
@@ -225,6 +226,8 @@ export const SECTIONS = [
 		icon: "terminal",
 		intro: "Crie respostas próprias do grupo e escolha quais comandos da Ravena ficam ligados.",
 		widget: "commands",
+		paths: ["commandLimits"],
+		tools: [limitsWidget],
 		cards: [
 			{
 				title: "Comandos da Ravena",
@@ -244,9 +247,6 @@ export const SECTIONS = [
 					}
 				]
 			}
-		],
-		classic: [
-			["acc-frequencia", "Frequência de comandos", "Limite de usos por pessoa ou grupo", "gauge"]
 		]
 	},
 	{

@@ -11,6 +11,7 @@ const CommandDraftModule = require("../services/CommandDraftService");
 const { CommandDraftService, DraftRejected, normalizeDraft, LIMIT_PER_HOUR } = CommandDraftModule;
 const { registerManagementRoutes } = require("../BotAPI/routes/managementRoutes");
 const { registerIndexRoutes } = require("../BotAPI/routes/indexRoutes");
+const { COMMAND_LIMIT_BOUNDS, validateCommandLimits } = require("../utils/CommandLimits");
 
 const GROUP_ID = "120363000000000099@g.us";
 const HOUR_MS = 60 * 60 * 1000;
@@ -221,6 +222,23 @@ async function testRoute() {
 	}
 }
 
+function testCommandLimitsMatchServer() {
+	const source = fs.readFileSync(path.join(__dirname, "../../public/manage/limits.js"), "utf8");
+	const literal = source.match(/export const LIMITS = (\{[^}]*\});/);
+	assert.ok(literal, "limits.js declara LIMITS");
+	const panel = new Function(`return ${literal[1]}`)();
+	assert.deepStrictEqual(panel, { ...COMMAND_LIMIT_BOUNDS }, "o painel usa os limites do servidor");
+
+	const fromPanel = [
+		{ command: "sticker", maxUses: 3, hours: 24, scope: "user", ignoreAdmins: true },
+		{ command: "roleta", maxUses: 1, hours: 720, scope: "global", ignoreAdmins: false }
+	];
+	const checked = validateCommandLimits(fromPanel);
+	assert.strictEqual(checked.valid, true);
+	assert.deepStrictEqual(checked.limits, fromPanel, "o formato do painel passa sem mudar");
+	console.log("OK: frequência de comandos do painel segue os limites do servidor");
+}
+
 function testVariablesCatalog() {
 	const file = path.join(__dirname, "../../public/manage/variables.json");
 	const data = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -278,6 +296,7 @@ async function testPanelPages() {
 			"/manage/app.js",
 			"/manage/kit.js",
 			"/manage/commands.js",
+			"/manage/limits.js",
 			"/manage/variables.json"
 		]) {
 			const res = await fetch(`${base}${mod}?v=abc`);
@@ -296,6 +315,7 @@ async function main() {
 	await testService();
 	await testRoute();
 	testVariablesCatalog();
+	testCommandLimitsMatchServer();
 	await testPanelPages();
 	console.log("\nTodos os testes do painel novo passaram.");
 }
