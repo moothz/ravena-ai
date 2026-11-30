@@ -378,8 +378,10 @@ async function testGroups() {
 	};
 	// Como o AdminUtils real: o cache de 12 h só vale quando não há participantes ao vivo.
 	const cached = new Set(["g2@g.us"]);
+	const adminCalls = [];
 	const adminUtils = {
-		isAdmin: async (user, group, chat) => {
+		isAdmin: async (user, group, chat, bot, debug, options) => {
+			adminCalls.push(options);
 			if (chat?.participants?.length)
 				return chat.participants.some(
 					(p) => String(p.id).split("@")[0] === String(user).split("@")[0] && p.isAdmin
@@ -439,6 +441,36 @@ async function testGroups() {
 	assert.strictEqual(data.botId, "botx");
 	assert.ok(new Date(data.expiresAt) > new Date());
 	assert.deepStrictEqual(await service.list([]), []);
+	assert.ok(
+		adminCalls.every((o) => o?.crossBot === false),
+		"o AdminUtils não repete a leitura nos outros bots (furaria o cache)"
+	);
+
+	// Duas identidades com o mesmo grupo: um registro só, com o uso mais recente.
+	await wm.recordUserGroup("5511999990003", "g1@g.us", "Grupo Um");
+	const merged = await wm.groupsForUsers([WA, "5511999990003"]);
+	assert.strictEqual(
+		merged.filter((r) => r.group_id === "g1@g.us").length,
+		1,
+		"grupo sem repetição"
+	);
+	assert.strictEqual((await wm.groupsForUsers([WA], 1)).length, 1, "respeita o limite");
+
+	// Grupo que nenhum bot lê: tenta de novo só depois de 15 min, e não a cada listagem.
+	let failedReads = 0;
+	bot.client.getChatById = async () => {
+		failedReads++;
+		throw new Error("offline");
+	};
+	const blind = new HubGroupsService({ store: wm, database, adminUtils, now: () => clock });
+	await blind.list([WA]);
+	const firstFailed = failedReads;
+	assert.ok(firstFailed > 0);
+	await blind.list([WA]);
+	assert.strictEqual(failedReads, firstFailed, "falha recente não volta ao whatsgoapi");
+	clock += 16 * 60 * 1000;
+	await blind.list([WA]);
+	assert.ok(failedReads > firstFailed, "passados 15 min, tenta de novo");
 	console.log("OK: Meus grupos lista o que a pessoa abriu e revalida o admin");
 }
 

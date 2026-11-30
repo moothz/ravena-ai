@@ -45,9 +45,13 @@ class AdminUtils {
 	 * @param {Object} group - Objeto do grupo do banco de dados
 	 * @param {Object} chat - Objeto de chat do WhatsApp (opcional)
 	 * @param {Object} client - Instância do cliente WhatsApp (opcional)
+	 * @param {boolean} debug
+	 * @param {Object} [options]
+	 * @param {boolean} [options.crossBot=true] - false pula a consulta aos outros bots (passo 7), para quem
+	 *   já leu o grupo em todos os bots possíveis e não quer uma chamada ao WhatsApp por bot a cada recusa.
 	 * @returns {Promise<boolean>} - True se o usuário for admin
 	 */
-	async isAdmin(userId, group, chat = null, botOrClient = null, debug = false) {
+	async isAdmin(userId, group, chat = null, botOrClient = null, debug = false, options = {}) {
 		try {
 			const normalizedUserId = this._normalizeId(userId);
 
@@ -170,7 +174,7 @@ class AdminUtils {
 
 			// 7. Fallback Cross-Bot: Se o bot atual não está no grupo ou não conseguiu os participantes,
 			// consulta os outros bots ativos no sistema para ver se algum deles está no grupo e valida o admin
-			if (group && group.id) {
+			if (group && group.id && options.crossBot !== false) {
 				const isCrossAdmin = await this._verifyAdminAcrossBots(
 					normalizedUserId,
 					group,

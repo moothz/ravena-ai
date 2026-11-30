@@ -118,14 +118,17 @@ class WebManagement {
 		}
 	}
 
-	async groupsForUsers(userIds) {
+	/** Um registro por grupo (o uso mais recente entre as identidades da pessoa), do mais recente ao mais antigo. */
+	async groupsForUsers(userIds, limit = -1) {
 		const keys = [...new Set((userIds || []).map(WebManagement.userKey).filter(Boolean))];
 		if (!keys.length) return [];
+		// Com MAX() no SELECT, o SQLite tira group_name da mesma linha do maior last_used_at.
 		return this.database.dbAll(
 			this.DB_NAME,
-			`SELECT user_key, group_id, group_name, last_used_at FROM user_groups
-			 WHERE user_key IN (${keys.map(() => "?").join(",")}) ORDER BY last_used_at DESC`,
-			keys
+			`SELECT group_id, group_name, MAX(last_used_at) AS last_used_at FROM user_groups
+			 WHERE user_key IN (${keys.map(() => "?").join(",")})
+			 GROUP BY group_id ORDER BY last_used_at DESC LIMIT ?`,
+			[...keys, limit]
 		);
 	}
 }

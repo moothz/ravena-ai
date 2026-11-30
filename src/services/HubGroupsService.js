@@ -8,6 +8,8 @@ const CHECK_TIMEOUT_MS = 4000;
 const MAX_GROUPS = 60;
 const LIVE_CONCURRENCY = 4;
 const CHAT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+// Grupo que nenhum bot conseguiu ler: espera um pouco antes de tentar de novo, em vez de a cada listagem.
+const CHAT_MISS_TTL_MS = 15 * 60 * 1000;
 const CHAT_CACHE_MAX = 600;
 
 function withTimeout(promise, ms) {
@@ -87,7 +89,8 @@ class HubGroupsService {
 	/** Participantes do grupo: do cache de 24 h, ou ao vivo (fresh ignora o cache e o renova). */
 	async chatFor(group, { fresh = false } = {}) {
 		const hit = this.chatCache.get(group.id);
-		if (!fresh && hit && this.now() - hit.at < CHAT_CACHE_TTL_MS) return hit;
+		const ttl = hit?.chat ? CHAT_CACHE_TTL_MS : CHAT_MISS_TTL_MS;
+		if (!fresh && hit && this.now() - hit.at < ttl) return hit;
 		let live;
 		try {
 			live = await withTimeout(this.liveChat(group), CHECK_TIMEOUT_MS);
@@ -95,7 +98,6 @@ class HubGroupsService {
 			this.logger.warn(`[hub] Não consegui ler o grupo ${group?.id}: ${err.message}`);
 			live = { chat: null, bot: null };
 		}
-		if (!live.chat) return live;
 		const entry = { ...live, at: this.now() };
 		this.chatCache.delete(group.id);
 		this.chatCache.set(group.id, entry);
@@ -104,12 +106,18 @@ class HubGroupsService {
 		return entry;
 	}
 
+	/**
+	 * Primeira identidade da pessoa que ainda é admin, ou null. O chat já veio de todos os bots
+	 * possíveis (liveChat), então o AdminUtils não repete a consulta aos outros bots: sem isso, cada
+	 * recusa (ex-admin, ou a identidade que não está no grupo) iria ao whatsgoapi uma vez por bot,
+	 * furando o cache. Sem chat lido, valem dono, admins adicionais e o cache de 12 h do AdminUtils.
+	 */
 	async stillAdmin(userIds, group, options) {
 		const live = await this.chatFor(group, options);
 		for (const userId of userIds) {
 			try {
 				const ok = await withTimeout(
-					this.adminUtils.isAdmin(userId, group, live.chat, live.bot),
+					this.adminUtils.isAdmin(userId, group, live.chat, live.bot, false, { crossBot: false }),
 					CHECK_TIMEOUT_MS
 				);
 				if (ok) return userId;
@@ -123,10 +131,8 @@ class HubGroupsService {
 	async list(userIds) {
 		return telemetry.withSpan("hub groups.list", {}, async (span) => {
 			this.deps();
-			const rows = (await this.store.groupsForUsers(userIds)).slice(0, MAX_GROUPS);
-			const seen = new Set();
+			const queue = await this.store.groupsForUsers(userIds, MAX_GROUPS);
 			const groups = [];
-			const queue = rows.filter((row) => !seen.has(row.group_id) && seen.add(row.group_id));
 			const worker = async () => {
 				for (let row = queue.shift(); row; row = queue.shift()) {
 					const group = await this.database.getGroup(row.group_id).catch(() => null);
@@ -180,7 +186,10 @@ class HubGroupsService {
 				createdAt: now.toISOString(),
 				expiresAt: new Date(now.getTime() + minutes * 60000).toISOString()
 			});
-			if (!saved) return { error: "failed" };
+			if (!saved) {
+				telemetry.setAttrs({ "app.outcome": "error" }, span);
+				return { error: "failed" };
+			}
 			telemetry.setAttrs({ "app.outcome": "ok" }, span);
 			return { url: `/manage/${token}` };
 		});
