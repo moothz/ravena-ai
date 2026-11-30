@@ -6,6 +6,9 @@ const telemetry = require("../telemetry");
 
 const CHECK_TIMEOUT_MS = 4000;
 const MAX_GROUPS = 60;
+const LIVE_CONCURRENCY = 4;
+const CHAT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const CHAT_CACHE_MAX = 600;
 
 function withTimeout(promise, ms) {
 	let timer;
@@ -29,7 +32,10 @@ function randomToken(length = 32) {
  * ainda é admin. O admin é revalidado a cada listagem e a cada abertura.
  */
 class HubGroupsService {
-	constructor({ store, database, adminUtils, tokenMinutes } = {}) {
+	constructor({ store, database, adminUtils, tokenMinutes, now = Date.now } = {}) {
+		this.now = now;
+		// group.id -> { chat, bot, at }: evita ir ao whatsgoapi a cada abertura da lista.
+		this.chatCache = new Map();
 		this.logger = new Logger("hub-groups");
 		this.store = store || null;
 		this.database = database || null;
@@ -78,7 +84,10 @@ class HubGroupsService {
 		return { chat: null, bot: null };
 	}
 
-	async stillAdmin(userIds, group) {
+	/** Participantes do grupo: do cache de 24 h, ou ao vivo (fresh ignora o cache e o renova). */
+	async chatFor(group, { fresh = false } = {}) {
+		const hit = this.chatCache.get(group.id);
+		if (!fresh && hit && this.now() - hit.at < CHAT_CACHE_TTL_MS) return hit;
 		let live;
 		try {
 			live = await withTimeout(this.liveChat(group), CHECK_TIMEOUT_MS);
@@ -86,6 +95,17 @@ class HubGroupsService {
 			this.logger.warn(`[hub] Não consegui ler o grupo ${group?.id}: ${err.message}`);
 			live = { chat: null, bot: null };
 		}
+		if (!live.chat) return live;
+		const entry = { ...live, at: this.now() };
+		this.chatCache.delete(group.id);
+		this.chatCache.set(group.id, entry);
+		while (this.chatCache.size > CHAT_CACHE_MAX)
+			this.chatCache.delete(this.chatCache.keys().next().value);
+		return entry;
+	}
+
+	async stillAdmin(userIds, group, options) {
+		const live = await this.chatFor(group, options);
 		for (const userId of userIds) {
 			try {
 				const ok = await withTimeout(
@@ -106,20 +126,20 @@ class HubGroupsService {
 			const rows = (await this.store.groupsForUsers(userIds)).slice(0, MAX_GROUPS);
 			const seen = new Set();
 			const groups = [];
-			await Promise.all(
-				rows.map(async (row) => {
-					if (seen.has(row.group_id)) return;
-					seen.add(row.group_id);
+			const queue = rows.filter((row) => !seen.has(row.group_id) && seen.add(row.group_id));
+			const worker = async () => {
+				for (let row = queue.shift(); row; row = queue.shift()) {
 					const group = await this.database.getGroup(row.group_id).catch(() => null);
-					if (!group) return;
-					if (!(await this.stillAdmin(userIds, group))) return;
+					if (!group) continue;
+					if (!(await this.stillAdmin(userIds, group))) continue;
 					groups.push({
 						id: row.group_id,
 						name: group.name || row.group_name || "Grupo sem nome",
 						lastUsedAt: row.last_used_at
 					});
-				})
-			);
+				}
+			};
+			await Promise.all(Array.from({ length: LIVE_CONCURRENCY }, worker));
 			groups.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
 			telemetry.setAttrs({ "app.outcome": "ok", "ravena.hub.groups_listed": groups.length }, span);
 			return groups;
@@ -136,7 +156,8 @@ class HubGroupsService {
 				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "not_listed" }, span);
 				return { error: "not_found" };
 			}
-			const adminUser = await this.stillAdmin(userIds, group);
+			// Abrir o painel dá acesso: aqui lê ao vivo (1 chamada por clique) e renova o cache.
+			const adminUser = await this.stillAdmin(userIds, group, { fresh: true });
 			if (!adminUser) {
 				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "not_admin" }, span);
 				return { error: "not_admin" };

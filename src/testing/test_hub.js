@@ -354,11 +354,17 @@ async function testGroups() {
 			{ id: "5511999990009", isAdmin: true }
 		]
 	});
+	let liveReads = 0;
 	const bot = {
 		id: "botx",
 		isConnected: true,
 		isParticipating: () => true,
-		client: { getChatById: async (id) => chatOf(id) }
+		client: {
+			getChatById: async (id) => {
+				liveReads++;
+				return chatOf(id);
+			}
+		}
 	};
 	const groupsDb = {
 		g1: { id: "g1@g.us", name: "Grupo Um", botsInGroup: ["botx"] },
@@ -381,7 +387,14 @@ async function testGroups() {
 			return cached.has(group.id);
 		}
 	};
-	const service = new HubGroupsService({ store: wm, database, adminUtils, tokenMinutes: 30 });
+	let clock = 1_000_000;
+	const service = new HubGroupsService({
+		store: wm,
+		database,
+		adminUtils,
+		tokenMinutes: 30,
+		now: () => clock
+	});
 
 	let list = await service.list([WA]);
 	assert.deepStrictEqual(
@@ -390,15 +403,28 @@ async function testGroups() {
 		"só os grupos da pessoa"
 	);
 
+	assert.strictEqual(liveReads, 2, "uma leitura ao vivo por grupo");
+	await service.list([WA]);
+	assert.strictEqual(liveReads, 2, "a segunda listagem usa o cache de 24 h");
+
 	admins.delete("g2@g.us");
+	clock += 25 * 60 * 60 * 1000;
 	list = await service.list([WA]);
+	assert.strictEqual(liveReads, 4, "passadas 24 h, lê de novo");
 	assert.deepStrictEqual(
 		list.map((g) => g.id),
 		["g1@g.us"],
 		"quem perdeu o admin some da lista"
 	);
 
+	admins.add("g2@g.us");
+	const ex = await service.open([WA], "g2@g.us", "hubber");
+	assert.ok(ex.url, "admin de volta abre");
+	admins.delete("g2@g.us");
+	clock += 1000;
+	const reads = liveReads;
 	const lost = await service.open([WA], "g2@g.us", "hubber");
+	assert.strictEqual(liveReads, reads + 1, "abrir o painel lê ao vivo, sem usar o cache");
 	assert.strictEqual(lost.error, "not_admin");
 	const foreign = await service.open([WA], "g3@g.us", "hubber");
 	assert.strictEqual(foreign.error, "not_found", "grupo que não é da lista não abre");
