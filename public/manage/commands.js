@@ -15,6 +15,7 @@ import { store } from "./store.js";
 import { parseResponse, joinResponse, chat, renderText, lookup } from "./preview.js";
 import { pickVariable, pickEmoji, pickMedia, insertAtCursor, rememberCursor } from "./pickers.js";
 import { askAi } from "./ai.js";
+import { pickMember, memberId, memberNumber, nickForId } from "./members.js";
 
 const KIND_LABEL = {
 	text: "Texto",
@@ -415,7 +416,66 @@ function emojiField(label, hint, get, set) {
 	);
 }
 
-function optionsPanel(cmd, onChange) {
+function mentionsField(cmd, onMentions) {
+	const list = h("div", { class: "tags", role: "list" });
+	const paint = () =>
+		list.replaceChildren(
+			...(cmd.mentions || []).map((id) => {
+				const number = String(id).split("@")[0];
+				const nick = nickForId(id);
+				return h(
+					"span",
+					{ class: "tag", role: "listitem" },
+					h("span", { text: nick ? `${nick} · ${number}` : number }),
+					h(
+						"button",
+						{
+							type: "button",
+							"aria-label": `Não marcar ${nick || number}`,
+							onClick: () => {
+								cmd.mentions = cmd.mentions.filter((m) => m !== id);
+								paint();
+								onMentions(number, false);
+							}
+						},
+						icon("x")
+					)
+				);
+			})
+		);
+	paint();
+	return h(
+		"div",
+		{ class: "field" },
+		h("span", { class: "field-label", text: "Marcar pessoas" }),
+		list,
+		h(
+			"button",
+			{
+				type: "button",
+				class: "btn",
+				onClick: async () => {
+					const member = await pickMember({
+						title: "Quem o comando marca",
+						exclude: cmd.mentions || []
+					});
+					if (!member) return;
+					cmd.mentions = [...(cmd.mentions || []), memberId(member)];
+					paint();
+					onMentions(memberNumber(member), true);
+				}
+			},
+			icon("plus"),
+			"Escolher pessoa"
+		),
+		h("p", {
+			class: "field-hint",
+			text: "A pessoa é marcada toda vez que o comando roda. O painel põe a marcação no fim da primeira resposta, e você pode mudar ela de lugar."
+		})
+	);
+}
+
+function optionsPanel(cmd, onChange, onMentions) {
 	const set = (key) => (value) => {
 		cmd[key] = value;
 		onChange();
@@ -458,7 +518,8 @@ function optionsPanel(cmd, onChange) {
 		cmd.cooldown > 0 && "intervalo",
 		cmd.allowedDays && "dias",
 		cmd.allowedTimes && "horário",
-		cmd.react && "reação"
+		cmd.react && "reação",
+		cmd.mentions?.length && "marca pessoas"
 	].filter(Boolean);
 	return h(
 		"details",
@@ -553,12 +614,7 @@ function optionsPanel(cmd, onChange) {
 				h("div", { class: "two" }, time("start"), time("end")),
 				h("p", { class: "field-hint", text: "Deixe vazio para qualquer hora." })
 			),
-			(cmd.mentions || []).length
-				? h("p", {
-						class: "field-hint",
-						text: `Este comando marca ${cmd.mentions.length} pessoa(s). Para mudar, use o painel clássico.`
-					})
-				: null
+			mentionsField(cmd, onMentions)
 		)
 	);
 }
@@ -842,7 +898,18 @@ function openEditor(existing, aiDraft, onSaved) {
 		h(
 			"div",
 			{ class: "editor-c" },
-			optionsPanel(cmd, paintPreview),
+			optionsPanel(cmd, paintPreview, (number, added) => {
+				const tag = `{mention-${number}}`;
+				if (added) {
+					const first = state.responses[0];
+					if (!first.caption.includes(tag)) first.caption = `${first.caption} ${tag}`.trim();
+				} else {
+					for (const r of state.responses)
+						r.caption = r.caption.split(` ${tag}`).join("").split(tag).join("");
+				}
+				paintResponses();
+				paintPreview();
+			}),
 			existing
 				? h("p", {
 						class: "field-hint",

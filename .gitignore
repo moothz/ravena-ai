@@ -151,6 +151,7 @@ nssm-service.bat
 !/scripts/distribute-retroactive-rolls.js
 !/scripts/economy-annotate.js
 !/scripts/accounts-shared-ips.js
+!/scripts/clean-upload-leftovers.js
 !/scripts/economy-status.js
 !/scripts/economy-reload.js
 !/scripts/set-placa.js

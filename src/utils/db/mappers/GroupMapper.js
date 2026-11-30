@@ -7,6 +7,7 @@
  */
 
 const { clampInteractCooldown } = require("../../interactCooldown");
+const { withoutLeftovers } = require("../../uploadLeftovers");
 
 const GroupMapper = {
 	/**
@@ -63,8 +64,8 @@ const GroupMapper = {
 			botsInGroup: Array.isArray(botsInGroup) ? botsInGroup : [],
 			webhooks: parse(row.webhooks, []),
 			minecraftServer: parse(row.minecraft_server, null),
-			greetings: parse(row.greetings, {}),
-			farewells: parse(row.farewells, {}),
+			greetings: withoutLeftovers(parse(row.greetings, {})),
+			farewells: withoutLeftovers(parse(row.farewells, {})),
 			interact: (() => {
 				const parsed = parse(row.interact, {
 					enabled: true,
