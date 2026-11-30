@@ -807,6 +807,7 @@ async function conta() {
 						: null
 				)
 			),
+			installCard(),
 			passwordCard(),
 			danger,
 			logout
@@ -858,9 +859,14 @@ const APPS = [
 		id: "home",
 		name: "Ravena",
 		img: "/os/img/icons/ravena.png",
-		href: "/",
+		menu: [
+			{ label: "App Principal", href: "/?hub=1" },
+			{ label: "Comandos", href: "/cmd?hub=1" },
+			{ label: "Comunidade", href: "/comunidade", external: true },
+			{ label: "Quero Uma!", href: "/?app=invite&hub=1" }
+		],
 		stat: () => null,
-		hint: "Comandos e ajuda"
+		hint: "Site, comandos e comunidade"
 	}
 ];
 
@@ -881,14 +887,21 @@ function appCard(app, overview) {
 			h("small", { text: app.hint })
 		)
 	];
-	if (app.href) return h("a", { class: "app-card", href: app.href }, ...body);
+	if (app.menu) return menuCard(app, body);
 	const button = h("button", { type: "button", class: "app-card" }, ...body);
 	let opening = false;
+	const previousStat = stat?.textContent;
+	// Voltar pelo navegador/celular restaura a página do cache já com "Abrindo…": desfaz isso.
+	window.addEventListener("pageshow", () => {
+		if (!opening) return;
+		opening = false;
+		button.removeAttribute("aria-busy");
+		if (stat) stat.textContent = previousStat;
+	});
 	button.addEventListener("click", async () => {
 		if (opening) return;
 		opening = true;
 		button.setAttribute("aria-busy", "true");
-		const previous = stat?.textContent;
 		if (stat) stat.textContent = "Abrindo…";
 		try {
 			const res = await call("POST", "/api/hub/open", { app: app.id });
@@ -896,13 +909,141 @@ function appCard(app, overview) {
 		} catch (err) {
 			if (err.status === 401) return location.replace("/hub/entrar");
 			toast(err.message, "error");
-			if (stat) stat.textContent = previous;
+			if (stat) stat.textContent = previousStat;
 			button.removeAttribute("aria-busy");
 			opening = false;
 			button.focus();
 		}
 	});
 	return button;
+}
+
+function menuCard(app, body) {
+	const button = h(
+		"button",
+		{ type: "button", class: "app-card", "aria-expanded": "false", "aria-haspopup": "true" },
+		...body
+	);
+	const menu = h(
+		"div",
+		{ class: "submenu", role: "menu", hidden: true },
+		app.menu.map((item) =>
+			h(
+				"a",
+				{
+					role: "menuitem",
+					href: item.href,
+					...(item.external ? { target: "_blank", rel: "noopener noreferrer" } : {})
+				},
+				item.label
+			)
+		)
+	);
+	const slot = h("div", { class: "app-slot" }, button, menu);
+	const set = (open) => {
+		menu.hidden = !open;
+		button.setAttribute("aria-expanded", String(open));
+	};
+	button.addEventListener("click", () => set(menu.hidden));
+	document.addEventListener("click", (e) => {
+		if (!slot.contains(e.target)) set(false);
+	});
+	slot.addEventListener("keydown", (e) => {
+		if (e.key === "Escape") {
+			set(false);
+			button.focus();
+		}
+	});
+	window.addEventListener("pageshow", () => set(false));
+	return slot;
+}
+
+const standalone = () =>
+	window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+const INSTALL_DISMISSED_KEY = "hub-install-dismissed";
+let installEvent = null;
+const installListeners = new Set();
+
+window.addEventListener("beforeinstallprompt", (e) => {
+	e.preventDefault();
+	installEvent = e;
+	for (const fn of installListeners) fn();
+});
+window.addEventListener("appinstalled", () => {
+	installEvent = null;
+	document.getElementById("install-banner")?.remove();
+	for (const fn of installListeners) fn();
+});
+
+if ("serviceWorker" in navigator)
+	navigator.serviceWorker.register("/hub-sw.js", { scope: "/" }).catch(() => {});
+
+async function installApp() {
+	if (installEvent) {
+		const ev = installEvent;
+		installEvent = null;
+		ev.prompt();
+		await ev.userChoice.catch(() => {});
+		for (const fn of installListeners) fn();
+		return true;
+	}
+	return false;
+}
+
+const IOS_HELP = "Toque em Compartilhar e depois em “Adicionar à Tela de Início”.";
+const OTHER_HELP = "No menu do navegador, procure “Instalar app” ou “Adicionar à tela inicial”.";
+
+function installBanner() {
+	if (standalone()) return;
+	try {
+		if (localStorage.getItem(INSTALL_DISMISSED_KEY)) return;
+	} catch (e) {
+		/* sem storage */
+	}
+	if (document.getElementById("install-banner")) return;
+	const dismiss = h("button", { type: "button", class: "dismiss", "aria-label": "Agora não" }, "×");
+	const action = h("button", { type: "button", class: "btn btn-primary" }, "Instalar");
+	const hint = h("small", { text: "Abre em tela cheia, como um app." });
+	const banner = h(
+		"div",
+		{ class: "install-banner", id: "install-banner", role: "region", "aria-label": "Instalar app" },
+		h("img", { src: "/android-chrome-192x192.png", alt: "", width: 40, height: 40 }),
+		h("div", { class: "grow" }, h("strong", { text: "Instalar a Ravena" }), hint),
+		action,
+		dismiss
+	);
+	const close = () => {
+		try {
+			localStorage.setItem(INSTALL_DISMISSED_KEY, "1");
+		} catch (e) {
+			/* sem storage */
+		}
+		banner.remove();
+	};
+	dismiss.addEventListener("click", close);
+	action.addEventListener("click", async () => {
+		if (await installApp()) return close();
+		hint.textContent = isIos() ? IOS_HELP : OTHER_HELP;
+		action.remove();
+	});
+	document.body.append(banner);
+}
+
+function installCard() {
+	if (standalone()) return null;
+	const hint = h("p", { class: "field-hint", text: "Abre em tela cheia, como um app." });
+	const button = h("button", { type: "button", class: "btn btn-block" }, "Instalar como App");
+	button.addEventListener("click", async () => {
+		if (await installApp()) return;
+		hint.textContent = isIos() ? IOS_HELP : OTHER_HELP;
+	});
+	return h(
+		"section",
+		{ class: "card", "aria-label": "Instalar como app" },
+		h("div", { class: "card-head" }, h("h2", { text: "App" })),
+		h("div", { class: "card-body" }, button, hint)
+	);
 }
 
 function statTile(label, value, sub) {
@@ -1062,6 +1203,7 @@ async function hub() {
 		facts
 	);
 	document.title = "Hub · Ravena";
+	installBanner();
 }
 
 window.addEventListener("hashchange", () => {

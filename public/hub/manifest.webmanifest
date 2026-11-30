@@ -1,0 +1,16 @@
+{
+	"id": "/hub",
+	"name": "Ravena Hub",
+	"short_name": "Ravena",
+	"description": "Tudo seu na Ravena num lugar só.",
+	"lang": "pt-BR",
+	"start_url": "/hub?source=pwa",
+	"scope": "/",
+	"display": "standalone",
+	"background_color": "#05060d",
+	"theme_color": "#05060d",
+	"icons": [
+		{ "src": "/android-chrome-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+		{ "src": "/android-chrome-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+	]
+}

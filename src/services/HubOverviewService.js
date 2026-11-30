@@ -145,11 +145,11 @@ class HubOverviewService {
 						? null
 						: {
 								zinthos: zinthos || 0,
-								harem: profile?._count?.harem ?? 0,
-								soulmates: profile?._count?.soulmates ?? 0,
-								wishlist: profile?._count?.wishlist ?? 0,
-								favorites: (profile?.harem || [])
-									.map((h) => h?.character?.name)
+								harem: profile?.haremCount ?? 0,
+								soulmates: profile?.soulmateCount ?? 0,
+								wishlist: profile?.wishlistCount ?? 0,
+								favorites: (profile?.favoriteCharacters || [])
+									.map((c) => c?.name)
 									.filter(Boolean)
 									.slice(0, 5)
 							},

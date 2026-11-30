@@ -39,8 +39,10 @@ function fakeSources(overrides = {}) {
 		slotsCoins: track("slots", 80),
 		zinthos: track("zinthos", 900),
 		waifuProfile: track("profile", {
-			_count: { harem: 12, soulmates: 2, wishlist: 4 },
-			harem: [{ character: { name: "Personagem A" } }, { character: { name: "Personagem B" } }]
+			haremCount: 12,
+			soulmateCount: 2,
+			wishlistCount: 4,
+			favoriteCharacters: [{ name: "Personagem A" }, { name: "Personagem B" }]
 		}),
 		farm: track("farm", {
 			farmName: "Horta",

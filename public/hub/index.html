@@ -8,8 +8,14 @@
 		<meta name="theme-color" content="#05060d" />
 		<title>Hub · Ravena</title>
 		<link rel="icon" href="/favicon-32x32.png" type="image/png" />
-		<link rel="stylesheet" href="/manage/manage.css?v=20261130-hub-dados" />
-		<link rel="stylesheet" href="/hub/hub.css?v=20261130-hub-dados" />
+		<link rel="manifest" href="/hub/manifest.webmanifest" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<meta name="mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-title" content="Ravena" />
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+		<link rel="stylesheet" href="/manage/manage.css?v=20261130-hub-pwa" />
+		<link rel="stylesheet" href="/hub/hub.css?v=20261130-hub-pwa" />
 	</head>
 	<body data-page="hub">
 		<header class="topbar">
@@ -27,6 +33,6 @@
 			<div class="state"><span class="spinner" aria-hidden="true"></span><p>Carregando…</p></div>
 		</main>
 		<div class="toasts" id="toasts"></div>
-		<script type="module" src="/hub/hub.js?v=20261130-hub-dados"></script>
+		<script type="module" src="/hub/hub.js?v=20261130-hub-pwa"></script>
 	</body>
 </html>
