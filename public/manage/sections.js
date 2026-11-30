@@ -1,6 +1,16 @@
 import { h, icon } from "./kit.js";
 import { card } from "./fields.js";
 import { read, write, store } from "./store.js";
+import { limitsWidget } from "./limits.js";
+import { schedulesWidget } from "./schedules.js";
+import { leaveWidget } from "./leave.js";
+import { webhooksWidget } from "./webhooks.js";
+import { backupWidget } from "./backup.js";
+import { membersWidget } from "./members.js";
+import { warningsWidget } from "./warnings.js";
+import { dossiersWidget } from "./dossiers.js";
+import { monitoringRulesWidget, occurrencesWidget } from "./monitoring.js";
+import { streamsWidget } from "./streams.js";
 
 const digits = (v) => v.replace(/\D/g, "");
 
@@ -133,16 +143,6 @@ function mutedCategories() {
 	);
 }
 
-export function classicLink(anchor, label, hint, iconName) {
-	return h(
-		"a",
-		{ class: "link-row", href: `${location.pathname}?classic=1#${anchor}` },
-		icon(iconName),
-		h("span", {}, label, hint ? h("small", { text: hint }) : null),
-		icon("external")
-	);
-}
-
 export const SECTIONS = [
 	{
 		id: "inicio",
@@ -225,6 +225,8 @@ export const SECTIONS = [
 		icon: "terminal",
 		intro: "Crie respostas próprias do grupo e escolha quais comandos da Ravena ficam ligados.",
 		widget: "commands",
+		paths: ["commandLimits"],
+		tools: [limitsWidget, backupWidget],
 		cards: [
 			{
 				title: "Comandos da Ravena",
@@ -244,9 +246,6 @@ export const SECTIONS = [
 					}
 				]
 			}
-		],
-		classic: [
-			["acc-frequencia", "Frequência de comandos", "Limite de usos por pessoa ou grupo", "gauge"]
 		]
 	},
 	{
@@ -282,7 +281,9 @@ export const SECTIONS = [
 		id: "moderacao",
 		title: "Moderação",
 		icon: "shield",
-		intro: "Filtros que apagam mensagens e quem a Ravena ignora.",
+		intro:
+			"Filtros que apagam mensagens, quem a Ravena ignora, palavras vigiadas, advertências e dossiês.",
+		tools: [monitoringRulesWidget, occurrencesWidget, warningsWidget, dossiersWidget],
 		cards: [
 			{
 				title: "Links",
@@ -398,18 +399,15 @@ export const SECTIONS = [
 					}
 				]
 			}
-		],
-		classic: [
-			["acc-monitoramento", "Monitoramento", "Palavras vigiadas e ocorrências", "eye"],
-			["acc-advertencias", "Advertências", "Avisos dados a membros", "alert"],
-			["acc-dossies", "Dossiês", "Histórico de moderação", "archive"]
 		]
 	},
 	{
 		id: "mais",
 		title: "Mais",
 		icon: "grid",
-		intro: "Automações, interações, jogos e ferramentas avançadas.",
+		intro: "Automações, interações, jogos, membros, avisos de live, webhooks e mensagens agendadas.",
+		paths: ["webhooks", "nicks", "twitch", "kick", "youtube", "tiktok"],
+		tools: [membersWidget, streamsWidget, webhooksWidget, schedulesWidget, leaveWidget],
 		cards: [
 			{
 				title: "Automações",
@@ -539,14 +537,6 @@ export const SECTIONS = [
 					}
 				]
 			}
-		],
-		classic: [
-			["acc-streams", "Avisos de live e vídeos", "Twitch, Kick, YouTube e TikTok", "tv"],
-			["acc-agendamentos", "Agendamentos", "Abrir e fechar o grupo em horários", "clock"],
-			["acc-webhooks", "Webhooks", "Mensagens vindas de outros sistemas", "link"],
-			["acc-backups", "Backup dos comandos", "Exportar e importar em ZIP", "archive"],
-			["acc-membros", "Membros", "Lista de quem está no grupo", "users"],
-			["acc-sair", "Tirar a Ravena do grupo", "Saída amigável", "logout"]
 		]
 	}
 ];
@@ -568,27 +558,4 @@ export function allFields() {
 
 export function renderCards(section) {
 	return section.cards.map((c) => card(c.title, c.fields));
-}
-
-export function renderClassic(section) {
-	if (!section.classic) return null;
-	return h(
-		"section",
-		{ class: "card", "aria-label": "Ferramentas avançadas" },
-		h("div", { class: "card-head" }, h("h2", { text: "Ferramentas avançadas" })),
-		h(
-			"div",
-			{ class: "card-body" },
-			h("p", {
-				class: "field-hint",
-				style: "margin:0 0 10px",
-				text: "Estas ainda abrem no painel clássico, no mesmo link."
-			}),
-			h(
-				"div",
-				{ class: "links" },
-				section.classic.map((args) => classicLink(...args))
-			)
-		)
-	);
 }

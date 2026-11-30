@@ -2436,11 +2436,20 @@ function makeRollHandler(genderFilter) {
 					}
 
 					return wrapReturn(
-						await buildMarriageReturnMessage(bot, message, character, userId, name, marryText, {
-							quotedMessageId: message.origin?.id?._serialized,
-							goReply: message.origin,
-							mentions: []
-						})
+						await buildMarriageReturnMessage(
+							bot,
+							message,
+							character,
+							userId,
+							name,
+							marryText,
+							{
+								quotedMessageId: message.origin?.id?._serialized,
+								goReply: message.origin,
+								mentions: []
+							},
+							"cotas"
+						)
 					);
 				}
 
@@ -2877,6 +2886,28 @@ function makeRollHandler(genderFilter) {
 					const normRarity = String(s.rarity).toUpperCase();
 					const emojiRarity = RARITY_EMOJI[normRarity] || "⚪";
 					text += `${emojiNum} ${emojiRarity} ${truncateRollText(s.characterName, 20)} — ${truncateRollText(s.series || "", 20)} (🎉 Casado com você sem cooldown!)\n`;
+					if (normRarity === "LEGENDARY") {
+						notifySpecialMarriage(
+							bot,
+							{
+								id: s.characterId,
+								name: s.characterName,
+								series: s.series,
+								rarity: s.rarity,
+								imageUrl: s.imageUrl
+							},
+							name,
+							null,
+							null,
+							null,
+							"cotas"
+						).catch((eNotif) => {
+							logger.error(
+								"Erro ao notificar casamento lendário instantâneo por cota em multiroll:",
+								eNotif
+							);
+						});
+					}
 				});
 				text += "\n";
 			}
@@ -3175,7 +3206,8 @@ async function buildMarriageReturnMessage(
 	userId,
 	name,
 	text,
-	replyOptions
+	replyOptions,
+	acquisitionType = null
 ) {
 	const chatId = message.group ?? message.author;
 	let photoResult = null;
@@ -3199,9 +3231,11 @@ async function buildMarriageReturnMessage(
 						}
 					: null;
 
-		notifySpecialMarriage(bot, character, name, null, null, notifMedia).catch((eNotif) => {
-			logger.error("Erro ao notificar casamento especial de waifu:", eNotif);
-		});
+		notifySpecialMarriage(bot, character, name, null, null, notifMedia, acquisitionType).catch(
+			(eNotif) => {
+				logger.error("Erro ao notificar casamento especial de waifu:", eNotif);
+			}
+		);
 	}
 
 	if (photoResult && photoResult.success && photoResult.media) {
@@ -8888,11 +8922,20 @@ async function investirWaifuCmd(bot, message, args) {
 				text += `\n⚠️ *${res.refundedCompetitors.length} competidor(es)* que investiram nesta waifu receberam 50% de reembolso em Zinthos.`;
 			}
 
-			return await buildMarriageReturnMessage(bot, message, character, userId, name, text, {
-				quotedMessageId: message.origin?.id?._serialized,
-				goReply: message.origin,
-				mentions: []
-			});
+			return await buildMarriageReturnMessage(
+				bot,
+				message,
+				character,
+				userId,
+				name,
+				text,
+				{
+					quotedMessageId: message.origin?.id?._serialized,
+					goReply: message.origin,
+					mentions: []
+				},
+				"cotas"
+			);
 		}
 
 		if (res.isMarried) {
@@ -8905,6 +8948,9 @@ async function investirWaifuCmd(bot, message, args) {
 				text += `💜 Saldo restante: *${res.newBalance.toLocaleString("pt-BR")} Zinthos*\n`;
 				if (res.becameSoulmate) {
 					text += `\n💖✨ *ALMA GÊMEA (SOULMATE) ALCANÇADA!* ✨💖\nSeu laço com *${character.name}* atingiu o ápice! Ela agora é um Soulmate e vale *3.000 pontos* no Ranking de Colecionadores! 👑`;
+					notifySoulmateAchievement(bot, character, displayName || name).catch((eNotif) => {
+						logger.error("Erro ao notificar conquista de Soulmate por cota:", eNotif);
+					});
 				} else {
 					text += `\n💡 Faltam *${10 - res.currentKeys} chave(s)* para ela se tornar sua *💖 Soulmate*!`;
 				}
@@ -10967,40 +11013,30 @@ async function notifySpecialMarriage(
 			});
 
 		let caption = "";
-		caption += `👑 ✨ 👑 *CASAMENTO LENDÁRIO EXTRAORDINÁRIO!* 👑 ✨ 👑\n\n`;
-		caption += `💍 ══════════════════════════ 💍\n`;
+		caption += `👑 ✨ *CASAMENTO LENDÁRIO!* ✨ 👑\n\n`;
 		if (acquisitionType === "cotas") {
-			caption += `   📈 *CONQUISTA VIA MERCADO DE INVESTIMENTOS!* 💖\n`;
+			caption += `   📈 *CONQUISTA VIA INVESTIMENTO!* 💖\n`;
 		} else if (acquisitionType === "waifinder") {
 			caption += `   🔥 *CONQUISTA VIA WAIFINDER!* 💖\n`;
 		} else {
-			caption += `   💖 *UNIDOS PELO DESTINO PARA SEMPRE!* 💖\n`;
+			caption += `   💖 *UNIDOS PELO DESTINO!* 💖\n`;
 		}
-		caption += `💍 ══════════════════════════ 💍\n\n`;
+
+		caption += "\n";
+
 		if (acquisitionType === "cotas") {
-			caption += `Após garantir todas as 4 cotas no mercado de ações, o jogador *${userName}* selou seu matrimônio com a suprema lenda:\n\n`;
+			caption += `💜 *${userName}*, com o poder do investimento, selou seu matrimônio com a lenda:\n\n`;
 		} else if (acquisitionType === "waifinder") {
-			caption += `🔥 O jogador *${userName}* encontrou o match perfeito no *Waifinder* e selou seu matrimônio com a suprema lenda:\n\n`;
+			caption += `🔥 *${userName}* encontrou o match perfeito no *Waifinder* e selou seu matrimônio com a lenda:\n\n`;
 		} else {
-			caption += `🌌 O jogador *${userName}* alcançou o ápice do amor e selou seu matrimônio sagrado com a suprema lenda:\n\n`;
+			caption += `🌌 *${userName}* alcançou o ápice do amor e selou seu matrimônio sagrado com a lenda:\n\n`;
 		}
-		caption += `⭐ 🌟 *${character.name}* 🌟 ⭐\n`;
-		caption += `👑 *Raridade:* LENDÁRIO ✨\n`;
+		caption += `🌟 *${character.name}* 🌟\n`;
+		//caption += `👑 *Raridade:* LENDÁRIO\n`;
 		if (character.series) {
 			caption += `📺 *Universo:* ${character.series}\n`;
 		}
-		caption += `📅 *Data da Cerimônia:* ${dateStr}\n`;
-		if (acquisitionType === "cotas") {
-			caption += `💼 *Aquisição:* 100% das cotas completadas\n`;
-		} else if (acquisitionType === "waifinder") {
-			caption += `📱 *Aquisição:* Rolagem via Waifinder\n`;
-		}
-		caption += `\n✨ ══════════════════════════ ✨\n`;
-		if (acquisitionType === "cotas") {
-			caption += `🎉 *Investimento certeiro e matrimônio de respeito! Que esse casal lendário aproveite cada momento!* 🥂🍾✨`;
-		} else {
-			caption += `🎉 *Que este casal lendário reine supremo com felicidades infinitas, companheirismo inabalável e vitórias épicas por toda a eternidade!* 🥂🍾✨`;
-		}
+		//caption += `📅 *Data da Cerimônia:* ${dateStr}\n`;
 
 		// 1. Prioridade: foto gerada do casamento (passada diretamente ou buscada no disco/SQLite)
 		let imageBase64 = null;
@@ -11198,20 +11234,18 @@ async function notifySoulmateAchievement(
 		const labelRarity = RARITY_LABEL[rawRarity] || rawRarity;
 
 		let caption = "";
-		caption += `💖 💕 💓 💗 💞 💘 💝 💟 💌 🫀 ❤️ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 🩵 🩶 🩷\n`;
-		caption += `✨ 🌟 💖 *NOVO LAÇO SUPREMO: SOULMATE ATINGIDO!* 💖 🌟 ✨\n`;
-		caption += `💖 💕 💓 💗 💞 💘 💝 💟 💌 🫀 ❤️ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 🩵 🩶 🩷\n\n`;
-		caption += `🌹 ══════════════════════════════ 🌹\n`;
+		caption += `💖 ✨ 💓 *SOULMATE ATINGIDO!* 💖 🌟 💕\n`;
+		caption += `🌹 ════════════════════════════════════ 🌹\n`;
 		caption += `   💞 *DUAS ALMAS ENTRELAÇADAS PELA ETERNIDADE!* 💞\n`;
-		caption += `🌹 ══════════════════════════════ 🌹\n\n`;
-		caption += `✨ Com devoção e lealdade inabaláveis ao longo de incontáveis jornadas, acumulando todas as *10 Chaves do Destino (🔑 10/10)*, o jogador:\n\n`;
-		caption += `👑 ➔ *${userName}*\n\n`;
-		caption += `Despertou a sintonia cósmica absoluta e consagrou-se oficialmente como *ALMA GÊMEA (SOULMATE)* de:\n\n`;
+		caption += `🌹 ════════════════════════════════════ 🌹\n\n`;
+		caption += `✨ Com devoção e lealdade inabaláveis ao longo de incontáveis jornadas, acumulando todas as *10 Chaves do Destino*, o jogador: *${userName}* despertou a sintonia cósmica absoluta e consagrou-se oficialmente como *ALMA GÊMEA (SOULMATE)* de:\n\n`;
+
 		caption += `💖 🌸 *${character.name}* 🌸 💖\n`;
 		caption += `⭐ *Raridade:* ${emojiRarity} ${labelRarity}\n`;
 		if (character.series) {
 			caption += `📺 *Universo:* ${character.series}\n`;
 		}
+		/*
 		caption += `📅 *Data da Consagração:* ${dateStr}\n\n`;
 		caption += `💎 *Privilégios Celestiais Desbloqueados:*\n`;
 		caption += `  🏆 *Bônus no Ranking:* +25 pontos de valor da coleção no ranking geral!\n`;
@@ -11221,6 +11255,7 @@ async function notifySoulmateAchievement(
 		caption += `💌 ══════════════════════════════ 💌\n`;
 		caption += `💖 *Que este amor lendário resplandeça por todas as eras com bênçãos infinitas, fidelidade inquebrantável e vitórias épicas!* 🥂🍾💐✨\n`;
 		caption += `💖 💕 💓 💗 💞 💘 💝 💟 💌 🫀 ❤️ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 🩵 🩶 🩷`;
+		*/
 
 		// 1. Prioridade: foto gerada do casamento (se disponível)
 		let imageBase64 = null;

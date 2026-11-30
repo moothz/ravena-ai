@@ -61,8 +61,12 @@ async function runTests() {
 
 	// 3. Teste de Fila e Espaçamento de Stickers no PV (_enqueuePvStickerSpacing)
 	console.log("\n[3] Testando _enqueuePvStickerSpacing em WhatsAppBotGo...");
+	const waitsMs = [];
 	const fakeLogger = {
-		debug: () => {},
+		debug: (msg) => {
+			const m = /Aguardando (\d+)ms/.exec(msg);
+			if (m) waitsMs.push(Number(m[1]));
+		},
 		info: () => {},
 		warn: () => {},
 		error: () => {}
@@ -94,10 +98,16 @@ async function runTests() {
 
 	const deltaMs = executionTimes[1].time - executionTimes[0].time;
 	console.log(`Delta entre envios de stickers concorrentes no PV: ${deltaMs}ms`);
-	// Como o delay aleatório é entre 2000ms e 3000ms, deltaMs deve estar dentro de uma faixa com tolerância de clock
+	// O delay sorteado fica entre 2000ms e 3000ms. O mínimo vale no relógio; o máximo é conferido
+	// no valor que a fila decidiu esperar, porque o relógio inclui o event loop ocupado por outros módulos.
 	assert(
-		deltaMs >= 1950 && deltaMs <= 3300,
-		`Intervalo entre stickers deve estar entre 2s e 3s (obtido: ${deltaMs}ms)`
+		deltaMs >= 1950,
+		`Intervalo entre stickers deve ser de pelo menos 2s (obtido: ${deltaMs}ms)`
+	);
+	assert.strictEqual(waitsMs.length, 1, "A fila deve ter esperado uma vez, antes do 2º sticker");
+	assert(
+		waitsMs[0] >= 1950 && waitsMs[0] <= 3000,
+		`Espera decidida deve estar entre 2s e 3s (obtido: ${waitsMs[0]}ms)`
 	);
 	console.log("✓ Fila de espaçamento aleatório (2s a 3s) validada com sucesso");
 
