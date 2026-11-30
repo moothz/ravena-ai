@@ -10,6 +10,7 @@ import { membersWidget } from "./members.js";
 import { warningsWidget } from "./warnings.js";
 import { dossiersWidget } from "./dossiers.js";
 import { monitoringRulesWidget, occurrencesWidget } from "./monitoring.js";
+import { streamsWidget } from "./streams.js";
 
 const digits = (v) => v.replace(/\D/g, "");
 
@@ -139,16 +140,6 @@ function mutedCategories() {
 			text: "Toque numa categoria para os comandos dela pararem de responder no grupo."
 		}),
 		h("div", { class: "setting-control" }, wrap)
-	);
-}
-
-export function classicLink(anchor, label, hint, iconName) {
-	return h(
-		"a",
-		{ class: "link-row", href: `${location.pathname}?classic=1#${anchor}` },
-		icon(iconName),
-		h("span", {}, label, hint ? h("small", { text: hint }) : null),
-		icon("external")
 	);
 }
 
@@ -414,9 +405,9 @@ export const SECTIONS = [
 		id: "mais",
 		title: "Mais",
 		icon: "grid",
-		intro: "Automações, interações, jogos e ferramentas avançadas.",
-		paths: ["webhooks", "nicks"],
-		tools: [membersWidget, webhooksWidget, schedulesWidget, leaveWidget],
+		intro: "Automações, interações, jogos, membros, avisos de live, webhooks e mensagens agendadas.",
+		paths: ["webhooks", "nicks", "twitch", "kick", "youtube", "tiktok"],
+		tools: [membersWidget, streamsWidget, webhooksWidget, schedulesWidget, leaveWidget],
 		cards: [
 			{
 				title: "Automações",
@@ -546,8 +537,7 @@ export const SECTIONS = [
 					}
 				]
 			}
-		],
-		classic: [["acc-streams", "Avisos de live e vídeos", "Twitch, Kick, YouTube e TikTok", "tv"]]
+		]
 	}
 ];
 
@@ -568,27 +558,4 @@ export function allFields() {
 
 export function renderCards(section) {
 	return section.cards.map((c) => card(c.title, c.fields));
-}
-
-export function renderClassic(section) {
-	if (!section.classic) return null;
-	return h(
-		"section",
-		{ class: "card", "aria-label": "Ferramentas avançadas" },
-		h("div", { class: "card-head" }, h("h2", { text: "Ferramentas avançadas" })),
-		h(
-			"div",
-			{ class: "card-body" },
-			h("p", {
-				class: "field-hint",
-				style: "margin:0 0 10px",
-				text: "Estas ainda abrem no painel clássico, no mesmo link."
-			}),
-			h(
-				"div",
-				{ class: "links" },
-				section.classic.map((args) => classicLink(...args))
-			)
-		)
-	);
 }

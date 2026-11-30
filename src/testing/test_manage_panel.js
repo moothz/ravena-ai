@@ -15,6 +15,7 @@ const { COMMAND_LIMIT_BOUNDS, validateCommandLimits } = require("../utils/Comman
 const { WEBHOOK_BOUNDS, validateGroupWebhooks } = require("../utils/GroupWebhooks");
 const { NICK_BOUNDS } = require("../utils/GroupMembers");
 const GroupMonitoringService = require("../services/GroupMonitoringService");
+const { validateGroupStreams, addedStreamChannels } = require("../utils/GroupStreams");
 
 const GROUP_ID = "120363000000000099@g.us";
 const HOUR_MS = 60 * 60 * 1000;
@@ -308,6 +309,7 @@ async function testPanelPages() {
 			"/manage/warnings.js",
 			"/manage/dossiers.js",
 			"/manage/monitoring.js",
+			"/manage/streams.js",
 			"/manage/variables.json"
 		]) {
 			const res = await fetch(`${base}${mod}?v=abc`);
@@ -671,6 +673,155 @@ function testMonitoringMatchServer() {
 	console.log("OK: limites do monitoramento iguais no painel e no servidor");
 }
 
+function testStreamsMatchServer() {
+	const panel = panelConst("streams.js", "STREAMS");
+	const routes = fs.readFileSync(
+		path.join(__dirname, "../BotAPI/routes/managementRoutes.js"),
+		"utf8"
+	);
+	const fallback = routes.match(/LIMIT_STREAMS, 10\) \|\| (\d+)/);
+	assert.ok(fallback, "o servidor tem um limite padrão de canais");
+	assert.strictEqual(
+		panel.defaultLimit,
+		Number(fallback[1]),
+		"o painel usa o limite padrão do servidor"
+	);
+
+	const catalog = JSON.parse(
+		fs.readFileSync(path.join(__dirname, "../../public/manage/variables.json"), "utf8")
+	);
+	const system = fs.readFileSync(path.join(__dirname, "../StreamSystem.js"), "utf8");
+	const streamVars = catalog.variables.filter((v) => v.category === "stream");
+	assert.ok(
+		streamVars.some((v) => v.code === "{canal}"),
+		"o painel conhece {canal}"
+	);
+	for (const v of streamVars)
+		assert.ok(system.includes(`/${v.code}/g`), `${v.code} é trocada no aviso de live`);
+
+	const changes = {
+		twitch: [{ channel: " canaldaana ", onConfig: { media: [] } }],
+		tiktok: null
+	};
+	assert.strictEqual(validateGroupStreams(changes).valid, true);
+	assert.strictEqual(changes.twitch[0].channel, "canaldaana", "o nome do canal perde os espaços");
+	assert.deepStrictEqual(changes.tiktok, [], "lista nula vira vazia");
+	for (const [bad, why] of [
+		[{ twitch: "canal" }, "não é lista"],
+		[{ kick: [null] }, "canal nulo"],
+		[{ youtube: [{ channel: "" }] }, "sem nome"],
+		[{ youtube: [{ channel: "dois nomes" }] }, "com espaço"],
+		[{ twitch: [{ channel: "Ana" }, { channel: "ana" }] }, "repetido"]
+	])
+		assert.strictEqual(validateGroupStreams(bad).valid, false, why);
+
+	const future = new Date(Date.now() + HOUR_MS).toISOString();
+	assert.deepStrictEqual(
+		addedStreamChannels(
+			{ twitch: [{ channel: "Ana" }], youtube: [] },
+			{
+				twitch: [{ channel: "ana" }, { channel: "bia" }],
+				youtube: [{ channel: "pausado", pausedUntil: future }, { channel: "UCteste" }]
+			}
+		),
+		[
+			{ platform: "twitch", channel: "bia" },
+			{ platform: "youtube", channel: "UCteste" }
+		],
+		"só os canais novos e não pausados entram no monitor"
+	);
+	console.log("OK: avisos de live do painel seguem as regras do servidor");
+}
+
+async function testStreamRoutes() {
+	const expiresAt = new Date(Date.now() + HOUR_MS).toISOString();
+	const saved = [];
+	const subscribed = [];
+	let group = null;
+	const app = express();
+	app.use(express.json());
+	registerManagementRoutes({
+		app,
+		bots: [],
+		authenticateBasic: (req, res, next) => next(),
+		strictLimiter: (req, res, next) => next(),
+		generalLimiter: (req, res, next) => next(),
+		logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+		database: {
+			getGroup: async () => JSON.parse(JSON.stringify(group)),
+			getGroupByName: async () => null,
+			saveGroup: async (g) => saved.push(g)
+		},
+		readWebManagementToken: async (token) =>
+			token === "tok-ok" ? { groupId: GROUP_ID, botId: "bot-teste", expiresAt } : null
+	});
+	const monitorPath = require.resolve("../services/StreamMonitor");
+	const previousMonitor = require.cache[monitorPath];
+	require.cache[monitorPath] = {
+		id: monitorPath,
+		filename: monitorPath,
+		loaded: true,
+		exports: {
+			instance: {
+				isMonitoring: true,
+				subscribe: (channel, platform) => subscribed.push(`${platform}:${channel}`) > 0
+			}
+		}
+	};
+	const previousLimit = process.env.LIMIT_STREAMS;
+	process.env.LIMIT_STREAMS = "3";
+	const server = app.listen(0, "127.0.0.1");
+	await new Promise((resolve) => server.once("listening", resolve));
+	const root = `http://127.0.0.1:${server.address().port}`;
+	const opts = { validateStatus: () => true };
+	const update = (changes) =>
+		axios.post(`${root}/api/update-group`, { token: "tok-ok", groupId: GROUP_ID, changes }, opts);
+	const channel = (name) => ({
+		channel: name,
+		onConfig: { media: [{ type: "text", content: "oi" }] }
+	});
+	try {
+		const session = await axios.get(`${root}/api/validate-token?token=tok-ok`, opts);
+		assert.strictEqual(session.data.streamLimit, 3, "o painel recebe o limite de canais");
+
+		group = { id: GROUP_ID, name: "grupo-teste", twitch: [channel("ana"), channel("bia")] };
+		const over = await update({ youtube: [channel("UCum"), channel("UCdois")] });
+		assert.strictEqual(over.status, 400, "conta os canais de todas as plataformas");
+		assert.match(over.data.message, /até 3 canais/);
+		assert.strictEqual(saved.length, 0);
+
+		const ok = await update({ youtube: [channel("UCum")] });
+		assert.strictEqual(ok.status, 200);
+		assert.deepStrictEqual(subscribed, ["youtube:UCum"], "o canal novo entra no monitor na hora");
+
+		const edit = await update({ twitch: [channel("ana"), { ...channel("bia"), useAI: true }] });
+		assert.strictEqual(edit.status, 200);
+		assert.deepStrictEqual(subscribed, ["youtube:UCum"], "editar canal não inscreve de novo");
+
+		const bad = await update({ twitch: [channel("ana"), channel("ANA")] });
+		assert.strictEqual(bad.status, 400, "canal repetido é recusado");
+
+		group = {
+			id: GROUP_ID,
+			name: "grupo-teste",
+			kick: ["a", "b", "c", "d", "e"].map(channel)
+		};
+		const shrink = await update({ kick: ["a", "b", "c", "d"].map(channel) });
+		assert.strictEqual(shrink.status, 200, "grupo acima do limite consegue tirar canais");
+		const other = await update({ prefix: "#" });
+		assert.strictEqual(other.status, 200, "grupo acima do limite salva outras coisas");
+		const grow = await update({ kick: ["a", "b", "c", "d", "e", "f"].map(channel) });
+		assert.strictEqual(grow.status, 400, "grupo acima do limite não ganha canal");
+		console.log("OK: rotas contam o limite de canais e inscrevem os novos no monitor");
+	} finally {
+		if (previousMonitor) require.cache[monitorPath] = previousMonitor;
+		else delete require.cache[monitorPath];
+		if (previousLimit === undefined) delete process.env.LIMIT_STREAMS;
+		else process.env.LIMIT_STREAMS = previousLimit;
+		server.close();
+	}
+}
+
 async function main() {
 	testNormalize();
 	await testService();
@@ -683,6 +834,8 @@ async function main() {
 	await testMemberRoutes();
 	testMonitoringMatchServer();
 	await testMonitoringRoutes();
+	testStreamsMatchServer();
+	await testStreamRoutes();
 	await testPanelPages();
 	console.log("\nTodos os testes do painel novo passaram.");
 }
