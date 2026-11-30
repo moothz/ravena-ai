@@ -822,6 +822,25 @@ a {
 	background: var(--surface-2);
 }
 
+.sched-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 8px;
+	align-items: center;
+}
+
+.sched-row > div:has(.confirm-row) {
+	grid-column: 1 / -1;
+}
+
+.sched-row[data-tipo="fechar"] .cmd-item {
+	border-left: 3px solid var(--danger);
+}
+
+.sched-row[data-tipo="abrir"] .cmd-item {
+	border-left: 3px solid var(--ok);
+}
+
 .cmd-item[data-inactive] {
 	opacity: 0.6;
 }

@@ -97,6 +97,7 @@ function render() {
 	parts.push(...renderCards(section));
 	const classic = renderClassic(section);
 	if (classic) parts.push(classic);
+	for (const tool of section.tools || []) parts.push(tool());
 	main.replaceChildren(...parts);
 	paintNav();
 	document.title = `${section.title} · ${store.draft.name || "Grupo"} · Ravena`;
