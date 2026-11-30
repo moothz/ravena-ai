@@ -6,6 +6,7 @@ const { clampInteractCooldown } = require("../../utils/interactCooldown");
 const GrupoAgendamentos = require("../../commands/modules/GrupoAgendamentos");
 const { validateRegexFilter } = require("../../utils/RegexFilterValidator");
 const { validateCommandLimits } = require("../../utils/CommandLimits");
+const { validateGroupWebhooks, groupWebhookUrl } = require("../../utils/GroupWebhooks");
 const CommandDraftService = require("../../services/CommandDraftService");
 const { DraftRejected } = CommandDraftService;
 const {
@@ -191,7 +192,8 @@ function registerManagementRoutes(api) {
 				authorName: webManagementData.authorName,
 				groupId: webManagementData.groupId,
 				groupName: webManagementData.groupName,
-				expiresAt: webManagementData.expiresAt
+				expiresAt: webManagementData.expiresAt,
+				webhookUrl: groupWebhookUrl(webManagementData.botId, webManagementData.groupId)
 			});
 		} catch (error) {
 			api.logger.error("Error validating token:", error);
@@ -612,6 +614,14 @@ function registerManagementRoutes(api) {
 				changes.commandLimits = validation.limits;
 			}
 
+			if (changes.webhooks !== undefined) {
+				const validation = validateGroupWebhooks(changes.webhooks);
+				if (!validation.valid) {
+					return res.status(400).json({ success: false, message: validation.error });
+				}
+				changes.webhooks = validation.webhooks;
+			}
+
 			if (changes.roleta !== undefined && changes.roleta !== null) {
 				try {
 					const timeoutTime = Number(changes.roleta.timeoutTime);
@@ -655,6 +665,10 @@ function registerManagementRoutes(api) {
 
 			if (api.eventHandler && typeof api.eventHandler.loadGroups === "function") {
 				api.eventHandler.loadGroups();
+			}
+
+			if (changes.webhooks !== undefined && typeof api.reloadWebhooks === "function") {
+				await api.reloadWebhooks();
 			}
 
 			return res.json({ success: true });
