@@ -53,6 +53,7 @@ const {
 // Rotas modulares
 const { registerIndexRoutes } = require("./BotAPI/routes/indexRoutes");
 const { registerInstancesRoutes } = require("./BotAPI/routes/instancesRoutes");
+const { registerAccountRoutes } = require("./BotAPI/routes/accountRoutes");
 const { registerManagementRoutes } = require("./BotAPI/routes/managementRoutes");
 const { registerServicesRoutes } = require("./BotAPI/routes/servicesRoutes");
 const { registerWebhooksRoutes } = require("./BotAPI/routes/webhooksRoutes");
@@ -367,6 +368,18 @@ class BotAPI {
 	 *    - GET  /analytics                         -> Dashboard analítico com dados de uso do bot
 	 *    - POST /api/games/fazenda/harvest         -> Webhook de colheita da API do Jardim (crédito de bônus)
 	 *    - GET  /api/games/fazenda/bonus/:userId   -> Bônus acumulados do jogador (rolls, tickets, iscas)
+	 *
+	 * 7. CONTAS DO HUB: src/BotAPI/routes/accountRoutes.js (cookie ravena_account, HttpOnly)
+	 *    - GET  /hub/entrar, /hub/conta            -> Páginas de entrar/criar conta e da conta
+	 *    - POST /api/account/claim                 -> Diz de quem é o código do !hub (sem consumir)
+	 *    - POST /api/account/register              -> Cria conta (e vincula a plataforma do código)
+	 *    - POST /api/account/login                 -> Entra (e vincula a plataforma do código)
+	 *    - POST /api/account/reset                 -> Troca a senha com o código de uma plataforma vinculada
+	 *    - POST /api/account/logout                -> Encerra a sessão
+	 *    - GET  /api/account/me                    -> Usuário e plataformas (número mascarado)
+	 *    - POST /api/account/password              -> Troca a senha com a senha atual
+	 *    - POST /api/account/link                  -> Vincula a plataforma do código à conta aberta
+	 *    - POST /api/account/unlink                -> Desvincula uma plataforma
 	 */
 	setupRoutes() {
 		// OpenTelemetry: toda rota com :userId / :groupId grava o ID no span da requisição
@@ -391,6 +404,7 @@ class BotAPI {
 		registerEventsRoutes(this);
 		registerEconomyRoutes(this);
 		registerAdminRoutes(this);
+		registerAccountRoutes(this);
 
 		// Middleware global de tratamento de erros para rotas da API
 		this.app.use((err, req, res, next) => {

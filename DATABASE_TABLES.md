@@ -242,6 +242,59 @@ Banco dedicado a comandos customizados criados por admins de grupos.
 
 ---
 
+## 🔐 accounts.db
+
+Contas do hub (`src/services/AccountService.js`). Senha só como hash `scrypt`, token de sessão e código do `!hub` só como SHA-256.
+
+### `accounts`
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `id` | TEXT PK | UUID da conta |
+| `username` | TEXT UNIQUE | Usuário, `[a-z0-9_]{3,20}` |
+| `password_hash` | TEXT | `scrypt$N$r$p$sal$hash` |
+| `created_at` / `updated_at` / `last_login_at` | INTEGER | ms |
+
+### `account_identities`
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `platform` | TEXT PK | `whatsapp`, `telegram` ou `discord` |
+| `platform_id` | TEXT PK | Número (só dígitos) ou ID da plataforma |
+| `account_id` | TEXT | Conta dona. Uma plataforma de cada tipo por conta |
+| `linked_at` | INTEGER | ms |
+
+O vínculo da conta e o do `!vincular` são o mesmo: com WhatsApp e Telegram/Discord na mesma conta, o serviço grava o par em `linked_accounts.db`, que é o que os jogos consultam. Um par que já existia no `!vincular` entra na conta quando o WhatsApp ou a outra plataforma entra, e o `!vincular`/`!desvincular` também põem e tiram a plataforma da conta. Criar conta exige o link do `!hub` (pelo menos um vínculo), e o último vínculo não sai.
+
+### `account_sessions`
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `token_hash` | TEXT PK | SHA-256 do token do cookie `ravena_account` |
+| `account_id` | TEXT | Conta |
+| `created_at` / `last_seen_at` / `expires_at` | INTEGER | Sessão de 14 dias, renovada no uso |
+
+### `account_codes`
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `code_hash` | TEXT PK | SHA-256 do código do link do `!hub` (uso único, 10 minutos) |
+| `platform` / `platform_id` | TEXT | Quem pediu o link |
+| `created_at` / `expires_at` | INTEGER | ms |
+
+### `account_ips`
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `account_id` | TEXT PK | Conta |
+| `ip` | TEXT PK | IP do acesso: `CF-Connecting-IP` da Cloudflare ou, sem ele, `req.ip` |
+| `first_seen_at` / `last_seen_at` | INTEGER | ms. Linhas sem acesso há 180 dias são apagadas |
+| `hits` | INTEGER | Acessos, contando no máximo um a cada 10 minutos |
+
+Registro de acesso para a segurança da conta. O IP nunca vai para log nem telemetria.
+
+---
+
 ## 📊 load_reports.db
 
 Métricas de performance do bot por período.

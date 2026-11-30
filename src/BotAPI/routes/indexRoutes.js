@@ -86,9 +86,9 @@ function setStaticCacheHeaders(res, filePath) {
 
 const STATIC_OPTIONS = { maxAge: "1d", etag: true, setHeaders: setStaticCacheHeaders };
 
-/** Arquivo .js/.css/.json de public/admin/ ou public/manage/ (inclusive subpastas)? */
+/** Arquivo .js/.css/.json de public/admin/, public/manage/ ou public/hub/ (inclusive subpastas)? */
 const isPanelModule = (filePath) =>
-	/^(admin|manage)[\\/].+\.(js|css|json)$/.test(path.relative(PUBLIC_DIR, filePath));
+	/^(admin|manage|hub)[\\/].+\.(js|css|json)$/.test(path.relative(PUBLIC_DIR, filePath));
 
 /**
  * Telas antigas de admin que já têm área nativa no /admin: caminho canônico → rota interna

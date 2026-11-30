@@ -1,0 +1,157 @@
+.hub-main {
+	max-width: 460px;
+	margin: 0 auto;
+	padding: 24px 16px 48px;
+	outline: none;
+}
+
+.hub-main h1 {
+	margin: 0 0 6px;
+	font-size: 24px;
+	line-height: 1.25;
+}
+
+.hub-main .lead {
+	margin: 0 0 20px;
+	color: var(--muted);
+}
+
+.tabs {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 4px;
+	padding: 4px;
+	margin-bottom: 16px;
+	border-radius: var(--radius);
+	background: var(--surface);
+	border: 1px solid var(--line);
+}
+
+.tabs button {
+	min-height: var(--touch);
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--muted);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.tabs button[aria-selected="true"] {
+	background: var(--primary-soft);
+	color: var(--primary);
+}
+
+.auth-form .btn-primary {
+	width: 100%;
+	margin-top: 4px;
+}
+
+.pass-wrap {
+	position: relative;
+}
+
+.pass-wrap .input {
+	padding-right: 56px;
+}
+
+.pass-wrap button {
+	position: absolute;
+	right: 2px;
+	top: 2px;
+	bottom: 2px;
+	width: var(--touch);
+	border: 0;
+	background: none;
+	color: var(--muted);
+	cursor: pointer;
+}
+
+.link-btn {
+	display: block;
+	margin: 14px auto 0;
+	padding: 10px;
+	min-height: var(--touch);
+	border: 0;
+	background: none;
+	color: var(--primary);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.identity {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 0;
+	border-top: 1px solid var(--line);
+}
+
+.identity:first-child {
+	border-top: 0;
+}
+
+.identity .grow {
+	min-width: 0;
+}
+
+.identity small {
+	display: block;
+	color: var(--muted);
+}
+
+.platform-dot {
+	display: grid;
+	place-items: center;
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	font-weight: 700;
+	flex: none;
+}
+
+.platform-dot[data-p="whatsapp"] {
+	background: rgba(37, 211, 102, 0.15);
+	color: #25d366;
+}
+
+.platform-dot[data-p="telegram"] {
+	background: rgba(42, 171, 238, 0.15);
+	color: #2aabee;
+}
+
+.platform-dot[data-p="discord"] {
+	background: rgba(88, 101, 242, 0.18);
+	color: #8f99ff;
+}
+
+.steps {
+	margin: 0;
+	padding-left: 20px;
+	color: var(--muted);
+	font-size: 14px;
+}
+
+.steps li {
+	margin: 4px 0;
+}
+
+.steps code {
+	color: var(--fg);
+}
+
+.identity {
+	flex-wrap: wrap;
+}
+
+.identity > div:last-child {
+	margin-left: auto;
+}
+
+.identity > div:last-child:has(.confirm-row) {
+	flex-basis: 100%;
+}
+
+.toasts {
+	bottom: calc(16px + var(--safe-bottom));
+}

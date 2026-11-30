@@ -6,10 +6,31 @@ const Database = require("../utils/Database");
 const Logger = require("../utils/Logger");
 const AccountLinkService = require("../services/AccountLinkService");
 const PvSafetyService = require("../services/PvSafetyService");
+const AccountModule = require("../services/AccountService");
 
 const logger = new Logger("account-link-commands");
 const database = Database.getInstance();
 const accountLinkService = AccountLinkService.getInstance();
+
+async function syncHubLink(platform, platformId, whatsappId) {
+	try {
+		return await AccountModule.getInstance().onPlatformLinked(platform, platformId, whatsappId);
+	} catch (error) {
+		logger.error("Erro ao levar o vínculo para a conta do hub:", error);
+		return null;
+	}
+}
+
+async function syncHubUnlink(pairs) {
+	for (const [platform, platformId] of pairs) {
+		if (!platformId) continue;
+		try {
+			await AccountModule.getInstance().onPlatformUnlinked(platform, platformId);
+		} catch (error) {
+			logger.error("Erro ao tirar o vínculo da conta do hub:", error);
+		}
+	}
+}
 
 /**
  * Comando para gerar código no WhatsApp PV ou vincular conta no Telegram/Discord
@@ -109,6 +130,8 @@ async function vincularCommand(bot, message, args, group) {
 			});
 		}
 
+		const hubUser = await syncHubLink(platformCode, platformAuthorId, result.whatsappId);
+
 		// Notifica WhatsApp em background (se houver bot de WhatsApp conectado)
 		try {
 			const waBots = (database.botInstances || []).filter(
@@ -141,7 +164,7 @@ async function vincularCommand(bot, message, args, group) {
 
 		return new ReturnMessage({
 			chatId: responseChatId,
-			content: `✅ *Conta vinculada!*\n\nSua conta do **${platformName}** foi vinculada ao WhatsApp (*${result.whatsappId}*).\n\nA partir de agora, seus jogos, moedas, inventário e bônus de doador tão sincronizados automaticamente! 🎉`
+			content: `✅ *Conta vinculada!*\n\nSua conta do **${platformName}** foi vinculada ao WhatsApp (*${result.whatsappId}*).\n\nA partir de agora, seus jogos, moedas, inventário e bônus de doador tão sincronizados automaticamente! 🎉${hubUser ? `\n\n🔐 Também entrou na sua conta *@${hubUser}* do hub.` : ""}`
 		});
 	} catch (error) {
 		logger.error("Erro ao vincular conta no Telegram/Discord:", error);
@@ -193,6 +216,7 @@ async function desvincularCommand(bot, message, args, group) {
 			}
 
 			await accountLinkService.unlinkWhatsApp(whatsappId, platformArg);
+			await syncHubUnlink([[platformArg, links[platformArg]]]);
 			return new ReturnMessage({
 				chatId: message.author,
 				content: `✅ Conta do **${platformArg.toUpperCase()}** desvinculada do seu WhatsApp!`
@@ -200,6 +224,7 @@ async function desvincularCommand(bot, message, args, group) {
 		}
 
 		await accountLinkService.unlinkWhatsApp(whatsappId);
+		await syncHubUnlink(Object.entries(links));
 		return new ReturnMessage({
 			chatId: message.author,
 			content:
@@ -221,6 +246,7 @@ async function desvincularCommand(bot, message, args, group) {
 	}
 
 	await accountLinkService.unlink(platformCode, platformAuthorId);
+	await syncHubUnlink([[platformCode, platformAuthorId]]);
 	return new ReturnMessage({
 		chatId: responseChatId,
 		content: `✅ Sua conta do **${platformName}** foi desvinculada do WhatsApp (*${linkedWa}*)!`

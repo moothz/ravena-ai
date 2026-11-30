@@ -148,6 +148,18 @@ Abaixo está a lista detalhada de todos os módulos e comandos da Ravena baseado
 ## 🛠️ Comandos Comuns e Módulos de Funções
 Estes comandos e utilitários são carregados dinamicamente e podem ser usados por qualquer membro (salvo indicação contrária).
 
+### 📁 Módulo: `HubCommands.js`
+**Sobre:** Conta da pessoa na Ravena (usuário e senha), usada no hub para juntar WhatsApp, Telegram e Discord
+
+**Tags:** `conta,login,senha,hub,cadastro,vincular,esqueci a senha`
+
+**Detalhes Técnicos:** Gera um link pessoal de uso único (10 minutos) para `/hub/entrar`. Por ele a pessoa cria a conta, entra ou troca a senha esquecida, e a plataforma de onde pediu fica vinculada. O link só vai no privado.
+
+#### Comandos:
+- **`!hub`**: Manda no privado o link para criar ou entrar na conta da Ravena (também serve para recuperar a senha)
+  - *Categoria:* geral
+  - *Uso/Exemplos:* `!hub`, `!conta`
+
 ### 📁 Módulo: `AICommands.js`
 **Sobre:** Integração com modelos de Inteligência Artificial para conversação e execução inteligente de comandos
 

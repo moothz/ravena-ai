@@ -193,7 +193,34 @@ class AccountLinkService {
 		}
 
 		const whatsappId = String(row.whatsapp_id).replace(/\D/g, "");
+		await this.storeLink(cleanPlatform, cleanPlatformId, whatsappId, now);
 
+		// Remove o código consumido (uso único)
+		await this.database.dbRun(this.DB_NAME, "DELETE FROM link_codes WHERE code = ?", [cleanCode]);
+
+		this.logger.info(
+			`Conta vinculada com sucesso: [${cleanPlatform}] ${cleanPlatformId} <-> [whatsapp] ${whatsappId}`
+		);
+
+		return {
+			success: true,
+			whatsappId,
+			platform: cleanPlatform,
+			platformId: cleanPlatformId
+		};
+	}
+
+	async linkDirect(platform, platformId, whatsappId) {
+		const cleanPlatform = String(platform).toLowerCase().trim();
+		const cleanPlatformId = String(platformId).split("@")[0].trim();
+		const cleanWaId = String(whatsappId).replace(/\D/g, "");
+		if (!cleanPlatform || !cleanPlatformId || !cleanWaId) return false;
+		if (this.platformToWa.get(`${cleanPlatform}:${cleanPlatformId}`) === cleanWaId) return true;
+		await this.storeLink(cleanPlatform, cleanPlatformId, cleanWaId, Date.now());
+		return true;
+	}
+
+	async storeLink(cleanPlatform, cleanPlatformId, whatsappId, now) {
 		// Remove vínculo anterior se esta conta da plataforma já estava vinculada a outro whatsapp
 		const previousWa = this.platformToWa.get(`${cleanPlatform}:${cleanPlatformId}`);
 		if (previousWa) {
@@ -220,20 +247,6 @@ class AccountLinkService {
 		// Atualiza cache em memória
 		this.platformToWa.set(`${cleanPlatform}:${cleanPlatformId}`, whatsappId);
 		this.waToPlatform.set(`${cleanPlatform}:${whatsappId}`, cleanPlatformId);
-
-		// Remove o código consumido (uso único)
-		await this.database.dbRun(this.DB_NAME, "DELETE FROM link_codes WHERE code = ?", [cleanCode]);
-
-		this.logger.info(
-			`Conta vinculada com sucesso: [${cleanPlatform}] ${cleanPlatformId} <-> [whatsapp] ${whatsappId}`
-		);
-
-		return {
-			success: true,
-			whatsappId,
-			platform: cleanPlatform,
-			platformId: cleanPlatformId
-		};
 	}
 
 	/**
