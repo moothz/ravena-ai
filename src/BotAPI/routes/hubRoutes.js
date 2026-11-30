@@ -4,6 +4,7 @@ const path = require("path");
 const { requireSameOriginJson } = require("../middleware/security");
 const AccountModule = require("../../services/AccountService");
 const HubOverviewModule = require("../../services/HubOverviewService");
+const HubGroupsModule = require("../../services/HubGroupsService");
 const { createRequireSession, failWith, maskIdentity } = require("./accountRoutes");
 const AccountJobModule = require("../../services/AccountJobService");
 const telemetry = require("../../telemetry");
@@ -42,10 +43,11 @@ function gameUserOf(identities) {
 	return (wa || identities[0])?.platformId || null;
 }
 
-function registerHubRoutes(api, { service, overview, openers, jobs } = {}) {
+function registerHubRoutes(api, { service, overview, openers, jobs, groups } = {}) {
 	const { app } = api;
 	const accounts = () => service || AccountModule.getInstance();
 	const hub = () => overview || HubOverviewModule.getInstance();
+	const hubGroups = () => groups || HubGroupsModule.getInstance();
 	const jobService = () => jobs || AccountJobModule.getInstance();
 	const open = openers || defaultOpeners();
 	const fail = failWith(api);
@@ -83,6 +85,47 @@ function registerHubRoutes(api, { service, overview, openers, jobs } = {}) {
 			return fail(res, err);
 		}
 	});
+
+	app.get("/api/hub/groups", api.generalLimiter, requireSession, async (req, res) => {
+		try {
+			const identities = await accounts().identities(req.account.accountId);
+			const list = await hubGroups().list(identities.map((i) => i.platformId));
+			res.setHeader("Cache-Control", "no-store");
+			return res.json({ groups: list });
+		} catch (err) {
+			return fail(res, err);
+		}
+	});
+
+	app.post(
+		"/api/hub/groups/open",
+		api.strictLimiter,
+		requireSameOriginJson,
+		requireSession,
+		async (req, res) => {
+			try {
+				const groupId = String(req.body?.groupId || "");
+				const identities = await accounts().identities(req.account.accountId);
+				const result = await hubGroups().open(
+					identities.map((i) => i.platformId),
+					groupId,
+					req.account.username
+				);
+				if (result.error === "not_admin")
+					throw new AccountError("not_admin", "Você não é mais administrador desse grupo.", 403);
+				if (result.error)
+					throw new AccountError(
+						"group_unavailable",
+						"Esse grupo não está na sua lista. Mande !g-painel nele de novo.",
+						404
+					);
+				res.setHeader("Cache-Control", "no-store");
+				return res.json({ url: withHubFlag(result.url) });
+			} catch (err) {
+				return fail(res, err);
+			}
+		}
+	);
 
 	app.get("/api/hub/actions", api.generalLimiter, requireSession, async (req, res) => {
 		try {

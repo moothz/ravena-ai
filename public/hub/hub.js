@@ -823,6 +823,41 @@ const fmt = (n) => NUMBER.format(Number(n) || 0);
 const short = (n) => (Math.abs(Number(n) || 0) >= 1e6 ? COMPACT.format(Number(n)) : fmt(n));
 const plural = (n, one, many) => `${fmt(n)} ${Number(n) === 1 ? one : many}`;
 
+function duration(seconds) {
+	const s = Math.max(0, Math.round(Number(seconds) || 0));
+	if (s < 60) return `${s}s`;
+	const m = Math.round(s / 60);
+	if (m < 60) return `${m} ${m === 1 ? "minuto" : "minutos"}`;
+	const hrs = Math.floor(m / 60);
+	const rest = m % 60;
+	return rest ? `${hrs}h${String(rest).padStart(2, "0")}` : `${hrs}h`;
+}
+
+const RARITY_NAMES = {
+	COMMON: "Comum",
+	UNCOMMON: "Incomum",
+	RARE: "Raro",
+	EPIC: "Épico",
+	LEGENDARY: "Lendário"
+};
+
+function marryText(list) {
+	if (!list?.length) return null;
+	const ready = list.filter((r) => !r.exhausted && !r.readyInSeconds);
+	const waiting = list.filter((r) => !r.exhausted && r.readyInSeconds);
+	const spent = list.filter((r) => r.exhausted);
+	const parts = [];
+	if (ready.length)
+		parts.push(`Casar agora: ${ready.map((r) => RARITY_NAMES[r.rarity] || r.rarity).join(", ")}`);
+	if (waiting.length)
+		parts.push(
+			`Esperando: ${waiting.map((r) => `${RARITY_NAMES[r.rarity] || r.rarity} ${duration(r.readyInSeconds)}`).join(", ")}`
+		);
+	if (spent.length)
+		parts.push(`Limite do dia: ${spent.map((r) => RARITY_NAMES[r.rarity] || r.rarity).join(", ")}`);
+	return parts.join(" · ");
+}
+
 const SOURCE_NAMES = {
 	banco: "RavenaBank",
 	pesca: "Pesca",
@@ -834,6 +869,13 @@ const SOURCE_NAMES = {
 };
 
 const APPS = [
+	{
+		id: "grupos",
+		name: "Meus grupos",
+		img: "/os/img/icons/community.png",
+		groups: true,
+		hint: "Grupos que você administra"
+	},
 	{
 		id: "banco",
 		name: "RavenaBank",
@@ -873,7 +915,8 @@ const APPS = [
 function appCard(app, overview) {
 	const down = (overview.unavailable || []).includes(app.id);
 	const value = app.stat(overview);
-	const statText = value || (down ? "Fora do ar agora" : app.href ? null : "Ainda sem dados");
+	const noStat = app.menu || app.groups;
+	const statText = value || (down ? "Fora do ar agora" : noStat ? null : "Ainda sem dados");
 	const stat = statText
 		? h("span", { class: `app-stat${value ? "" : " app-stat-empty"}`, text: statText })
 		: null;
@@ -888,6 +931,7 @@ function appCard(app, overview) {
 		)
 	];
 	if (app.menu) return menuCard(app, body);
+	if (app.groups) return groupsCard(app, body);
 	const button = h("button", { type: "button", class: "app-card" }, ...body);
 	let opening = false;
 	const previousStat = stat?.textContent;
@@ -918,6 +962,114 @@ function appCard(app, overview) {
 	return button;
 }
 
+function popupSlot(button, menu) {
+	const slot = h("div", { class: "app-slot" }, button, menu);
+	const set = (open) => {
+		menu.hidden = !open;
+		button.setAttribute("aria-expanded", String(open));
+		return open;
+	};
+	document.addEventListener("click", (e) => {
+		if (!slot.contains(e.target)) set(false);
+	});
+	slot.addEventListener("keydown", (e) => {
+		if (e.key === "Escape") {
+			set(false);
+			button.focus();
+		}
+	});
+	window.addEventListener("pageshow", () => set(false));
+	return { slot, set };
+}
+
+function groupsCard(app, body) {
+	const button = h(
+		"button",
+		{ type: "button", class: "app-card", "aria-expanded": "false", "aria-haspopup": "true" },
+		...body
+	);
+	const menu = h("div", { class: "submenu", hidden: true });
+	const { slot, set } = popupSlot(button, menu);
+	let loaded = false;
+	let opening = false;
+
+	const open = async (group, row) => {
+		if (opening) return;
+		opening = true;
+		row.setAttribute("aria-busy", "true");
+		try {
+			const res = await call("POST", "/api/hub/groups/open", { groupId: group.id });
+			location.assign(res.url);
+		} catch (err) {
+			if (err.status === 401) return location.replace("/hub/entrar");
+			toast(err.message, "error");
+			if (err.status === 403) load(true);
+			row.removeAttribute("aria-busy");
+			opening = false;
+		}
+	};
+	window.addEventListener("pageshow", () => {
+		opening = false;
+		for (const r of menu.querySelectorAll("[aria-busy]")) r.removeAttribute("aria-busy");
+	});
+
+	const paint = (groups) => {
+		if (!groups.length) {
+			menu.replaceChildren(
+				h("p", {
+					class: "submenu-note",
+					text: "Todos os grupos que você usar !g-painel irão aparecer aqui!"
+				})
+			);
+			return;
+		}
+		const rows = groups.map((g) => {
+			const row = h("button", { type: "button", role: "menuitem", class: "submenu-item" }, g.name);
+			row.dataset.name = g.name.toLowerCase();
+			row.addEventListener("click", () => open(g, row));
+			return row;
+		});
+		const list = h("div", { class: "submenu-list" }, rows);
+		const parts = [];
+		if (groups.length > 6) {
+			const search = h("input", {
+				type: "search",
+				class: "input submenu-search",
+				placeholder: "Buscar grupo…",
+				"aria-label": "Buscar grupo"
+			});
+			search.addEventListener("input", () => {
+				const q = search.value.trim().toLowerCase();
+				for (const r of rows) r.hidden = Boolean(q) && !r.dataset.name.includes(q);
+			});
+			parts.push(search);
+		}
+		parts.push(list);
+		menu.replaceChildren(...parts);
+	};
+
+	const load = async (force = false) => {
+		if (loaded && !force) return;
+		menu.replaceChildren(h("p", { class: "submenu-note", text: "Buscando seus grupos…" }));
+		try {
+			const res = await call("GET", "/api/hub/groups");
+			loaded = true;
+			paint(res.groups || []);
+		} catch (err) {
+			if (err.status === 401) return location.replace("/hub/entrar");
+			loaded = false;
+			menu.replaceChildren(
+				h("p", { class: "submenu-note", text: "Não consegui buscar agora. Tente de novo." })
+			);
+		}
+	};
+
+	button.addEventListener("click", () => {
+		if (set(menu.hidden)) load();
+	});
+	return slot;
+}
+
 function menuCard(app, body) {
 	const button = h(
 		"button",
@@ -939,22 +1091,8 @@ function menuCard(app, body) {
 			)
 		)
 	);
-	const slot = h("div", { class: "app-slot" }, button, menu);
-	const set = (open) => {
-		menu.hidden = !open;
-		button.setAttribute("aria-expanded", String(open));
-	};
+	const { slot, set } = popupSlot(button, menu);
 	button.addEventListener("click", () => set(menu.hidden));
-	document.addEventListener("click", (e) => {
-		if (!slot.contains(e.target)) set(false);
-	});
-	slot.addEventListener("keydown", (e) => {
-		if (e.key === "Escape") {
-			set(false);
-			button.focus();
-		}
-	});
-	window.addEventListener("pageshow", () => set(false));
 	return slot;
 }
 
@@ -1102,34 +1240,37 @@ function gamesCard(o) {
 	const rows = [];
 	if (o.waifuletes) {
 		const w = o.waifuletes;
+		const lines = [
+			`${plural(w.harem, "personagem", "personagens")} no harém · ${plural(w.soulmates, "alma gêmea", "almas gêmeas")} · ${fmt(w.wishlist)} na wishlist`
+		];
+		if (w.rolls) {
+			lines.push(
+				`${fmt(w.rolls.available)}/${fmt(w.rolls.max)} rolls${w.rolls.fullInSeconds ? ` · cheio em ${duration(w.rolls.fullInSeconds)}` : ""}`
+			);
+		}
+		const marry = marryText(w.marry);
+		if (marry) lines.push(marry);
 		rows.push(
 			h(
 				"div",
 				{ class: "game-row" },
 				h("strong", { text: "Waifuletes" }),
-				h("p", {
-					text: `${plural(w.harem, "personagem", "personagens")} no harém · ${plural(w.soulmates, "alma gêmea", "almas gêmeas")} · ${fmt(w.wishlist)} na wishlist`
-				}),
-				w.favorites.length
-					? h(
-							"ul",
-							{ class: "chips", "aria-label": "Favoritos" },
-							w.favorites.map((name) => h("li", { text: name }))
-						)
-					: null
+				lines.map((text) => h("p", { text }))
 			)
 		);
 	}
 	if (o.jardim) {
 		const j = o.jardim;
+		const lines = [
+			`${plural(j.planted, "planta", "plantas")} no chão · ${plural(j.ready, "pronta", "prontas")} para colher · ${plural(j.harvested, "colheita", "colheitas")} no total`
+		];
+		if (j.nextPlantSeconds) lines.push(`${duration(j.nextPlantSeconds)} até nascer alguma planta`);
 		rows.push(
 			h(
 				"div",
 				{ class: "game-row" },
-				h("strong", { text: j.name || "Jardim das Sombras" }),
-				h("p", {
-					text: `${plural(j.planted, "planta", "plantas")} no chão · ${plural(j.ready, "pronta", "prontas")} para colher · ${plural(j.harvested, "colheita", "colheitas")} no total`
-				})
+				h("strong", { text: `JDS - ${j.name || "sua fazenda"}` }),
+				lines.map((text) => h("p", { text }))
 			)
 		);
 	}

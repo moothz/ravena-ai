@@ -217,7 +217,6 @@ body[data-page="hub"] .hub-main {
 	transform: translateY(-1px);
 }
 
-
 .app-card[aria-busy="true"] {
 	cursor: progress;
 	border-color: var(--primary);
@@ -374,7 +373,7 @@ body[data-page="hub"] .card {
 
 @media (min-width: 720px) {
 	.app-grid {
-		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-template-columns: repeat(5, minmax(0, 1fr));
 	}
 
 	.stat-grid {
@@ -593,4 +592,53 @@ body[data-page="hub"] .card {
 	color: var(--muted);
 	font-size: 22px;
 	cursor: pointer;
+}
+
+.submenu-note {
+	margin: 0;
+	padding: 10px 12px;
+	color: var(--muted);
+	font-size: 14px;
+}
+
+.submenu-list {
+	display: flex;
+	flex-direction: column;
+	max-height: 50vh;
+	overflow-y: auto;
+}
+
+.submenu-item {
+	display: flex;
+	align-items: center;
+	min-height: var(--touch);
+	padding: 0 12px;
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--fg);
+	font: inherit;
+	font-weight: 600;
+	text-align: left;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.submenu-item[hidden] {
+	display: none;
+}
+
+.submenu-item:hover,
+.submenu-item:focus-visible {
+	background: var(--primary-soft);
+	color: var(--primary);
+}
+
+.submenu-item[aria-busy="true"] {
+	cursor: progress;
+	color: var(--primary);
+}
+
+.submenu-search {
+	margin-bottom: 6px;
 }

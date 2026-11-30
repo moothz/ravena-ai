@@ -61,9 +61,48 @@ function defaultSources() {
 				throw err;
 			}
 		},
+		waifuCooldowns: async (userId) => {
+			try {
+				const { data } = await axios.get(
+					`${waifuBase()}/user/${encodeURIComponent(userId)}/cooldowns`,
+					{ headers: waifuHeaders(), timeout: SOURCE_TIMEOUT_MS }
+				);
+				return data?.data || null;
+			} catch (err) {
+				if (err.response?.status === 404) return null;
+				throw err;
+			}
+		},
 		farm: (userId) => jardim().getStatus(userId),
 		facts: (userId) => require("./MemoryService").getInstance().factsForUser(userId)
 	};
+}
+
+const RARITIES = ["COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY"];
+
+/** Segundos até a próxima planta ficar pronta (null se nada está crescendo). */
+function nextPlantSeconds(slots) {
+	const waits = slots
+		.filter((x) => x.plantId && x.stage !== "ready" && x.stage !== "withered")
+		.map((x) => Number(x.remainingSecondsToHarvest))
+		.filter((n) => Number.isFinite(n) && n > 0);
+	return waits.length ? Math.min(...waits) : null;
+}
+
+/** Casamento por raridade: quais podem casar agora e quanto falta para as outras. */
+function marryByRarity(claim, daily) {
+	if (!claim?.byRarity) return null;
+	return RARITIES.filter((r) => claim.byRarity[r]).map((r) => {
+		const wait = claim.byRarity[r].active ? claim.byRarity[r].remainingSeconds || 0 : 0;
+		const day = daily?.byRarity?.[r];
+		const exhausted = day ? day.canMarry === false : false;
+		return {
+			rarity: r,
+			readyInSeconds: wait,
+			exhausted,
+			remainingToday: day?.remaining ?? null
+		};
+	});
 }
 
 class HubOverviewService {
@@ -118,16 +157,18 @@ class HubOverviewService {
 		return telemetry.withSpan("hub overview", {}, async (span) => {
 			const s = this.src();
 			const failed = [];
-			const [account, fish, baits, slotsCoins, zinthos, profile, farm, facts] = await Promise.all([
-				this.settle("banco", () => s.bankAccount(userId), failed),
-				this.settle("pesca", () => s.fishTotals(userId), failed),
-				this.settle("iscas", () => s.baits(userId), failed),
-				this.settle("slots", () => s.slotsCoins(userId), failed),
-				this.settle("waifuletes", () => s.zinthos(userId), failed),
-				this.settle("waifuletes", () => s.waifuProfile(userId), failed),
-				this.settle("jardim", () => s.farm(userId), failed),
-				this.settle("fatos", () => s.facts(userId), failed)
-			]);
+			const [account, fish, baits, slotsCoins, zinthos, profile, cooldowns, farm, facts] =
+				await Promise.all([
+					this.settle("banco", () => s.bankAccount(userId), failed),
+					this.settle("pesca", () => s.fishTotals(userId), failed),
+					this.settle("iscas", () => s.baits(userId), failed),
+					this.settle("slots", () => s.slotsCoins(userId), failed),
+					this.settle("waifuletes", () => s.zinthos(userId), failed),
+					this.settle("waifuletes", () => s.waifuProfile(userId), failed),
+					this.settle("waifuletes", () => s.waifuCooldowns?.(userId), failed),
+					this.settle("jardim", () => s.farm(userId), failed),
+					this.settle("fatos", () => s.facts(userId), failed)
+				]);
 			const slots = Array.isArray(farm?.slots) ? farm.slots : [];
 			const result = {
 				bank: account ? { runas: Number(account.runas) || 0 } : null,
@@ -148,14 +189,19 @@ class HubOverviewService {
 								harem: profile?.haremCount ?? 0,
 								soulmates: profile?.soulmateCount ?? 0,
 								wishlist: profile?.wishlistCount ?? 0,
-								favorites: (profile?.favoriteCharacters || [])
-									.map((c) => c?.name)
-									.filter(Boolean)
-									.slice(0, 5)
+								rolls: cooldowns?.roll
+									? {
+											available: cooldowns.roll.availableRolls ?? 0,
+											max: cooldowns.roll.maxRolls ?? 0,
+											fullInSeconds: cooldowns.roll.fullRechargeSeconds ?? 0
+										}
+									: null,
+								marry: marryByRarity(cooldowns?.claim, cooldowns?.dailyMarry)
 							},
 				jardim: farm
 					? {
 							name: farm.farmName || null,
+							nextPlantSeconds: nextPlantSeconds(slots),
 							coins: farm.coins || 0,
 							planted: slots.filter((x) => x.plantId).length,
 							ready: slots.filter((x) => x.plantId && x.stage === "ready").length,

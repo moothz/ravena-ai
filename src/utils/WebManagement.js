@@ -1,6 +1,21 @@
 const Database = require("./Database");
 const Logger = require("./Logger");
 
+const SCHEMA = `
+      CREATE TABLE IF NOT EXISTS tokens (
+        token TEXT PRIMARY KEY,
+        group_id TEXT,
+        json_data TEXT
+      );
+      CREATE TABLE IF NOT EXISTS user_groups (
+        user_key TEXT NOT NULL,
+        group_id TEXT NOT NULL,
+        group_name TEXT,
+        last_used_at INTEGER NOT NULL,
+        PRIMARY KEY (user_key, group_id)
+      );
+    `;
+
 class WebManagement {
 	constructor() {
 		this.logger = new Logger("web-management");
@@ -8,16 +23,7 @@ class WebManagement {
 		this.DB_NAME = "web_management";
 
 		// Initialize Database
-		this.database.getSQLiteDb(
-			this.DB_NAME,
-			`
-      CREATE TABLE IF NOT EXISTS tokens (
-        token TEXT PRIMARY KEY,
-        group_id TEXT,
-        json_data TEXT
-      );
-    `
-		);
+		this.database.getSQLiteDb(this.DB_NAME, SCHEMA);
 
 		// Cleanup expired tokens periodically (every hour)
 		this.cleanupInterval = setInterval(() => this.cleanupExpiredTokens(), 60 * 60 * 1000);
@@ -80,12 +86,49 @@ class WebManagement {
 				"INSERT OR REPLACE INTO tokens (token, group_id, json_data) VALUES (?, ?, ?)",
 				[tokenData.token, tokenData.groupId, JSON.stringify(tokenData)]
 			);
+			await this.recordUserGroup(tokenData.requestNumber, tokenData.groupId, tokenData.groupName);
 			return true;
 		} catch (error) {
 			this.logger.error("Error saving token:", error);
 			return false;
 		}
 	}
+
+	/** Chave estável do usuário: só o número/ID antes de "@" ou ":". */
+	static userKey(userId) {
+		return String(userId || "")
+			.split("@")[0]
+			.split(":")[0]
+			.trim();
+	}
+
+	/** Guarda que a pessoa abriu o painel desse grupo (alimenta "Meus grupos" no hub). */
+	async recordUserGroup(userId, groupId, groupName) {
+		const key = WebManagement.userKey(userId);
+		if (!key || !groupId) return;
+		try {
+			await this.database.dbRun(
+				this.DB_NAME,
+				`INSERT INTO user_groups (user_key, group_id, group_name, last_used_at) VALUES (?, ?, ?, ?)
+				 ON CONFLICT(user_key, group_id) DO UPDATE SET group_name = excluded.group_name, last_used_at = excluded.last_used_at`,
+				[key, groupId, groupName || null, Date.now()]
+			);
+		} catch (error) {
+			this.logger.error("Error recording user group:", error);
+		}
+	}
+
+	async groupsForUsers(userIds) {
+		const keys = [...new Set((userIds || []).map(WebManagement.userKey).filter(Boolean))];
+		if (!keys.length) return [];
+		return this.database.dbAll(
+			this.DB_NAME,
+			`SELECT user_key, group_id, group_name, last_used_at FROM user_groups
+			 WHERE user_key IN (${keys.map(() => "?").join(",")}) ORDER BY last_used_at DESC`,
+			keys
+		);
+	}
 }
 
 module.exports = WebManagement;
+module.exports.SCHEMA = SCHEMA;

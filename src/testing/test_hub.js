@@ -10,6 +10,8 @@ const { AccountService } = require("../services/AccountService");
 const { registerAccountRoutes } = require("../BotAPI/routes/accountRoutes");
 const { registerHubRoutes, withHubFlag, gameUserOf } = require("../BotAPI/routes/hubRoutes");
 const MemoryService = require("../services/MemoryService");
+const WebManagement = require("../utils/WebManagement");
+const { HubGroupsService } = require("../services/HubGroupsService");
 
 const WA = "5511999990001";
 const TG = "700000001";
@@ -44,13 +46,36 @@ function fakeSources(overrides = {}) {
 			wishlistCount: 4,
 			favoriteCharacters: [{ name: "Personagem A" }, { name: "Personagem B" }]
 		}),
+		waifuCooldowns: track("cooldowns", {
+			roll: { availableRolls: 3, maxRolls: 9, fullRechargeSeconds: 1800 },
+			claim: {
+				byRarity: {
+					COMMON: { active: false, remainingSeconds: 0 },
+					UNCOMMON: { active: false, remainingSeconds: 0 },
+					RARE: { active: true, remainingSeconds: 600 },
+					EPIC: { active: false, remainingSeconds: 0 },
+					LEGENDARY: { active: false, remainingSeconds: 0 }
+				}
+			},
+			dailyMarry: {
+				byRarity: {
+					COMMON: { canMarry: true, remaining: 25 },
+					UNCOMMON: { canMarry: true, remaining: 19 },
+					RARE: { canMarry: true, remaining: 15 },
+					EPIC: { canMarry: false, remaining: 0 },
+					LEGENDARY: { canMarry: true, remaining: null }
+				}
+			}
+		}),
 		farm: track("farm", {
 			farmName: "Horta",
 			coins: 55,
 			stats: { totalHarvested: 40 },
 			slots: [
-				{ plantId: "p1", stage: "ready" },
-				{ plantId: "p2", stage: "growing" },
+				{ plantId: "p1", stage: "ready", remainingSecondsToHarvest: 0 },
+				{ plantId: "p2", stage: "growing", remainingSecondsToHarvest: 1920 },
+				{ plantId: "p3", stage: "growing", remainingSecondsToHarvest: 5000 },
+				{ plantId: "p4", stage: "withered", remainingSecondsToHarvest: 0 },
 				{ plantId: null, stage: "empty" }
 			]
 		}),
@@ -71,12 +96,20 @@ async function testOverview() {
 		harem: 12,
 		soulmates: 2,
 		wishlist: 4,
-		favorites: ["Personagem A", "Personagem B"]
+		rolls: { available: 3, max: 9, fullInSeconds: 1800 },
+		marry: [
+			{ rarity: "COMMON", readyInSeconds: 0, exhausted: false, remainingToday: 25 },
+			{ rarity: "UNCOMMON", readyInSeconds: 0, exhausted: false, remainingToday: 19 },
+			{ rarity: "RARE", readyInSeconds: 600, exhausted: false, remainingToday: 15 },
+			{ rarity: "EPIC", readyInSeconds: 0, exhausted: true, remainingToday: 0 },
+			{ rarity: "LEGENDARY", readyInSeconds: 0, exhausted: false, remainingToday: null }
+		]
 	});
 	assert.deepStrictEqual(o.jardim, {
 		name: "Horta",
+		nextPlantSeconds: 1920,
 		coins: 55,
-		planted: 2,
+		planted: 4,
 		ready: 1,
 		harvested: 40
 	});
@@ -198,7 +231,16 @@ async function testRoutes() {
 		logger: { error: () => {}, info: () => {}, warn: () => {} }
 	};
 	registerAccountRoutes(api, { service });
-	registerHubRoutes(api, { service, overview, openers });
+	const groupCalls = [];
+	const groups = {
+		list: async (ids) => {
+			groupCalls.push(["list", ids]);
+			return [{ id: "g1@g.us", name: "Grupo Um", lastUsedAt: 1 }];
+		},
+		open: async (ids, groupId) =>
+			groupId === "g1@g.us" ? { url: "/manage/TOKEN" } : { error: "not_admin" }
+	};
+	registerHubRoutes(api, { service, overview, openers, groups });
 	const server = await new Promise((resolve) => {
 		const s = app.listen(0, "127.0.0.1", () => resolve(s));
 	});
@@ -258,6 +300,17 @@ async function testRoutes() {
 		);
 		assert.strictEqual((await post("/api/hub/open", { app: "banco" })).status, 401);
 
+		assert.strictEqual((await fetch(`${base}/api/hub/groups`)).status, 401);
+		const gl = await fetch(`${base}/api/hub/groups`, { headers: { Cookie: cookie } });
+		assert.deepStrictEqual((await gl.json()).groups, [
+			{ id: "g1@g.us", name: "Grupo Um", lastUsedAt: 1 }
+		]);
+		assert.deepStrictEqual(groupCalls, [["list", [WA]]]);
+		const go = await post("/api/hub/groups/open", { groupId: "g1@g.us" }, { Cookie: cookie });
+		assert.strictEqual((await go.json()).url, "/manage/TOKEN?hub=1");
+		const gx = await post("/api/hub/groups/open", { groupId: "g2@g.us" }, { Cookie: cookie });
+		assert.strictEqual(gx.status, 403, "perdeu o admin: não abre");
+
 		const page = await fetch(`${base}/hub`);
 		assert.strictEqual(page.status, 200);
 		assert.match(await page.text(), /data-page="hub"/);
@@ -267,8 +320,83 @@ async function testRoutes() {
 	}
 }
 
+async function testGroups() {
+	const wm = Object.create(WebManagement.prototype);
+	wm.logger = { error: () => {}, info: () => {}, warn: () => {} };
+	wm.DB_NAME = "web_management";
+	wm.database = memoryDatabase();
+	wm.database.getSQLiteDb(wm.DB_NAME, WebManagement.SCHEMA);
+
+	await wm.saveToken({
+		token: "t1",
+		requestNumber: `${WA}@s.whatsapp.net`,
+		groupId: "g1@g.us",
+		groupName: "Grupo Um"
+	});
+	await wm.saveToken({
+		token: "t2",
+		requestNumber: `${WA}@s.whatsapp.net`,
+		groupId: "g2@g.us",
+		groupName: "Grupo Dois"
+	});
+	await wm.saveToken({
+		token: "t3",
+		requestNumber: "5511999990002@s.whatsapp.net",
+		groupId: "g3@g.us",
+		groupName: "De outro"
+	});
+
+	const admins = new Set([`g1@g.us|${WA}`, `g2@g.us|${WA}`]);
+	const groupsDb = {
+		g1: { id: "g1@g.us", name: "Grupo Um", botsInGroup: ["botx"] },
+		g2: { id: "g2@g.us", name: "Grupo Dois" },
+		g3: { id: "g3@g.us", name: "De outro" }
+	};
+	const database = {
+		getGroup: async (id) => Object.values(groupsDb).find((g) => g.id === id) || null,
+		getActiveBotIdForGroup: async () => "botx"
+	};
+	const adminUtils = {
+		isAdmin: async (user, group) => admins.has(`${group.id}|${String(user).split("@")[0]}`)
+	};
+	const service = new HubGroupsService({ store: wm, database, adminUtils, tokenMinutes: 30 });
+
+	let list = await service.list([WA]);
+	assert.deepStrictEqual(
+		list.map((g) => g.id).sort(),
+		["g1@g.us", "g2@g.us"],
+		"só os grupos da pessoa"
+	);
+
+	admins.delete(`g2@g.us|${WA}`);
+	list = await service.list([WA]);
+	assert.deepStrictEqual(
+		list.map((g) => g.id),
+		["g1@g.us"],
+		"quem perdeu o admin some da lista"
+	);
+
+	const lost = await service.open([WA], "g2@g.us", "hubber");
+	assert.strictEqual(lost.error, "not_admin");
+	const foreign = await service.open([WA], "g3@g.us", "hubber");
+	assert.strictEqual(foreign.error, "not_found", "grupo que não é da lista não abre");
+
+	const opened = await service.open([WA], "g1@g.us", "hubber");
+	assert.match(opened.url, /^\/manage\/[A-Za-z0-9]{32}$/);
+	const saved = wm.database.raw
+		.prepare("SELECT json_data FROM tokens WHERE token = ?")
+		.get(opened.url.split("/").pop());
+	const data = JSON.parse(saved.json_data);
+	assert.strictEqual(data.groupId, "g1@g.us");
+	assert.strictEqual(data.botId, "botx");
+	assert.ok(new Date(data.expiresAt) > new Date());
+	assert.deepStrictEqual(await service.list([]), []);
+	console.log("OK: Meus grupos lista o que a pessoa abriu e revalida o admin");
+}
+
 async function main() {
 	await testOverview();
+	await testGroups();
 	testHelpers();
 	await testFacts();
 	await testRoutes();
