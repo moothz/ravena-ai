@@ -291,7 +291,7 @@ O vínculo da conta e o do `!vincular` são o mesmo: com WhatsApp e Telegram/Dis
 | `first_seen_at` / `last_seen_at` | INTEGER | ms. Linhas sem acesso há 180 dias são apagadas |
 | `hits` | INTEGER | Acessos, contando no máximo um a cada 10 minutos |
 
-Serve para achar multi-conta: `docker exec ravena-ai node scripts/accounts-shared-ips.js` lista os IPs usados por mais de uma conta. O IP nunca vai para log nem telemetria.
+Registro de acesso para a segurança da conta. O IP nunca vai para log nem telemetria.
 
 ---
 
