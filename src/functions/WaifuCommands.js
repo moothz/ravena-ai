@@ -8171,6 +8171,76 @@ function formatWebUrl(rawUrl, path) {
  * @param {object} message
  * @returns {Promise<ReturnMessage>}
  */
+async function createWebPanelSession(userId, { groupId = null, userName = null } = {}) {
+	await ensureUser(userId, groupId, userName);
+
+	// Captura snapshot de inventário (pesca e fazenda) para o painel web
+	const inventorySnapshot = { fishes: [], buffs: [], farmItems: [] };
+	try {
+		const cleanUser = normalizeUserId(userId);
+		const pscData = await FishingGame.getUserData(cleanUser);
+		if (pscData) {
+			inventorySnapshot.fishes = (pscData.fishes || []).map((f) => ({
+				id: f.dbId ?? f.id,
+				name: f.name,
+				weight: f.weight,
+				isRare: Boolean(f.is_rare || f.isRare)
+			}));
+			inventorySnapshot.buffs = (pscData.buffs || []).map((b) => {
+				const bType = b.type || b.effect_type;
+				const buffMap = {
+					bait_on_trash: "Evita perder a isca ao pescar lixo",
+					rare_chance_boost: "Aumenta chance de peixe raro",
+					double_catch: "Pesca 2 peixes em 1 tentativa",
+					cooldown_reduction: "Reduz o tempo de espera",
+					guaranteed_weight: "Garante peso extra aos peixes",
+					inventory_slot: "Aumenta capacidade do inventário",
+					next_fish_bonus: "Bônus de peso no próximo peixe",
+					longer_cooldown: "Aumenta o tempo de espera",
+					remove_baits: "Perde iscas"
+				};
+				const bDesc = buffMap[bType] || "Buff permanente de pesca";
+				const uses = b.remainingUses ?? b.remaining_uses;
+				const descWithUses = uses ? `${bDesc} (${uses} uso${uses === 1 ? "" : "s"})` : bDesc;
+				return {
+					id: b.dbId ?? b.id,
+					originalName: b.originalName || b.original_name || bType || "Buff",
+					type: bType,
+					description: descWithUses,
+					remainingUses: uses,
+					value: b.value
+				};
+			});
+		}
+
+		const gardenInv = await jardimClient.getInventory(cleanUser).catch(() => null);
+		if (gardenInv && Array.isArray(gardenInv.items)) {
+			inventorySnapshot.farmItems = gardenInv.items.map((it) => ({
+				itemId: it.itemId,
+				name: it.name,
+				quantity: it.quantity,
+				type: it.type
+			}));
+		}
+	} catch (invErr) {
+		logger.warn("Falha ao capturar inventário para o painel web:", invErr.message);
+	}
+
+	const { data } = await api.post("/user/session", {
+		userId,
+		inventory: inventorySnapshot
+	});
+	const session = data?.data || {};
+
+	const publicId = session.publicId;
+	const token = session.token;
+	const sessionUrl = formatWebUrl(
+		session.url,
+		publicId && token ? `/user/${publicId}?token=${token}` : ""
+	);
+	return { url: sessionUrl, publicId, token };
+}
+
 async function painelWebAdmin(bot, message) {
 	if (message.group && message.group !== message.author) {
 		const pvCheck = await PvSafetyService.getInstance().ensureGroupPvAllowed(bot, message);
@@ -8185,72 +8255,7 @@ async function painelWebAdmin(bot, message) {
 	const userName = await getUserName(message);
 
 	try {
-		await ensureUser(userId, groupId, userName);
-
-		// Captura snapshot de inventário (pesca e fazenda) para o painel web
-		const inventorySnapshot = { fishes: [], buffs: [], farmItems: [] };
-		try {
-			const cleanUser = normalizeUserId(userId);
-			const pscData = await FishingGame.getUserData(cleanUser);
-			if (pscData) {
-				inventorySnapshot.fishes = (pscData.fishes || []).map((f) => ({
-					id: f.dbId ?? f.id,
-					name: f.name,
-					weight: f.weight,
-					isRare: Boolean(f.is_rare || f.isRare)
-				}));
-				inventorySnapshot.buffs = (pscData.buffs || []).map((b) => {
-					const bType = b.type || b.effect_type;
-					const buffMap = {
-						bait_on_trash: "Evita perder a isca ao pescar lixo",
-						rare_chance_boost: "Aumenta chance de peixe raro",
-						double_catch: "Pesca 2 peixes em 1 tentativa",
-						cooldown_reduction: "Reduz o tempo de espera",
-						guaranteed_weight: "Garante peso extra aos peixes",
-						inventory_slot: "Aumenta capacidade do inventário",
-						next_fish_bonus: "Bônus de peso no próximo peixe",
-						longer_cooldown: "Aumenta o tempo de espera",
-						remove_baits: "Perde iscas"
-					};
-					const bDesc = buffMap[bType] || "Buff permanente de pesca";
-					const uses = b.remainingUses ?? b.remaining_uses;
-					const descWithUses = uses ? `${bDesc} (${uses} uso${uses === 1 ? "" : "s"})` : bDesc;
-					return {
-						id: b.dbId ?? b.id,
-						originalName: b.originalName || b.original_name || bType || "Buff",
-						type: bType,
-						description: descWithUses,
-						remainingUses: uses,
-						value: b.value
-					};
-				});
-			}
-
-			const gardenInv = await jardimClient.getInventory(cleanUser).catch(() => null);
-			if (gardenInv && Array.isArray(gardenInv.items)) {
-				inventorySnapshot.farmItems = gardenInv.items.map((it) => ({
-					itemId: it.itemId,
-					name: it.name,
-					quantity: it.quantity,
-					type: it.type
-				}));
-			}
-		} catch (invErr) {
-			logger.warn("Falha ao capturar inventário para o painel web:", invErr.message);
-		}
-
-		const { data } = await api.post("/user/session", {
-			userId,
-			inventory: inventorySnapshot
-		});
-		const session = data?.data || {};
-
-		const publicId = session.publicId;
-		const token = session.token;
-		const sessionUrl = formatWebUrl(
-			session.url,
-			publicId && token ? `/user/${publicId}?token=${token}` : ""
-		);
+		const { url: sessionUrl } = await createWebPanelSession(userId, { groupId, userName });
 
 		let pvText = `✨ *Painel Pessoal — Waifuletes* ✨\n\n`;
 		pvText += `Olá, *${userName}*! Aqui está o seu link de acesso temporário:\n`;
@@ -11423,6 +11428,7 @@ async function getWeeklyWaifuStats(sinceMs = null, bot = null) {
 
 module.exports = {
 	helper,
+	createWebPanelSession,
 	commands,
 	ajudaWaifus,
 	verChances,

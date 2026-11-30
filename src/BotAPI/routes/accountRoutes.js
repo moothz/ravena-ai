@@ -35,19 +35,17 @@ function maskIdentity(platform, platformId) {
 	return id.length > 4 ? `…${id.slice(-3)}` : "vinculado";
 }
 
-function registerAccountRoutes(api, { service } = {}) {
-	const { app } = api;
-	const accounts = () => service || AccountModule.getInstance();
-	const write = [api.strictLimiter, requireSameOriginJson];
-
-	const fail = (res, err) => {
+function failWith(api) {
+	return (res, err) => {
 		if (err instanceof AccountError)
 			return res.status(err.status).json({ message: err.message, reason: err.reason });
 		api.logger.error("[account] Erro inesperado:", err);
 		return res.status(500).json({ message: "Algo deu errado. Tente de novo em instantes." });
 	};
+}
 
-	const requireSession = async (req, res, next) => {
+function createRequireSession(accounts, fail) {
+	return async (req, res, next) => {
 		try {
 			const session = await accounts().sessionAccount(getCookie(req, COOKIE));
 			if (!session)
@@ -63,7 +61,16 @@ function registerAccountRoutes(api, { service } = {}) {
 			return fail(res, err);
 		}
 	};
+}
 
+function registerAccountRoutes(api, { service } = {}) {
+	const { app } = api;
+	const accounts = () => service || AccountModule.getInstance();
+	const write = [api.strictLimiter, requireSameOriginJson];
+
+	const fail = failWith(api);
+
+	const requireSession = createRequireSession(accounts, fail);
 	const startSession = async (req, res, accountId) => {
 		setSessionCookie(res, await accounts().createSession(accountId));
 		await accounts()
@@ -205,4 +212,11 @@ function registerAccountRoutes(api, { service } = {}) {
 	});
 }
 
-module.exports = { registerAccountRoutes, COOKIE, maskIdentity, clientIp };
+module.exports = {
+	registerAccountRoutes,
+	createRequireSession,
+	failWith,
+	COOKIE,
+	maskIdentity,
+	clientIp
+};

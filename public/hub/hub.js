@@ -2,7 +2,7 @@ import { h, icon, toast, busy, confirmInline } from "/manage/kit.js";
 
 const main = document.getElementById("main");
 const PLATFORM = { whatsapp: "WhatsApp", telegram: "Telegram", discord: "Discord" };
-const DONE_URL = "/hub/conta";
+const DONE_URL = "/hub";
 
 async function call(method, path, body) {
 	const res = await fetch(path, {
@@ -139,9 +139,11 @@ function authForm({ submitLabel, fields, onSubmit }) {
 
 function page(title, lead, ...content) {
 	main.replaceChildren(
-		h("h1", { text: title }),
-		lead ? h("p", { class: "lead", text: lead }) : null,
-		...content
+		...[
+			h("h1", { text: title }),
+			lead ? h("p", { class: "lead", text: lead }) : null,
+			...content
+		].filter(Boolean)
 	);
 	document.title = `${title} · Ravena`;
 	main.focus({ preventScroll: true });
@@ -372,12 +374,17 @@ function identityRow(identity, onRemove) {
 	);
 }
 
-async function conta() {
+function showFlash() {
 	const flash = sessionStorage.getItem("hub-flash");
 	if (flash) {
 		sessionStorage.removeItem("hub-flash");
 		toast(flash, "ok");
 	}
+}
+
+async function conta() {
+	markNav("conta");
+	showFlash();
 	const account = await me();
 	if (!account) return location.replace("/hub/entrar");
 
@@ -490,11 +497,224 @@ async function conta() {
 	paint();
 }
 
+const NUMBER = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+const fmt = (n) => NUMBER.format(Number(n) || 0);
+const plural = (n, one, many) => `${fmt(n)} ${Number(n) === 1 ? one : many}`;
+
+const APPS = [
+	{
+		id: "banco",
+		name: "RavenaBank",
+		img: "/os/img/icons/ravenabank.svg",
+		stat: (o) => (o.bank ? `${fmt(o.bank.runas)} runas` : null),
+		hint: "Saldo, câmbio e extrato"
+	},
+	{
+		id: "waifuletes",
+		name: "Waifuletes",
+		img: "/os/img/icons/waifuletes.svg",
+		stat: (o) => (o.waifuletes ? plural(o.waifuletes.harem, "no harém", "no harém") : null),
+		hint: "Harém, wishlist e mercado"
+	},
+	{
+		id: "jardim",
+		name: "Jardim das Sombras",
+		img: "/hub/img/jardim.svg",
+		stat: (o) => (o.jardim ? `${fmt(o.jardim.coins)} petalitas` : null),
+		hint: "Sua fazenda e decoração"
+	},
+	{
+		id: "home",
+		name: "Ravena",
+		img: "/os/img/icons/ravena.png",
+		href: "/",
+		stat: () => "Comandos e ajuda",
+		hint: "A página principal"
+	}
+];
+
+function appCard(app, overview) {
+	const stat = app.stat(overview);
+	const body = [
+		h("img", { class: "app-icon", src: app.img, alt: "", width: 48, height: 48 }),
+		h(
+			"span",
+			{ class: "app-text" },
+			h("strong", { text: app.name }),
+			h("span", { class: "app-stat", text: stat || "Sem dados agora" }),
+			h("small", { text: app.hint })
+		),
+		icon("external")
+	];
+	if (app.href) return h("a", { class: "app-card", href: app.href }, ...body);
+	const button = h("button", { type: "button", class: "app-card" }, ...body);
+	button.addEventListener("click", () =>
+		busy(button, "Abrindo…", async () => {
+			try {
+				const res = await call("POST", "/api/hub/open", { app: app.id });
+				location.assign(res.url);
+			} catch (err) {
+				if (err.status === 401) return location.replace("/hub/entrar");
+				toast(err.message, "error");
+			}
+		})
+	);
+	return button;
+}
+
+function statTile(label, value, sub) {
+	return h(
+		"div",
+		{ class: "stat" },
+		h("span", { class: "stat-label", text: label }),
+		h("strong", { class: "stat-value", text: value }),
+		sub ? h("small", { text: sub }) : null
+	);
+}
+
+function summaryCard(o) {
+	const tiles = [];
+	if (o.bank) tiles.push(statTile("Runas", fmt(o.bank.runas), "RavenaBank"));
+	if (o.waifuletes) tiles.push(statTile("Zinthos", fmt(o.waifuletes.zinthos), "Waifuletes"));
+	if (o.jardim) tiles.push(statTile("Petalitas", fmt(o.jardim.coins), "Jardim"));
+	if (o.slots) tiles.push(statTile("Fichas", fmt(o.slots.coins), "Slots"));
+	if (o.pesca)
+		tiles.push(
+			statTile(
+				"Peixes",
+				fmt(o.pesca.count),
+				`${fmt(o.pesca.weight)} kg${o.pesca.maxBaits ? ` · ${o.pesca.baits}/${o.pesca.maxBaits} iscas` : ""}`
+			)
+		);
+	return h(
+		"section",
+		{ class: "card", "aria-label": "Resumo" },
+		h("div", { class: "card-head" }, h("h2", { text: "Seu saldo" })),
+		h(
+			"div",
+			{ class: "card-body" },
+			tiles.length
+				? h("div", { class: "stat-grid" }, tiles)
+				: h("p", { class: "field-hint", text: "Ainda não achei nada seu nos jogos." })
+		)
+	);
+}
+
+function gamesCard(o) {
+	const rows = [];
+	if (o.waifuletes) {
+		const w = o.waifuletes;
+		rows.push(
+			h(
+				"div",
+				{ class: "game-row" },
+				h("strong", { text: "Waifuletes" }),
+				h("p", {
+					text: `${plural(w.harem, "personagem", "personagens")} no harém · ${plural(w.soulmates, "alma gêmea", "almas gêmeas")} · ${plural(w.wishlist, "na wishlist", "na wishlist")}`
+				}),
+				w.favorites.length
+					? h(
+							"ul",
+							{ class: "chips", "aria-label": "Favoritos" },
+							w.favorites.map((name) => h("li", { text: name }))
+						)
+					: null
+			)
+		);
+	}
+	if (o.jardim) {
+		const j = o.jardim;
+		rows.push(
+			h(
+				"div",
+				{ class: "game-row" },
+				h("strong", { text: j.name || "Jardim das Sombras" }),
+				h("p", {
+					text: `${plural(j.planted, "planta", "plantas")} no chão · ${plural(j.ready, "pronta", "prontas")} para colher · ${plural(j.harvested, "colheita", "colheitas")} no total`
+				})
+			)
+		);
+	}
+	if (!rows.length) return null;
+	return h(
+		"section",
+		{ class: "card", "aria-label": "Jogos" },
+		h("div", { class: "card-head" }, h("h2", { text: "Seus jogos" })),
+		h("div", { class: "card-body" }, rows)
+	);
+}
+
+function factsCard(o) {
+	if (!o.fatos) return null;
+	return h(
+		"section",
+		{ class: "card", "aria-label": "O que a Ravena lembra" },
+		h("div", { class: "card-head" }, h("h2", { text: "O que a Ravena lembra de você" })),
+		h(
+			"div",
+			{ class: "card-body" },
+			o.fatos.length
+				? h(
+						"ul",
+						{ class: "facts" },
+						o.fatos.map((f) => h("li", { text: f.text }))
+					)
+				: h("p", {
+						class: "field-hint",
+						text: "Ainda nada. A Ravena aprende conforme você conversa nos grupos."
+					}),
+			h("p", {
+				class: "field-hint",
+				text: "No privado, !fatos mostra a lista com um resumo."
+			})
+		)
+	);
+}
+
+function markNav(current) {
+	for (const a of document.querySelectorAll(".topnav a"))
+		if (a.dataset.nav === current) a.setAttribute("aria-current", "page");
+}
+
+async function hub() {
+	markNav("hub");
+	showFlash();
+	const o = await call("GET", "/api/hub/overview").catch((err) => {
+		if (err.status === 401) {
+			location.replace("/hub/entrar");
+			return null;
+		}
+		throw err;
+	});
+	if (!o) return;
+	page(
+		`Olá, @${o.username}`,
+		"Tudo seu na Ravena num lugar só. Toque num jogo para entrar já logado.",
+		h(
+			"nav",
+			{ class: "app-grid", "aria-label": "Jogos e páginas" },
+			APPS.map((app) => appCard(app, o))
+		),
+		o.unavailable?.length
+			? h(
+					"p",
+					{ class: "notice", role: "status" },
+					icon("alert"),
+					`Não consegui ler agora: ${o.unavailable.join(", ")}. O resto está atualizado.`
+				)
+			: null,
+		summaryCard(o),
+		gamesCard(o),
+		factsCard(o)
+	);
+	document.title = "Hub · Ravena";
+}
+
 window.addEventListener("hashchange", () => {
 	if (new URLSearchParams(location.hash.slice(1)).get("c")) location.reload();
 });
 
-const pages = { entrar, conta };
+const pages = { entrar, conta, hub };
 (pages[document.body.dataset.page] || entrar)().catch((err) => {
 	main.replaceChildren(
 		h(

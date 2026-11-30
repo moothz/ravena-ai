@@ -8,8 +8,8 @@
 		<meta name="theme-color" content="#05060d" />
 		<title>Sua conta · Ravena</title>
 		<link rel="icon" href="/favicon-32x32.png" type="image/png" />
-		<link rel="stylesheet" href="/manage/manage.css?v=20261130-vinculo" />
-		<link rel="stylesheet" href="/hub/hub.css?v=20261130-vinculo" />
+		<link rel="stylesheet" href="/manage/manage.css?v=20261130-hub-home" />
+		<link rel="stylesheet" href="/hub/hub.css?v=20261130-hub-home" />
 	</head>
 	<body data-page="conta">
 		<header class="topbar">
@@ -18,11 +18,15 @@
 				<span class="topbar-group">Ravena</span>
 				<span class="topbar-sub">Hub</span>
 			</div>
+			<nav class="topnav" aria-label="Hub">
+				<a href="/hub" data-nav="hub">Início</a>
+				<a href="/hub/conta" data-nav="conta">Conta</a>
+			</nav>
 		</header>
 		<main id="main" class="hub-main" tabindex="-1">
 			<div class="state"><span class="spinner" aria-hidden="true"></span><p>Carregando…</p></div>
 		</main>
 		<div class="toasts" id="toasts" aria-live="polite"></div>
-		<script type="module" src="/hub/hub.js?v=20261130-vinculo"></script>
+		<script type="module" src="/hub/hub.js?v=20261130-hub-home"></script>
 	</body>
 </html>

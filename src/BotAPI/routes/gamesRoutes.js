@@ -23,6 +23,7 @@ const telemetry = require("../../telemetry");
 const ShadowGardenBonusService = require("../../services/ShadowGardenBonusService");
 const FishingGame = require("../../functions/FishingGame");
 const bankService = require("../../services/BankService");
+const HubOverviewModule = require("../../services/HubOverviewService");
 const Database = require("../../utils/Database");
 const ShadowGardenClient = require("../../services/ShadowGardenClient");
 
@@ -215,53 +216,7 @@ function registerGamesRoutes(api) {
 				bankService.getDailyBalanceSnapshot(userId)
 			]);
 
-			// Saldos nos jogos
-			let fishWeight = 0;
-			let fishCount = 0;
-			try {
-				const fishRow = await database.dbGet(
-					"fishing",
-					"SELECT COUNT(*) as c, SUM(weight) as w FROM fishing_inventory WHERE user_id = ? AND (is_rare = 0 OR is_rare IS NULL) AND (is_locked = 0 OR is_locked IS NULL)",
-					[userId]
-				);
-				fishWeight = fishRow?.w || 0;
-				fishCount = fishRow?.c || 0;
-			} catch (e) {}
-
-			let zinthos = 0;
-			try {
-				const axios = require("axios");
-				const wUrl = (process.env.WAIFULETES_API_URL || "http://host.docker.internal:3030").replace(
-					/\/+$/,
-					""
-				);
-				const { data } = await axios.get(`${wUrl}/kakera/${userId}`, {
-					headers: { Authorization: `Bearer ${process.env.WAIFULETES_API_KEY || ""}` },
-					timeout: 4000
-				});
-				zinthos = data?.data?.balance ?? data?.data?.kakera ?? 0;
-			} catch (e) {}
-
-			let gardenCoins = 0;
-			try {
-				const status = await jardimClient.getStatus(userId);
-				gardenCoins = status?.coins || 0;
-			} catch (e) {}
-
-			let slotsCoins = 0;
-			try {
-				const SlotsGame = require("../../functions/SlotsGame");
-				slotsCoins = await SlotsGame.getUserCoins(userId);
-			} catch (e) {}
-
-			let baits = 0;
-			let maxBaits = 5;
-			try {
-				const FishingGame = require("../../functions/FishingGame");
-				const baitInfo = await FishingGame.getUserBaitsInfo(userId);
-				baits = baitInfo.baits;
-				maxBaits = baitInfo.maxBaits;
-			} catch (e) {}
+			const holdings = await HubOverviewModule.getInstance().holdings(userId);
 
 			return res.json({
 				ok: true,
@@ -273,15 +228,7 @@ function registerGamesRoutes(api) {
 					quota,
 					balanceSnapshot,
 					transactions: txs,
-					holdings: {
-						fishWeight,
-						fishCount,
-						zinthos,
-						gardenCoins,
-						slotsCoins,
-						baits,
-						maxBaits
-					}
+					holdings
 				}
 			});
 		} catch (error) {

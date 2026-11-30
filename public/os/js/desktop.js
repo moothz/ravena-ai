@@ -7,6 +7,7 @@ const Desktop = {
         { id: 'invite',     label: 'Quero Uma!',        tooltip: 'Instruções para adicionar o bot no seu grupo',          icon: 'img/icons/invite.webp',     window: 'invite' },
         { id: 'commands',   label: 'Comandos',          tooltip: 'Catálogo de comandos e exemplos de uso',                icon: 'img/icons/commands.svg',    window: 'commands' },
         { id: 'community',  label: 'Comunidade',        tooltip: 'Grupos no WhatsApp, Discord e Telegram',                icon: 'img/icons/community.webp',  window: 'community' },
+        { id: 'hub',        label: 'Hub',               tooltip: 'Sua conta: banco, waifus, jardim e mais num lugar só', icon: 'img/icons/hub.svg',        url: '/hub' },
         { id: 'github',     label: 'GitHub',            tooltip: 'Código-fonte oficial da RavenaBot',                     icon: 'img/icons/github.webp',     url: 'https://github.com/moothz/ravena-ai' },
         { id: 'help',       label: 'Ajuda',             tooltip: 'Chatbot de ajuda com IA para dúvidas',                  icon: 'img/icons/help.webp',       window: 'help' },
         { id: 'donations',  label: 'Doações',           tooltip: 'Mural de apoiadores e ranking de doações',              icon: 'img/icons/donations.webp',  window: 'donations' },

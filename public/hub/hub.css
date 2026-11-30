@@ -155,3 +155,220 @@
 .toasts {
 	bottom: calc(16px + var(--safe-bottom));
 }
+
+.topnav {
+	display: flex;
+	gap: 4px;
+}
+
+.topnav a {
+	display: inline-flex;
+	align-items: center;
+	min-height: var(--touch);
+	padding: 0 12px;
+	border-radius: var(--radius-sm);
+	color: var(--muted);
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.topnav a[aria-current="page"] {
+	color: var(--fg);
+	background: var(--surface-2);
+}
+
+body[data-page="hub"] .hub-main {
+	max-width: 960px;
+}
+
+.app-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+	margin-bottom: 20px;
+}
+
+.app-card {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 10px;
+	min-height: 150px;
+	padding: 14px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: linear-gradient(160deg, var(--surface-2), var(--surface));
+	color: var(--fg);
+	font: inherit;
+	text-align: left;
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		border-color 0.15s,
+		transform 0.15s;
+}
+
+.app-card:hover,
+.app-card:focus-visible {
+	border-color: var(--primary);
+	transform: translateY(-1px);
+}
+
+.app-card:disabled {
+	opacity: 0.7;
+	cursor: progress;
+}
+
+.app-card > svg {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	width: 16px;
+	height: 16px;
+	color: var(--faint);
+}
+
+.app-icon {
+	width: 48px;
+	height: 48px;
+	border-radius: 12px;
+}
+
+.app-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.app-text strong {
+	font-size: 15px;
+	line-height: 1.25;
+}
+
+.app-stat {
+	color: var(--primary);
+	font-weight: 600;
+	font-size: 14px;
+}
+
+.app-text small {
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.notice {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 16px;
+	padding: 10px 12px;
+	border-radius: var(--radius-sm);
+	background: rgba(246, 173, 85, 0.12);
+	color: var(--warn);
+	font-size: 14px;
+}
+
+.notice svg {
+	flex: none;
+	width: 18px;
+	height: 18px;
+}
+
+.stat-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.stat {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 12px;
+	border-radius: var(--radius-sm);
+	background: var(--surface-2);
+	min-width: 0;
+}
+
+.stat-label {
+	color: var(--muted);
+	font-size: 12px;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.stat-value {
+	font-size: 20px;
+	line-height: 1.2;
+	overflow-wrap: anywhere;
+}
+
+.stat small {
+	color: var(--faint);
+	font-size: 12px;
+}
+
+.game-row + .game-row {
+	margin-top: 14px;
+	padding-top: 14px;
+	border-top: 1px solid var(--line);
+}
+
+.game-row p {
+	margin: 4px 0 0;
+	color: var(--muted);
+	font-size: 14px;
+}
+
+.chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 10px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.chips li {
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: var(--var-bg);
+	color: var(--var-fg);
+	font-size: 13px;
+}
+
+.facts {
+	margin: 0 0 10px;
+	padding-left: 20px;
+}
+
+.facts li + li {
+	margin-top: 6px;
+}
+
+body[data-page="hub"] .card {
+	margin-bottom: 16px;
+}
+
+@media (min-width: 720px) {
+	.app-grid {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+
+	.stat-grid {
+		grid-template-columns: repeat(5, minmax(0, 1fr));
+	}
+
+	body[data-page="hub"] .hub-main {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		column-gap: 16px;
+		align-items: start;
+	}
+
+	body[data-page="hub"] .hub-main > :is(h1, .lead, .app-grid, .notice, .card[aria-label="Resumo"]) {
+		grid-column: 1 / -1;
+	}
+}
