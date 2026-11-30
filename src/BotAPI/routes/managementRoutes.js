@@ -26,6 +26,9 @@ const {
  * - GET    /api/group                                - Dados completos de configuração de um grupo
  * - POST   /api/update-group                         - Atualiza parâmetros e regras de um grupo
  * - POST   /api/group-warnings/remove                - Tira as advertências de um membro ou de todos
+ * - POST   /api/group-monitoring/rule                - Adiciona palavra ou regex vigiada
+ * - DELETE /api/group-monitoring/rule                - Remove uma regra vigiada pelo id
+ * - POST   /api/group-monitoring/mark-read           - Marca uma ocorrência (pelo id) ou todas como vistas
  * - POST   /api/upload-media                         - Upload de mídia (áudio/vídeo/imagem) para o grupo
  * - GET    /api/custom-commands/:groupId             - Lista comandos personalizados do grupo
  * - POST   /api/custom-commands/:groupId             - Cria um novo comando personalizado
@@ -1431,7 +1434,7 @@ function registerManagementRoutes(api) {
 			}
 			const GroupMonitoringService = require("../../services/GroupMonitoringService");
 			const service = GroupMonitoringService.getInstance();
-			const { updatedRules } = await service.deleteRule(groupId, ruleId);
+			const { updatedRules } = await service.deleteRule(groupId, ruleId, { byId: true });
 			return res.json({ success: true, rules: updatedRules });
 		} catch (error) {
 			api.logger.error("Erro ao remover regra de monitoramento:", error);
@@ -1456,7 +1459,7 @@ function registerManagementRoutes(api) {
 				const count = await service.markAllAsRead(groupId);
 				return res.json({ success: true, count });
 			} else if (occurrenceId) {
-				const marked = await service.markAsRead(groupId, occurrenceId);
+				const marked = await service.markAsRead(groupId, occurrenceId, { byId: true });
 				return res.json({ success: true, occurrence: marked });
 			}
 			return res

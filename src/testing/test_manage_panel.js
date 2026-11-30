@@ -14,6 +14,7 @@ const { registerIndexRoutes } = require("../BotAPI/routes/indexRoutes");
 const { COMMAND_LIMIT_BOUNDS, validateCommandLimits } = require("../utils/CommandLimits");
 const { WEBHOOK_BOUNDS, validateGroupWebhooks } = require("../utils/GroupWebhooks");
 const { NICK_BOUNDS } = require("../utils/GroupMembers");
+const GroupMonitoringService = require("../services/GroupMonitoringService");
 
 const GROUP_ID = "120363000000000099@g.us";
 const HOUR_MS = 60 * 60 * 1000;
@@ -306,6 +307,7 @@ async function testPanelPages() {
 			"/manage/members.js",
 			"/manage/warnings.js",
 			"/manage/dossiers.js",
+			"/manage/monitoring.js",
 			"/manage/variables.json"
 		]) {
 			const res = await fetch(`${base}${mod}?v=abc`);
@@ -562,6 +564,113 @@ function testNicksMatchServer() {
 	console.log("OK: tamanho do apelido igual no painel e no servidor");
 }
 
+function fakeMonitoringDb() {
+	const state = {
+		rules: [
+			{ id: 2, group_id: GROUP_ID, type: "word", pattern: "palavra um" },
+			{ id: 7, group_id: GROUP_ID, type: "word", pattern: "palavra dois" },
+			{ id: 9, group_id: GROUP_ID, type: "regex", pattern: "/teste\\d+/i" }
+		],
+		occurrences: [
+			{ id: 2, group_id: GROUP_ID, is_read: 0, pattern: "palavra um" },
+			{ id: 5, group_id: GROUP_ID, is_read: 0, pattern: "palavra dois" }
+		],
+		selects: []
+	};
+	return {
+		state,
+		getSQLiteDb: () => null,
+		dbAll: async (db, sql, params) => {
+			state.selects.push(sql);
+			if (sql.includes("FROM monitoring_rules")) return state.rules.map((r) => ({ ...r }));
+			const unreadOnly = sql.includes("is_read = 0");
+			const rows = state.occurrences.filter((o) => !unreadOnly || !o.is_read);
+			return (sql.includes("DESC") ? [...rows].reverse() : rows).map((o) => ({ ...o }));
+		},
+		dbRun: async (db, sql, params) => {
+			if (sql.startsWith("DELETE FROM monitoring_rules"))
+				state.rules = state.rules.filter((r) => r.id !== params[0]);
+			if (sql.startsWith("UPDATE monitoring_occurrences SET is_read = 1 WHERE id"))
+				state.occurrences.find((o) => o.id === params[0]).is_read = 1;
+			return { changes: 1 };
+		}
+	};
+}
+
+async function testMonitoringRoutes() {
+	const db = fakeMonitoringDb();
+	const previous = GroupMonitoringService.instance;
+	GroupMonitoringService.instance = new GroupMonitoringService({ database: db });
+	const expiresAt = new Date(Date.now() + HOUR_MS).toISOString();
+	const app = express();
+	app.use(express.json());
+	registerManagementRoutes({
+		app,
+		bots: [],
+		authenticateBasic: (req, res, next) => next(),
+		strictLimiter: (req, res, next) => next(),
+		generalLimiter: (req, res, next) => next(),
+		logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+		database: { getGroup: async () => ({ id: GROUP_ID }) },
+		readWebManagementToken: async (token) =>
+			token === "tok-ok" ? { groupId: GROUP_ID, botId: "bot-teste", expiresAt } : null
+	});
+	const server = app.listen(0, "127.0.0.1");
+	await new Promise((resolve) => server.once("listening", resolve));
+	const root = `http://127.0.0.1:${server.address().port}`;
+	const opts = { validateStatus: () => true };
+	try {
+		const del = (ruleId, token = "tok-ok") =>
+			axios.delete(`${root}/api/group-monitoring/rule`, {
+				...opts,
+				data: { token, groupId: GROUP_ID, ruleId }
+			});
+		assert.strictEqual((await del(2, "tok-x")).status, 401);
+		const gone = await del(2);
+		assert.strictEqual(gone.status, 200);
+		assert.deepStrictEqual(
+			db.state.rules.map((r) => r.id),
+			[7, 9],
+			"o painel tira a regra pelo id, não pela posição"
+		);
+		assert.strictEqual((await del(1)).status, 400, "id que não existe não tira nada");
+		assert.strictEqual(db.state.rules.length, 2);
+
+		const mark = (body) =>
+			axios.post(
+				`${root}/api/group-monitoring/mark-read`,
+				{ token: "tok-ok", groupId: GROUP_ID, ...body },
+				opts
+			);
+		const one = await mark({ occurrenceId: 2 });
+		assert.strictEqual(one.status, 200);
+		assert.deepStrictEqual(
+			db.state.occurrences.map((o) => o.is_read),
+			[1, 0],
+			"o painel marca a ocorrência pelo id"
+		);
+
+		const data = await GroupMonitoringService.instance.getGroupData(GROUP_ID);
+		assert.deepStrictEqual(
+			data.occurrences.map((o) => o.id),
+			[5, 2],
+			"o painel recebe as ocorrências mais novas primeiro"
+		);
+		console.log("OK: monitoramento pelo painel usa o id e mostra as mais novas");
+	} finally {
+		server.close();
+		GroupMonitoringService.instance = previous;
+	}
+}
+
+function testMonitoringMatchServer() {
+	const panel = panelConst("monitoring.js", "MONITORING");
+	const service = new GroupMonitoringService({ database: fakeMonitoringDb() });
+	assert.strictEqual(panel.maxRules, service.MAX_RULES_PER_GROUP);
+	assert.strictEqual(panel.minWordLength, service.MIN_PATTERN_LENGTH);
+	console.log("OK: limites do monitoramento iguais no painel e no servidor");
+}
+
 async function main() {
 	testNormalize();
 	await testService();
@@ -572,6 +681,8 @@ async function main() {
 	await testWebhookRoutes();
 	testNicksMatchServer();
 	await testMemberRoutes();
+	testMonitoringMatchServer();
+	await testMonitoringRoutes();
 	await testPanelPages();
 	console.log("\nTodos os testes do painel novo passaram.");
 }
