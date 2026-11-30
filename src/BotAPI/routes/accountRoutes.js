@@ -1,5 +1,6 @@
 "use strict";
 
+const net = require("net");
 const path = require("path");
 const { getCookie } = require("../middleware/auth");
 const { requireSameOriginJson } = require("../middleware/security");
@@ -20,6 +21,12 @@ function setSessionCookie(res, { token, maxAgeSeconds }) {
 function clearSessionCookie(res) {
 	const secure = res.req?.secure ? "; Secure" : "";
 	res.setHeader("Set-Cookie", `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
+}
+
+function clientIp(req) {
+	const forwarded = String(req.get?.("cf-connecting-ip") || "").trim();
+	if (forwarded && net.isIP(forwarded)) return forwarded;
+	return req.ip || "?";
 }
 
 function maskIdentity(platform, platformId) {
@@ -48,14 +55,21 @@ function registerAccountRoutes(api, { service } = {}) {
 					.status(401)
 					.json({ message: "Entre na sua conta para continuar.", reason: "no_session" });
 			req.account = session;
+			accounts()
+				.noteAccess(session.accountId, clientIp(req))
+				.catch(() => {});
 			return next();
 		} catch (err) {
 			return fail(res, err);
 		}
 	};
 
-	const startSession = async (res, accountId) =>
+	const startSession = async (req, res, accountId) => {
 		setSessionCookie(res, await accounts().createSession(accountId));
+		await accounts()
+			.noteAccess(accountId, clientIp(req))
+			.catch(() => {});
+	};
 
 	for (const [route, file] of [
 		["/hub/entrar", "hub/entrar.html"],
@@ -86,7 +100,7 @@ function registerAccountRoutes(api, { service } = {}) {
 		try {
 			const { username, password, code } = req.body || {};
 			const result = await accounts().register({ username, password, code });
-			await startSession(res, result.accountId);
+			await startSession(req, res, result.accountId);
 			return res.json({ success: true, username: result.username });
 		} catch (err) {
 			return fail(res, err);
@@ -96,8 +110,8 @@ function registerAccountRoutes(api, { service } = {}) {
 	app.post("/api/account/login", ...write, async (req, res) => {
 		try {
 			const { username, password, code } = req.body || {};
-			const result = await accounts().login({ username, password, code, ip: req.ip });
-			await startSession(res, result.accountId);
+			const result = await accounts().login({ username, password, code, ip: clientIp(req) });
+			await startSession(req, res, result.accountId);
 			return res.json({ success: true, username: result.username });
 		} catch (err) {
 			return fail(res, err);
@@ -108,7 +122,7 @@ function registerAccountRoutes(api, { service } = {}) {
 		try {
 			const { code, password } = req.body || {};
 			const result = await accounts().resetPassword({ code, password });
-			await startSession(res, result.accountId);
+			await startSession(req, res, result.accountId);
 			return res.json({ success: true, username: result.username });
 		} catch (err) {
 			return fail(res, err);
@@ -191,4 +205,4 @@ function registerAccountRoutes(api, { service } = {}) {
 	});
 }
 
-module.exports = { registerAccountRoutes, COOKIE, maskIdentity };
+module.exports = { registerAccountRoutes, COOKIE, maskIdentity, clientIp };

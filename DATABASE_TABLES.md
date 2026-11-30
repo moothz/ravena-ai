@@ -264,7 +264,7 @@ Contas do hub (`src/services/AccountService.js`). Senha só como hash `scrypt`, 
 | `account_id` | TEXT | Conta dona. Uma plataforma de cada tipo por conta |
 | `linked_at` | INTEGER | ms |
 
-Com WhatsApp e Telegram/Discord na mesma conta, o serviço também grava o par em `linked_accounts.db`, que é o que os jogos consultam.
+O vínculo da conta e o do `!vincular` são o mesmo: com WhatsApp e Telegram/Discord na mesma conta, o serviço grava o par em `linked_accounts.db`, que é o que os jogos consultam. Um par que já existia no `!vincular` entra na conta quando o WhatsApp ou a outra plataforma entra, e o `!vincular`/`!desvincular` também põem e tiram a plataforma da conta. Criar conta exige o link do `!hub` (pelo menos um vínculo), e o último vínculo não sai.
 
 ### `account_sessions`
 
@@ -281,6 +281,17 @@ Com WhatsApp e Telegram/Discord na mesma conta, o serviço também grava o par e
 | `code_hash` | TEXT PK | SHA-256 do código do link do `!hub` (uso único, 10 minutos) |
 | `platform` / `platform_id` | TEXT | Quem pediu o link |
 | `created_at` / `expires_at` | INTEGER | ms |
+
+### `account_ips`
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `account_id` | TEXT PK | Conta |
+| `ip` | TEXT PK | IP do acesso: `CF-Connecting-IP` da Cloudflare ou, sem ele, `req.ip` |
+| `first_seen_at` / `last_seen_at` | INTEGER | ms. Linhas sem acesso há 180 dias são apagadas |
+| `hits` | INTEGER | Acessos, contando no máximo um a cada 10 minutos |
+
+Serve para achar multi-conta: `docker exec ravena-ai node scripts/accounts-shared-ips.js` lista os IPs usados por mais de uma conta. O IP nunca vai para log nem telemetria.
 
 ---
 

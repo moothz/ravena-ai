@@ -178,7 +178,17 @@ function registerForm(code) {
 	const again = passwordField("password2", "Repita a senha", "new-password");
 	return authForm({
 		submitLabel: "Criar conta",
-		fields: [user, pass, again],
+		fields: [
+			user,
+			pass,
+			again,
+			{
+				el: h("p", {
+					class: "field-hint",
+					text: "Para evitar contas falsas, guardamos o IP de onde você acessa a conta."
+				})
+			}
+		],
 		onSubmit: async () => {
 			if (pass.input.value !== again.input.value) throw new Error("As duas senhas não são iguais.");
 			const res = await call("POST", "/api/account/register", {
@@ -327,19 +337,20 @@ async function entrar() {
 
 function identityRow(identity, onRemove) {
 	const actions = h("div", {});
-	actions.append(
-		h("button", {
-			type: "button",
-			class: "btn btn-ghost btn-sm",
-			text: "Desvincular",
-			onClick: () =>
-				confirmInline(actions, {
-					message: `Tirar ${PLATFORM[identity.platform]} da conta?`,
-					confirmLabel: "Desvincular",
-					onConfirm: () => onRemove(identity.platform)
-				})
-		})
-	);
+	if (onRemove)
+		actions.append(
+			h("button", {
+				type: "button",
+				class: "btn btn-ghost btn-sm",
+				text: "Desvincular",
+				onClick: () =>
+					confirmInline(actions, {
+						message: `Tirar ${PLATFORM[identity.platform]} da conta?`,
+						confirmLabel: "Desvincular",
+						onConfirm: () => onRemove(identity.platform)
+					})
+			})
+		);
 	return h(
 		"div",
 		{ class: "identity" },
@@ -438,8 +449,14 @@ async function conta() {
 					"div",
 					{ class: "card-body" },
 					account.identities.length
-						? account.identities.map((i) => identityRow(i, remove))
+						? account.identities.map((i) =>
+								identityRow(i, account.identities.length > 1 ? remove : null)
+							)
 						: h("p", { class: "field-hint", text: "Nenhuma plataforma vinculada ainda." }),
+					h("p", {
+						class: "field-hint",
+						text: "Telegram e Discord da conta apontam para o seu WhatsApp, como no !vincular: jogos, moedas e inventário ficam juntos. A conta precisa de pelo menos um vínculo."
+					}),
 					missing.length
 						? h(
 								"div",

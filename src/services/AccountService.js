@@ -31,6 +31,8 @@ const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const FAILS_PER_USERNAME = 5;
 const FAILS_PER_IP = 20;
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
+const IP_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+const IP_TOUCH_MS = 10 * 60 * 1000;
 
 const SCHEMA = `
 	CREATE TABLE IF NOT EXISTS accounts (
@@ -65,6 +67,15 @@ const SCHEMA = `
 		created_at INTEGER NOT NULL,
 		expires_at INTEGER NOT NULL
 	);
+	CREATE TABLE IF NOT EXISTS account_ips (
+		account_id TEXT NOT NULL,
+		ip TEXT NOT NULL,
+		first_seen_at INTEGER NOT NULL,
+		last_seen_at INTEGER NOT NULL,
+		hits INTEGER NOT NULL DEFAULT 1,
+		PRIMARY KEY (account_id, ip)
+	);
+	CREATE INDEX IF NOT EXISTS idx_account_ips_ip ON account_ips(ip);
 `;
 
 class AccountError extends Error {
@@ -164,6 +175,7 @@ class AccountService {
 		this.linkService = linkService || null;
 		this.now = now;
 		this.failures = new Map();
+		this.ipTouches = new Map();
 		this.database.getSQLiteDb(DB, SCHEMA);
 	}
 
@@ -201,7 +213,7 @@ class AccountService {
 			"INSERT INTO account_codes (code_hash, platform, platform_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
 			[sha256(code), identity.platform, identity.platformId, now, now + CODE_TTL_MS]
 		);
-		const linked = await this.accountForIdentity(identity.platform, identity.platformId);
+		const linked = await this.resolveAccount(identity.platform, identity.platformId);
 		return { code, expiresAt: now + CODE_TTL_MS, username: linked?.username || null };
 	}
 
@@ -212,7 +224,7 @@ class AccountService {
 			[sha256(code)]
 		);
 		if (!row || Number(row.expires_at) < this.now()) return null;
-		const account = await this.accountForIdentity(row.platform, row.platform_id);
+		const account = await this.resolveAccount(row.platform, row.platform_id);
 		return { platform: row.platform, platformId: row.platform_id, account };
 	}
 
@@ -238,12 +250,32 @@ class AccountService {
 		);
 	}
 
+	async resolveAccount(platform, platformId) {
+		const direct = await this.accountForIdentity(platform, platformId);
+		if (direct) return direct;
+		if (platform !== "whatsapp") {
+			const wa = this.links().getLinkedWhatsApp(platform, platformId);
+			return wa ? this.accountForIdentity("whatsapp", wa) : null;
+		}
+		for (const [other, id] of Object.entries(this.links().getAllLinksForWhatsApp(platformId))) {
+			const account = id ? await this.accountForIdentity(other, id) : null;
+			if (account) return account;
+		}
+		return null;
+	}
+
 	async register({ username, password, code }) {
 		return telemetry.withSpan("account register", {}, async (span) => {
 			const name = checkUsername(username);
 			const pass = checkPassword(password);
-			const claim = code ? await this.peekCode(code) : null;
-			if (code && !claim)
+			if (!code)
+				throw new AccountError(
+					"identity_required",
+					"Para criar uma conta, mande !hub para a Ravena no WhatsApp, Telegram ou Discord e abra o link que ela enviar.",
+					400
+				);
+			const claim = await this.peekCode(code);
+			if (!claim)
 				throw new AccountError(
 					"invalid_code",
 					"Este link expirou ou já foi usado. Mande !hub de novo para receber outro.",
@@ -269,11 +301,8 @@ class AccountService {
 					throw new AccountError("username_taken", "Esse nome de usuário já está em uso.", 409);
 				throw err;
 			}
-			if (code) await this.attachIdentity(id, await this.consumeCode(code));
-			telemetry.setAttrs(
-				{ "app.outcome": "ok", "ravena.account.with_identity": Boolean(code) },
-				span
-			);
+			await this.attachIdentity(id, await this.consumeCode(code));
+			telemetry.setAttrs({ "app.outcome": "ok", "ravena.account.platform": claim.platform }, span);
 			return { accountId: id, username: name };
 		});
 	}
@@ -336,8 +365,7 @@ class AccountService {
 						`Este ${claim.platform} já está na conta @${claim.account.username}.`,
 						409
 					);
-				if (!claim.account) await this.attachIdentity(account.id, await this.consumeCode(code));
-				else await this.consumeCode(code);
+				await this.attachIdentity(account.id, await this.consumeCode(code));
 			}
 			this.failures.delete(this.failureKey("u", name));
 			await this.run("UPDATE accounts SET last_login_at = ? WHERE id = ?", [
@@ -399,13 +427,70 @@ class AccountService {
 			[accountId, platform]
 		);
 		if (sameKind && sameKind.platform_id !== platformId)
-			await this.detachIdentity(accountId, platform);
+			await this.dropIdentity(accountId, platform, sameKind.platform_id);
 		await this.run(
 			`INSERT INTO account_identities (platform, platform_id, account_id, linked_at) VALUES (?, ?, ?, ?)
 			 ON CONFLICT(platform, platform_id) DO NOTHING`,
 			[platform, platformId, accountId, now]
 		);
+		await this.adoptLinks(accountId);
 		await this.syncLinks(accountId);
+	}
+
+	async claimFree(accountId, platform, platformId) {
+		const owner = await this.accountForIdentity(platform, platformId);
+		if (owner) return owner.id === accountId;
+		await this.run(
+			`INSERT INTO account_identities (platform, platform_id, account_id, linked_at) VALUES (?, ?, ?, ?)
+			 ON CONFLICT(platform, platform_id) DO NOTHING`,
+			[platform, platformId, accountId, this.now()]
+		);
+		return true;
+	}
+
+	async adoptLinks(accountId) {
+		const owned = async () =>
+			new Map((await this.identities(accountId)).map((i) => [i.platform, i.platformId]));
+		let mine = await owned();
+		if (!mine.has("whatsapp")) {
+			for (const platform of ["telegram", "discord"]) {
+				const wa = mine.has(platform)
+					? this.links().getLinkedWhatsApp(platform, mine.get(platform))
+					: null;
+				if (wa && (await this.claimFree(accountId, "whatsapp", wa))) break;
+			}
+			mine = await owned();
+		}
+		const wa = mine.get("whatsapp");
+		if (!wa) return;
+		for (const [platform, id] of Object.entries(this.links().getAllLinksForWhatsApp(wa)))
+			if (id && !mine.has(platform)) await this.claimFree(accountId, platform, id);
+	}
+
+	async onPlatformLinked(platform, platformId, whatsappId) {
+		const identity = normalizeIdentity(platform, platformId);
+		const wa = normalizeIdentity("whatsapp", whatsappId);
+		const current = await this.accountForIdentity(identity.platform, identity.platformId);
+		const target = await this.accountForIdentity("whatsapp", wa.platformId);
+		if (current && current.id !== target?.id) {
+			const currentWa = (await this.identities(current.id)).find((i) => i.platform === "whatsapp");
+			if (!target && !currentWa) {
+				await this.attachIdentity(current.id, wa);
+				return current.username;
+			}
+			await this.onPlatformUnlinked(identity.platform, identity.platformId);
+		}
+		if (!target) return null;
+		await this.attachIdentity(target.id, identity);
+		return target.username;
+	}
+
+	async onPlatformUnlinked(platform, platformId) {
+		const identity = normalizeIdentity(platform, platformId);
+		await this.run("DELETE FROM account_identities WHERE platform = ? AND platform_id = ?", [
+			identity.platform,
+			identity.platformId
+		]);
 	}
 
 	async detachIdentity(accountId, platform) {
@@ -414,16 +499,24 @@ class AccountService {
 			[accountId, platform]
 		);
 		if (!row) return false;
+		if ((await this.identities(accountId)).length <= 1)
+			throw new AccountError(
+				"last_identity",
+				"A conta precisa de pelo menos um vínculo. Vincule outra plataforma antes de tirar esta.",
+				409
+			);
+		await this.dropIdentity(accountId, platform, row.platform_id);
+		return true;
+	}
+
+	async dropIdentity(accountId, platform, platformId) {
 		await this.run("DELETE FROM account_identities WHERE account_id = ? AND platform = ?", [
 			accountId,
 			platform
 		]);
-		if (platform !== "whatsapp") await this.links().unlink(platform, row.platform_id);
-		else {
-			for (const other of await this.identities(accountId))
-				await this.links().unlink(other.platform, other.platformId);
-		}
-		return true;
+		if (platform !== "whatsapp") return this.links().unlink(platform, platformId);
+		for (const other of await this.identities(accountId))
+			await this.links().unlink(other.platform, other.platformId);
 	}
 
 	async syncLinks(accountId) {
@@ -451,6 +544,7 @@ class AccountService {
 		const token = randomToken();
 		const now = this.now();
 		await this.run("DELETE FROM account_sessions WHERE expires_at < ?", [now]);
+		await this.run("DELETE FROM account_ips WHERE last_seen_at < ?", [now - IP_RETENTION_MS]);
 		await this.run(
 			"INSERT INTO account_sessions (token_hash, account_id, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?)",
 			[sha256(token), accountId, now, now, now + SESSION_TTL_MS]
@@ -474,6 +568,42 @@ class AccountService {
 			);
 		}
 		return { accountId: row.account_id, username: row.username, createdAt: row.created_at };
+	}
+
+	async noteAccess(accountId, ip) {
+		const address = String(ip || "").trim();
+		if (!accountId || !address || address === "?") return;
+		const now = this.now();
+		const key = `${accountId}|${address}`;
+		if (now - (this.ipTouches.get(key) || 0) < IP_TOUCH_MS) return;
+		this.ipTouches.set(key, now);
+		await this.run(
+			`INSERT INTO account_ips (account_id, ip, first_seen_at, last_seen_at, hits) VALUES (?, ?, ?, ?, 1)
+			 ON CONFLICT(account_id, ip) DO UPDATE SET last_seen_at = excluded.last_seen_at, hits = hits + 1`,
+			[accountId, address, now, now]
+		);
+	}
+
+	async sharedIps() {
+		const since = this.now() - IP_RETENTION_MS;
+		await this.run("DELETE FROM account_ips WHERE last_seen_at < ?", [since]);
+		const rows = await this.all(
+			`SELECT i.ip, a.username, i.first_seen_at, i.last_seen_at, i.hits FROM account_ips i
+			 JOIN accounts a ON a.id = i.account_id
+			 WHERE i.ip IN (SELECT ip FROM account_ips GROUP BY ip HAVING COUNT(DISTINCT account_id) > 1)
+			 ORDER BY i.ip, i.last_seen_at DESC`
+		);
+		const byIp = new Map();
+		for (const r of rows || []) {
+			if (!byIp.has(r.ip)) byIp.set(r.ip, []);
+			byIp.get(r.ip).push({
+				username: r.username,
+				firstSeenAt: r.first_seen_at,
+				lastSeenAt: r.last_seen_at,
+				hits: r.hits
+			});
+		}
+		return [...byIp].map(([ip, accounts]) => ({ ip, accounts }));
 	}
 
 	async destroySession(token) {

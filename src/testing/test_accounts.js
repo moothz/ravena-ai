@@ -19,7 +19,7 @@ const {
 	CODE_TTL_MS,
 	FAILS_PER_USERNAME
 } = AccountModule;
-const { registerAccountRoutes, COOKIE } = require("../BotAPI/routes/accountRoutes");
+const { registerAccountRoutes, COOKIE, clientIp } = require("../BotAPI/routes/accountRoutes");
 
 const WA = "5511999990001";
 const WA2 = "5511999990002";
@@ -27,9 +27,25 @@ const TG = "700000001";
 
 let clock = Date.parse("2026-11-30T12:00:00Z");
 const linkCalls = [];
+const linkMap = new Map();
 const linkService = {
-	linkDirect: async (...args) => linkCalls.push(["link", ...args]),
-	unlink: async (...args) => linkCalls.push(["unlink", ...args])
+	linkDirect: async (platform, platformId, wa) => {
+		linkCalls.push(["link", platform, platformId, wa]);
+		for (const [key, value] of linkMap)
+			if (key.startsWith(`${platform}:`) && value === wa) linkMap.delete(key);
+		linkMap.set(`${platform}:${platformId}`, wa);
+	},
+	unlink: async (platform, platformId) => {
+		linkCalls.push(["unlink", platform, platformId]);
+		linkMap.delete(`${platform}:${platformId}`);
+	},
+	getLinkedWhatsApp: (platform, platformId) => linkMap.get(`${platform}:${platformId}`) || null,
+	getAllLinksForWhatsApp: (wa) => {
+		const found = { telegram: null, discord: null };
+		for (const [key, value] of linkMap)
+			if (value === wa) found[key.split(":")[0]] = key.split(":")[1];
+		return found;
+	}
 };
 const BetterSqlite = require("better-sqlite3");
 const memory = new BetterSqlite(":memory:");
@@ -40,6 +56,9 @@ const memoryDatabase = {
 	dbAll: async (name, sql, params = []) => memory.prepare(sql).all(...params)
 };
 const service = new AccountService({ database: memoryDatabase, linkService, now: () => clock });
+
+const withCode = async (platform, platformId) =>
+	(await service.createCode(platform, platformId)).code;
 
 const rejects = (promise, reason) =>
 	assert.rejects(promise, (err) => err instanceof AccountError && err.reason === reason);
@@ -55,10 +74,22 @@ async function testPasswords() {
 }
 
 async function testRegisterAndLogin() {
-	const ana = await service.register({ username: "Ana_01", password: "senha-da-ana" });
+	await rejects(
+		service.register({ username: "sem_vinculo", password: "senha-sem-vinculo" }),
+		"identity_required"
+	);
+	const ana = await service.register({
+		username: "Ana_01",
+		password: "senha-da-ana",
+		code: await withCode("whatsapp", "5511999990010")
+	});
 	assert.strictEqual(ana.username, "ana_01");
 	await rejects(
-		service.register({ username: "ana_01", password: "outra-senha" }),
+		service.register({
+			username: "ana_01",
+			password: "outra-senha",
+			code: await withCode("whatsapp", "5511999990011")
+		}),
 		"username_taken"
 	);
 	await rejects(service.register({ username: "ab", password: "senha-da-ana" }), "invalid_username");
@@ -149,6 +180,7 @@ async function testCodesAndIdentities() {
 	assert.strictEqual(await service.detachIdentity(bia.accountId, "telegram"), true);
 	assert.deepStrictEqual(linkCalls, [["unlink", "telegram", TG]]);
 	assert.strictEqual(await service.detachIdentity(bia.accountId, "telegram"), false);
+	await rejects(service.detachIdentity(bia.accountId, "whatsapp"), "last_identity");
 	console.log("OK: códigos de uso único, vínculo entre plataformas e desvínculo");
 	return bia;
 }
@@ -318,6 +350,88 @@ async function testHubCommand() {
 	}
 }
 
+async function testVincularIsHubLink() {
+	const WA_E = "5511999990020";
+	const TG_E = "700000020";
+	const DC_E = "800000020";
+	linkMap.set(`telegram:${TG_E}`, WA_E);
+	const edu = await service.register({
+		username: "edu",
+		password: "senha-do-edu",
+		code: await withCode("whatsapp", WA_E)
+	});
+	const mine = async (id) =>
+		(await service.identities(id)).map((i) => `${i.platform}:${i.platformId}`).sort();
+	assert.deepStrictEqual(
+		await mine(edu.accountId),
+		[`telegram:${TG_E}`, `whatsapp:${WA_E}`],
+		"o Telegram do !vincular entra na conta junto com o WhatsApp"
+	);
+
+	linkMap.set(`discord:${DC_E}`, WA_E);
+	const viaDiscord = await service.createCode("discord", DC_E);
+	assert.strictEqual(viaDiscord.username, "edu", "o !hub no Discord vinculado acha a conta");
+
+	const TG_F = "700000021";
+	const WA_F = "5511999990021";
+	const fabi = await service.register({
+		username: "fabi",
+		password: "senha-da-fabi",
+		code: await withCode("telegram", TG_F)
+	});
+	assert.deepStrictEqual(await mine(fabi.accountId), [`telegram:${TG_F}`]);
+	linkMap.set(`telegram:${TG_F}`, WA_F);
+	assert.strictEqual(await service.onPlatformLinked("telegram", TG_F, WA_F), "fabi");
+	assert.deepStrictEqual(
+		await mine(fabi.accountId),
+		[`telegram:${TG_F}`, `whatsapp:${WA_F}`],
+		"!vincular depois da conta leva o WhatsApp para ela"
+	);
+
+	linkMap.set(`telegram:${TG_F}`, WA_E);
+	assert.strictEqual(await service.onPlatformLinked("telegram", TG_F, WA_E), "edu");
+	assert.deepStrictEqual(await mine(fabi.accountId), [`whatsapp:${WA_F}`]);
+	assert.ok((await mine(edu.accountId)).includes(`telegram:${TG_F}`));
+
+	linkMap.delete(`telegram:${TG_F}`);
+	await service.onPlatformUnlinked("telegram", TG_F);
+	assert.deepStrictEqual(
+		await mine(edu.accountId),
+		[`discord:${DC_E}`, `whatsapp:${WA_E}`],
+		"!desvincular tira da conta"
+	);
+	assert.strictEqual(
+		await service.onPlatformLinked("telegram", "700000099", "5511999990099"),
+		null
+	);
+	console.log("OK: vínculo do hub e do !vincular são o mesmo");
+	return { edu, fabi };
+}
+
+async function testAccessIps({ edu, fabi }) {
+	assert.strictEqual(clientIp({ get: () => "203.0.113.7", ip: "172.16.0.1" }), "203.0.113.7");
+	assert.strictEqual(clientIp({ get: () => "forjado", ip: "172.16.0.1" }), "172.16.0.1");
+	assert.strictEqual(clientIp({ get: () => "", ip: "172.16.0.1" }), "172.16.0.1");
+
+	await service.noteAccess(edu.accountId, "203.0.113.7");
+	await service.noteAccess(edu.accountId, "203.0.113.7");
+	await service.noteAccess(fabi.accountId, "203.0.113.7");
+	await service.noteAccess(fabi.accountId, "198.51.100.4");
+	const shared = await service.sharedIps();
+	assert.deepStrictEqual(
+		shared.map((s) => [s.ip, s.accounts.map((a) => a.username).sort()]),
+		[["203.0.113.7", ["edu", "fabi"]]]
+	);
+	assert.strictEqual(
+		shared[0].accounts.find((a) => a.username === "edu").hits,
+		1,
+		"acesso repetido em 10 minutos não conta de novo"
+	);
+	clock += 181 * 24 * 60 * 60 * 1000;
+	assert.deepStrictEqual(await service.sharedIps(), [], "IP sai depois de 180 dias");
+	console.log("OK: IP de acesso por conta, com Cloudflare e prazo de guarda");
+}
+
 async function testLinkServiceRefactor() {
 	const AccountLinkService = require("../services/AccountLinkService");
 	const links = new AccountLinkService({ database: memoryDatabase });
@@ -357,6 +471,7 @@ async function main() {
 	await testSessionsAndReset(bia);
 	await testRoutes();
 	await testHubCommand();
+	await testAccessIps(await testVincularIsHubLink());
 	await testLinkServiceRefactor();
 	console.log("\nTodos os testes de contas passaram.");
 }
