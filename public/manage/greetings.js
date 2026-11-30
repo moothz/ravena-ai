@@ -138,21 +138,21 @@ function block(path, title, hint) {
 			h(
 				"div",
 				{ class: "add-resp" },
-				h(
-					"button",
-					{
-						type: "button",
-						class: "btn",
-						disabled: hasText,
-						title: hasText ? "Já tem um texto. Edite o de cima." : undefined,
-						onClick: () => {
-							update((obj) => (obj.text = ""));
-							box.querySelector("textarea")?.focus();
-						}
-					},
-					icon("text"),
-					"Texto"
-				),
+				hasText
+					? null
+					: h(
+							"button",
+							{
+								type: "button",
+								class: "btn",
+								onClick: () => {
+									update((obj) => (obj.text = ""));
+									box.querySelector("textarea")?.focus();
+								}
+							},
+							icon("text"),
+							"Texto"
+						),
 				h(
 					"button",
 					{

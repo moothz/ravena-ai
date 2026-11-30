@@ -22,13 +22,12 @@ export function askAi() {
 		const error = h("p", { class: "setting-error", role: "alert", hidden: true });
 		const examples = h(
 			"div",
-			{ class: "resp-tools", style: "margin-top:8px" },
+			{ class: "resp-tools ideas", style: "margin-top:8px" },
 			EXAMPLES.map((text) =>
 				h("button", {
 					type: "button",
 					class: "btn btn-sm",
-					text: text.length > 34 ? `${text.slice(0, 32)}…` : text,
-					title: text,
+					text,
 					onClick: () => {
 						area.value = text;
 						area.focus();

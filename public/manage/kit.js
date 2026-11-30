@@ -178,6 +178,7 @@ export const mediaUrl = (file) =>
 let openSheets = 0;
 
 export function sheet({ title, body, foot, compact = false, onClose, label }) {
+	document.getElementById("toasts")?.replaceChildren();
 	const previous = document.activeElement;
 	const closeBtn = h(
 		"button",

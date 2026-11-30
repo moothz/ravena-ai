@@ -420,6 +420,16 @@ a {
 	border-color: var(--danger);
 }
 
+.select {
+	appearance: none;
+	-webkit-appearance: none;
+	padding-right: 40px;
+	background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+	background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%;
+	background-size: 6px 6px;
+	background-repeat: no-repeat;
+}
+
 .textarea {
 	resize: vertical;
 	min-height: 96px;
@@ -1068,8 +1078,8 @@ a {
 }
 
 .resp-head .btn {
-	min-height: 40px;
-	width: 40px;
+	min-height: var(--touch);
+	width: var(--touch);
 	padding: 0;
 	background: none;
 	border-color: transparent;
@@ -1082,7 +1092,9 @@ a {
 }
 
 .resp .textarea {
-	min-height: 84px;
+	min-height: 56px;
+	max-height: 40vh;
+	field-sizing: content;
 	border: 0;
 	background: transparent;
 	padding: 4px 2px;
@@ -1101,6 +1113,43 @@ a {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
+}
+
+.resp-tools .btn-sm {
+	min-height: var(--touch);
+}
+
+.resp-tools.ideas .btn {
+	white-space: normal;
+	text-align: left;
+	justify-content: flex-start;
+	padding: 8px 12px;
+	line-height: 1.35;
+	font-weight: 500;
+}
+
+.used-vars {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	font-size: 12px;
+	color: var(--muted);
+}
+
+.used-vars:empty {
+	display: none;
+}
+
+.used-vars span {
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: var(--var-bg);
+	color: var(--var-fg);
+}
+
+.used-vars span.unknown {
+	background: rgba(246, 173, 85, 0.16);
+	color: var(--warn);
 }
 
 .media-thumb {
@@ -1473,6 +1522,7 @@ details.more .more-body {
 .var-item {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-areas: "label code" "example example";
 	align-items: center;
 	gap: 2px 12px;
 	width: 100%;
@@ -1501,13 +1551,18 @@ details.more .more-body {
 	font-size: 14px;
 }
 
+.var-item span {
+	grid-area: label;
+}
+
+.var-item code {
+	grid-area: code;
+}
+
 .var-item small {
-	grid-row: span 2;
-	grid-column: 2;
-	color: var(--muted);
+	grid-area: example;
+	color: #c3c1da;
 	font-size: 13px;
-	max-width: 140px;
-	text-align: right;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -1577,7 +1632,7 @@ details.more .more-body {
 	position: fixed;
 	left: 12px;
 	right: 12px;
-	top: calc(var(--topbar-h) + 8px);
+	bottom: calc(var(--nav-h) + var(--safe-bottom) + 76px);
 	z-index: 100;
 	display: grid;
 	gap: 8px;

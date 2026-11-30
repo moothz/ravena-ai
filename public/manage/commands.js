@@ -12,7 +12,7 @@ import {
 	mediaUrl
 } from "./kit.js";
 import { store } from "./store.js";
-import { parseResponse, joinResponse, chat, renderText } from "./preview.js";
+import { parseResponse, joinResponse, chat, renderText, lookup } from "./preview.js";
 import { pickVariable, pickEmoji, pickMedia, insertAtCursor, rememberCursor } from "./pickers.js";
 import { askAi } from "./ai.js";
 
@@ -292,12 +292,29 @@ function responseCard(state, index, rerender) {
 			"aria-label": `Texto da resposta ${index + 1}`,
 			onInput: (e) => {
 				resp.caption = e.target.value;
+				paintUsed();
 				state.onChange();
 			}
 		});
+		const used = h("div", { class: "used-vars", "aria-live": "polite" });
+		const paintUsed = () => {
+			const codes = [...new Set([...area.value.matchAll(/\{[^{}\s]+\}/g)].map((m) => m[0]))];
+			used.replaceChildren(
+				...codes.map((code) => {
+					const known = lookup(code);
+					return h("span", {
+						class: known ? "" : "unknown",
+						title: code,
+						text: known ? known.label : `${code} (não reconhecida)`
+					});
+				})
+			);
+		};
+		paintUsed();
 		rememberCursor(area);
 		body.append(
 			area,
+			used,
 			h(
 				"div",
 				{ class: "resp-tools" },
@@ -614,7 +631,14 @@ function openEditor(existing, aiDraft, onSaved) {
 			state.responses.filter((r) => r.localUrl).map((r) => [r.file, r.localUrl])
 		);
 		previewBox.replaceChildren(
-			h("div", { class: "wa-head" }, h("span", { text: "Prévia" }), seg),
+			h(
+				"div",
+				{ class: "wa-head" },
+				h("span", {
+					text: seg ? `Prévia · resposta ${previewIndex + 1} de ${texts.length}` : "Prévia"
+				}),
+				seg
+			),
 			chat({
 				trigger: cmd.startsWith,
 				prefix: prefix(),
