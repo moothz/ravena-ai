@@ -13,6 +13,7 @@ const { registerManagementRoutes } = require("../BotAPI/routes/managementRoutes"
 const { registerIndexRoutes } = require("../BotAPI/routes/indexRoutes");
 const { COMMAND_LIMIT_BOUNDS, validateCommandLimits } = require("../utils/CommandLimits");
 const { WEBHOOK_BOUNDS, validateGroupWebhooks } = require("../utils/GroupWebhooks");
+const { NICK_BOUNDS } = require("../utils/GroupMembers");
 
 const GROUP_ID = "120363000000000099@g.us";
 const HOUR_MS = 60 * 60 * 1000;
@@ -302,6 +303,9 @@ async function testPanelPages() {
 			"/manage/leave.js",
 			"/manage/webhooks.js",
 			"/manage/backup.js",
+			"/manage/members.js",
+			"/manage/warnings.js",
+			"/manage/dossiers.js",
 			"/manage/variables.json"
 		]) {
 			const res = await fetch(`${base}${mod}?v=abc`);
@@ -450,6 +454,114 @@ async function testWebhookRoutes() {
 	}
 }
 
+async function testMemberRoutes() {
+	const saved = [];
+	const stored = {
+		id: GROUP_ID,
+		name: "grupo-teste",
+		nicks: [],
+		warnings: [
+			{ jid: "5511999990001@s.whatsapp.net", numero: "5511999990001", count: 2 },
+			{ jid: "5511999990002@s.whatsapp.net", numero: "5511999990002", count: 1 },
+			{ jid: "5511999990003@s.whatsapp.net", numero: "5511999990003", count: 3 }
+		]
+	};
+	const expiresAt = new Date(Date.now() + HOUR_MS).toISOString();
+	const app = express();
+	app.use(express.json());
+	registerManagementRoutes({
+		app,
+		bots: [],
+		authenticateBasic: (req, res, next) => next(),
+		strictLimiter: (req, res, next) => next(),
+		generalLimiter: (req, res, next) => next(),
+		logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+		database: {
+			getGroup: async () => JSON.parse(JSON.stringify(stored)),
+			getGroupByName: async () => null,
+			saveGroup: async (group) => {
+				saved.push(group);
+				Object.assign(stored, JSON.parse(JSON.stringify(group)));
+			}
+		},
+		readWebManagementToken: async (token) =>
+			token === "tok-ok" ? { groupId: GROUP_ID, botId: "bot-teste", expiresAt } : null
+	});
+	const server = app.listen(0, "127.0.0.1");
+	await new Promise((resolve) => server.once("listening", resolve));
+	const root = `http://127.0.0.1:${server.address().port}`;
+	const opts = { validateStatus: () => true };
+	try {
+		const update = (nicks) =>
+			axios.post(
+				`${root}/api/update-group`,
+				{ token: "tok-ok", groupId: GROUP_ID, changes: { nicks } },
+				opts
+			);
+		const bad = await update([{ numero: "", apelido: "Ana" }]);
+		assert.strictEqual(bad.status, 400, "apelido sem número é recusado");
+		assert.strictEqual((await update("ana")).status, 400, "apelidos precisam ser uma lista");
+		assert.strictEqual(saved.length, 0);
+
+		const good = await update([
+			{ numero: "5511999990001@s.whatsapp.net", apelido: "  Ana  " },
+			{ numero: "5511999990002@s.whatsapp.net", apelido: "   " },
+			{ numero: "5511999990003@s.whatsapp.net", apelido: "Um apelido comprido demais aqui" },
+			{ numero: "5511999990001@s.whatsapp.net", apelido: "Aninha" }
+		]);
+		assert.strictEqual(good.status, 200);
+		assert.deepStrictEqual(stored.nicks, [
+			{ numero: "5511999990001@s.whatsapp.net", apelido: "Aninha" },
+			{
+				numero: "5511999990003@s.whatsapp.net",
+				apelido: "Um apelido comprido demais aqui".slice(0, NICK_BOUNDS.maxNickLength)
+			}
+		]);
+
+		const remove = (body, token = "tok-ok") =>
+			axios.post(`${root}/api/group-warnings/remove`, { token, groupId: GROUP_ID, ...body }, opts);
+		assert.strictEqual((await remove({ numero: "5511999990001" }, "tok-x")).status, 401);
+		assert.strictEqual((await remove({})).status, 400, "sem número nem all, nada sai");
+		assert.strictEqual((await remove({ all: "true" })).status, 400, "all precisa ser true");
+
+		stored.warnings.push({
+			jid: "5511999990004@s.whatsapp.net",
+			numero: "5511999990004",
+			count: 1
+		});
+		const one = await remove({ numero: "5511999990001@s.whatsapp.net" });
+		assert.strictEqual(one.status, 200);
+		assert.strictEqual(one.data.removed, 1);
+		assert.deepStrictEqual(
+			stored.warnings.map((w) => w.numero),
+			["5511999990002", "5511999990003", "5511999990004"],
+			"tira só a pessoa escolhida e mantém advertência dada depois de abrir o painel"
+		);
+		assert.deepStrictEqual(one.data.warnings, stored.warnings, "devolve a lista atual");
+
+		const before = saved.length;
+		const none = await remove({ numero: "5511999990009" });
+		assert.strictEqual(none.data.removed, 0);
+		assert.strictEqual(saved.length, before, "quem não tem advertência não regrava o grupo");
+
+		const all = await remove({ all: true });
+		assert.strictEqual(all.data.removed, 3);
+		assert.deepStrictEqual(stored.warnings, []);
+		console.log("OK: rotas validam apelidos e tiram advertências sem perder as novas");
+	} finally {
+		server.close();
+	}
+}
+
+function testNicksMatchServer() {
+	assert.strictEqual(
+		panelConst("members.js", "NICKS").maxNickLength,
+		NICK_BOUNDS.maxNickLength,
+		"o painel usa o tamanho de apelido do servidor"
+	);
+	console.log("OK: tamanho do apelido igual no painel e no servidor");
+}
+
 async function main() {
 	testNormalize();
 	await testService();
@@ -458,6 +570,8 @@ async function main() {
 	testCommandLimitsMatchServer();
 	testWebhooksMatchServer();
 	await testWebhookRoutes();
+	testNicksMatchServer();
+	await testMemberRoutes();
 	await testPanelPages();
 	console.log("\nTodos os testes do painel novo passaram.");
 }

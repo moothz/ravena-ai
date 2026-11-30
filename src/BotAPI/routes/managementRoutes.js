@@ -7,6 +7,7 @@ const GrupoAgendamentos = require("../../commands/modules/GrupoAgendamentos");
 const { validateRegexFilter } = require("../../utils/RegexFilterValidator");
 const { validateCommandLimits } = require("../../utils/CommandLimits");
 const { validateGroupWebhooks, groupWebhookUrl } = require("../../utils/GroupWebhooks");
+const { validateGroupNicks, removeWarnings } = require("../../utils/GroupMembers");
 const CommandDraftService = require("../../services/CommandDraftService");
 const { DraftRejected } = CommandDraftService;
 const {
@@ -24,6 +25,7 @@ const {
  * - GET    /api/groups-dossier                       - Status e média de dossiê de todos os grupos
  * - GET    /api/group                                - Dados completos de configuração de um grupo
  * - POST   /api/update-group                         - Atualiza parâmetros e regras de um grupo
+ * - POST   /api/group-warnings/remove                - Tira as advertências de um membro ou de todos
  * - POST   /api/upload-media                         - Upload de mídia (áudio/vídeo/imagem) para o grupo
  * - GET    /api/custom-commands/:groupId             - Lista comandos personalizados do grupo
  * - POST   /api/custom-commands/:groupId             - Cria um novo comando personalizado
@@ -622,6 +624,14 @@ function registerManagementRoutes(api) {
 				changes.webhooks = validation.webhooks;
 			}
 
+			if (changes.nicks !== undefined) {
+				const validation = validateGroupNicks(changes.nicks);
+				if (!validation.valid) {
+					return res.status(400).json({ success: false, message: validation.error });
+				}
+				changes.nicks = validation.nicks;
+			}
+
 			if (changes.roleta !== undefined && changes.roleta !== null) {
 				try {
 					const timeoutTime = Number(changes.roleta.timeoutTime);
@@ -674,6 +684,48 @@ function registerManagementRoutes(api) {
 			return res.json({ success: true });
 		} catch (error) {
 			api.logger.error("Error updating group:", error);
+			return res.status(500).json({ success: false, message: "Server error" });
+		}
+	});
+
+	app.post("/api/group-warnings/remove", api.strictLimiter, async (req, res) => {
+		const { token, groupId, numero, all } = req.body;
+
+		if (!token || !groupId || (!numero && all !== true)) {
+			return res.status(400).json({ success: false, message: "Missing required parameters" });
+		}
+
+		try {
+			const webManagementData = await api.readWebManagementToken(token);
+			if (!webManagementData || webManagementData.groupId !== groupId) {
+				return res.status(401).json({ success: false, message: "Unauthorized" });
+			}
+
+			if (new Date() > new Date(webManagementData.expiresAt)) {
+				return res.status(401).json({ success: false, message: "Token expired" });
+			}
+
+			const groupData = await api.database.getGroup(groupId);
+			if (!groupData) {
+				return res.status(404).json({ success: false, message: "Group not found" });
+			}
+
+			const result = removeWarnings(groupData.warnings, all === true ? null : String(numero));
+			if (result.removed > 0) {
+				groupData.warnings = result.warnings;
+				groupData.lastUpdated = new Date().toISOString();
+				await api.database.saveGroup(groupData);
+				if (api.eventHandler && typeof api.eventHandler.loadGroups === "function") {
+					api.eventHandler.loadGroups();
+				}
+			}
+
+			api.logger.info(
+				`[management][${groupId}] Advertências removidas pelo painel: ${result.removed}`
+			);
+			return res.json({ success: true, removed: result.removed, warnings: result.warnings });
+		} catch (error) {
+			api.logger.error("Error removing group warnings:", error);
 			return res.status(500).json({ success: false, message: "Server error" });
 		}
 	});
