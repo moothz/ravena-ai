@@ -2,6 +2,8 @@ import { h, icon } from "./kit.js";
 import { card } from "./fields.js";
 import { read, write, store } from "./store.js";
 import { limitsWidget } from "./limits.js";
+import { schedulesWidget } from "./schedules.js";
+import { leaveWidget } from "./leave.js";
 
 const digits = (v) => v.replace(/\D/g, "");
 
@@ -410,6 +412,7 @@ export const SECTIONS = [
 		title: "Mais",
 		icon: "grid",
 		intro: "Automações, interações, jogos e ferramentas avançadas.",
+		tools: [schedulesWidget, leaveWidget],
 		cards: [
 			{
 				title: "Automações",
@@ -542,11 +545,9 @@ export const SECTIONS = [
 		],
 		classic: [
 			["acc-streams", "Avisos de live e vídeos", "Twitch, Kick, YouTube e TikTok", "tv"],
-			["acc-agendamentos", "Agendamentos", "Abrir e fechar o grupo em horários", "clock"],
 			["acc-webhooks", "Webhooks", "Mensagens vindas de outros sistemas", "link"],
 			["acc-backups", "Backup dos comandos", "Exportar e importar em ZIP", "archive"],
-			["acc-membros", "Membros", "Lista de quem está no grupo", "users"],
-			["acc-sair", "Tirar a Ravena do grupo", "Saída amigável", "logout"]
+			["acc-membros", "Membros", "Lista de quem está no grupo", "users"]
 		]
 	}
 ];

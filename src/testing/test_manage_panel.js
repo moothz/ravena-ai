@@ -297,6 +297,8 @@ async function testPanelPages() {
 			"/manage/kit.js",
 			"/manage/commands.js",
 			"/manage/limits.js",
+			"/manage/schedules.js",
+			"/manage/leave.js",
 			"/manage/variables.json"
 		]) {
 			const res = await fetch(`${base}${mod}?v=abc`);
