@@ -4,6 +4,8 @@ import { read, write, store } from "./store.js";
 import { limitsWidget } from "./limits.js";
 import { schedulesWidget } from "./schedules.js";
 import { leaveWidget } from "./leave.js";
+import { webhooksWidget } from "./webhooks.js";
+import { backupWidget } from "./backup.js";
 
 const digits = (v) => v.replace(/\D/g, "");
 
@@ -229,7 +231,7 @@ export const SECTIONS = [
 		intro: "Crie respostas próprias do grupo e escolha quais comandos da Ravena ficam ligados.",
 		widget: "commands",
 		paths: ["commandLimits"],
-		tools: [limitsWidget],
+		tools: [limitsWidget, backupWidget],
 		cards: [
 			{
 				title: "Comandos da Ravena",
@@ -412,7 +414,8 @@ export const SECTIONS = [
 		title: "Mais",
 		icon: "grid",
 		intro: "Automações, interações, jogos e ferramentas avançadas.",
-		tools: [schedulesWidget, leaveWidget],
+		paths: ["webhooks"],
+		tools: [webhooksWidget, schedulesWidget, leaveWidget],
 		cards: [
 			{
 				title: "Automações",
@@ -545,8 +548,6 @@ export const SECTIONS = [
 		],
 		classic: [
 			["acc-streams", "Avisos de live e vídeos", "Twitch, Kick, YouTube e TikTok", "tv"],
-			["acc-webhooks", "Webhooks", "Mensagens vindas de outros sistemas", "link"],
-			["acc-backups", "Backup dos comandos", "Exportar e importar em ZIP", "archive"],
 			["acc-membros", "Membros", "Lista de quem está no grupo", "users"]
 		]
 	}

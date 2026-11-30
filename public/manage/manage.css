@@ -841,6 +841,26 @@ a {
 	border-left: 3px solid var(--ok);
 }
 
+.input-row {
+	display: flex;
+	gap: 8px;
+}
+
+.input-row .input {
+	flex: 1;
+	min-width: 0;
+}
+
+.input.mono {
+	font: 14px var(--mono);
+}
+
+.backup-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
 .cmd-item[data-inactive] {
 	opacity: 0.6;
 }
