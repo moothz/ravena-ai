@@ -1172,18 +1172,7 @@ async function userFactsCommand(bot, message, args, group) {
 		const MemoryService = require("../services/MemoryService");
 		const memoryService = MemoryService.getInstance();
 
-		const canonicalId = await memoryService.resolveCanonicalUserId(userId);
-		let facts = [];
-		if (canonicalId) {
-			facts = await database.dbAll(
-				"memory",
-				`SELECT fact_text, category, confidence, last_confirmed_at 
-				 FROM memory_user_facts 
-				 WHERE canonical_user_id = ? 
-				 ORDER BY last_confirmed_at DESC`,
-				[canonicalId]
-			);
-		}
+		const facts = await memoryService.factsForUser(userId);
 
 		if (!facts || facts.length === 0) {
 			return new ReturnMessage({

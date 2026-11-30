@@ -234,6 +234,34 @@ class MemoryService {
 	 * @param {string} [displayName] - Pushname ou apelido
 	 * @returns {Promise<string>} canonical_user_id
 	 */
+	async factsForUser(userId) {
+		const raw = String(userId || "").trim();
+		if (!raw) return [];
+		const digits = this.cleanPhone(raw);
+		const base = raw.split("@")[0];
+		const ids = [
+			...new Set([raw, base, digits, `${digits}@s.whatsapp.net`, `${digits}@c.us`].filter(Boolean))
+		];
+		const rows = await this.database.dbAll(
+			DB_NAME,
+			`SELECT DISTINCT canonical_user_id FROM memory_identities WHERE platform_id IN (${ids.map(() => "?").join(",")})`,
+			ids
+		);
+		const canonical = new Set((rows || []).map((r) => r.canonical_user_id));
+		if (digits.length >= 8) canonical.add(`wa_${digits}`);
+		canonical.delete("user_unknown");
+		if (!canonical.size) return [];
+		const list = [...canonical];
+		return (
+			(await this.database.dbAll(
+				DB_NAME,
+				`SELECT fact_text, category, confidence, last_confirmed_at FROM memory_user_facts
+				 WHERE canonical_user_id IN (${list.map(() => "?").join(",")}) ORDER BY last_confirmed_at DESC`,
+				list
+			)) || []
+		);
+	}
+
 	async resolveCanonicalUserId(platform, platformId, idType, displayName = null) {
 		if (!platformId) return "user_unknown";
 

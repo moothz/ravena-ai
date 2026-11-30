@@ -7,6 +7,7 @@ const MobileApp = {
         { id: 'invite',     label: 'Quero Uma!',        icon: 'img/icons/invite.webp',     window: 'invite',     iconFa: 'fa-envelope' },
         { id: 'commands',   label: 'Comandos',          icon: 'img/icons/commands.svg',    window: 'commands',   iconFa: 'fa-terminal' },
         { id: 'community',  label: 'Comunidade',        icon: 'img/icons/community.webp',  window: 'community',  iconFa: 'fa-users' },
+        { id: 'hub',        label: 'Hub',               icon: 'img/icons/hub.svg',         url: '/hub', iconFa: 'fa-circle-nodes' },
         { id: 'github',     label: 'GitHub',            icon: 'img/icons/github.webp',     url: 'https://github.com/moothz/ravena-ai', iconFa: 'fab fa-github' },
         { id: 'help',       label: 'Ajuda',             icon: 'img/icons/help.webp',       window: 'help',       iconFa: 'fa-question-circle' },
         { id: 'donations',  label: 'Doações',           icon: 'img/icons/donations.webp',  window: 'donations',  iconFa: 'fa-heart' },

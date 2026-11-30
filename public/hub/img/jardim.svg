@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <defs>
+    <linearGradient id="jd-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1b0f3a"/>
+      <stop offset="100%" stop-color="#07131a"/>
+    </linearGradient>
+    <linearGradient id="jd-leaf" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6ee7b7"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+    <linearGradient id="jd-moon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e9d5ff"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="96" height="96" rx="20" fill="url(#jd-bg)" stroke="#a855f7" stroke-width="2"/>
+  <path d="M66 16a14 14 0 1 0 12 22a11 11 0 1 1-12-22z" fill="url(#jd-moon)"/>
+  <path d="M48 78V46" stroke="url(#jd-leaf)" stroke-width="4" stroke-linecap="round"/>
+  <path d="M48 56c-14 0-22-8-22-20c12 0 22 6 22 20z" fill="url(#jd-leaf)"/>
+  <path d="M48 50c0-12 8-20 20-20c0 12-8 20-20 20z" fill="url(#jd-leaf)" opacity="0.85"/>
+  <rect x="24" y="76" width="48" height="6" rx="3" fill="#7000ff"/>
+</svg>

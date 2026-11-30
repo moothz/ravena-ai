@@ -419,6 +419,11 @@ const Taskbar = {
                 <span>Comunidade</span>
             </div>
 
+            <div class="start-menu-item" data-url="/hub">
+                <i class="fas fa-circle-nodes"></i>
+                <span>Hub</span>
+            </div>
+
             <div class="start-menu-item" data-url="https://github.com/moothz/ravena-ai">
                 <i class="fab fa-github"></i>
                 <span>GitHub</span>

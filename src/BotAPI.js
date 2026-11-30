@@ -54,6 +54,7 @@ const {
 const { registerIndexRoutes } = require("./BotAPI/routes/indexRoutes");
 const { registerInstancesRoutes } = require("./BotAPI/routes/instancesRoutes");
 const { registerAccountRoutes } = require("./BotAPI/routes/accountRoutes");
+const { registerHubRoutes } = require("./BotAPI/routes/hubRoutes");
 const { registerManagementRoutes } = require("./BotAPI/routes/managementRoutes");
 const { registerServicesRoutes } = require("./BotAPI/routes/servicesRoutes");
 const { registerWebhooksRoutes } = require("./BotAPI/routes/webhooksRoutes");
@@ -380,6 +381,9 @@ class BotAPI {
 	 *    - POST /api/account/password              -> Troca a senha com a senha atual
 	 *    - POST /api/account/link                  -> Vincula a plataforma do código à conta aberta
 	 *    - POST /api/account/unlink                -> Desvincula uma plataforma
+	 *    - GET  /hub                               -> Hub: resumo dos jogos e atalhos já logados
+	 *    - GET  /api/hub/overview                  -> Banco, pesca, slots, waifuletes, jardim e fatos da conta
+	 *    - POST /api/hub/open                      -> Link já logado do banco, waifuletes ou jardim (com ?hub=1)
 	 */
 	setupRoutes() {
 		// OpenTelemetry: toda rota com :userId / :groupId grava o ID no span da requisição
@@ -405,6 +409,7 @@ class BotAPI {
 		registerEconomyRoutes(this);
 		registerAdminRoutes(this);
 		registerAccountRoutes(this);
+		registerHubRoutes(this);
 
 		// Middleware global de tratamento de erros para rotas da API
 		this.app.use((err, req, res, next) => {
