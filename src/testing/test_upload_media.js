@@ -7,12 +7,13 @@ const express = require("express");
 const axios = require("axios");
 const FormData = require("form-data");
 const { registerManagementRoutes } = require("../BotAPI/routes/managementRoutes");
-const Database = require("../utils/Database");
+const os = require("os");
 const WebManagement = require("../utils/WebManagement");
 
 async function main() {
 	const wm = WebManagement.getInstance();
-	const db = Database.getInstance();
+	const mediaRoot = fs.mkdtempSync(path.join(os.tmpdir(), "upload-media-"));
+	const saved = [];
 	const expiredToken = "test_expired_" + Date.now();
 	const validToken = "test_valid_" + Date.now();
 	const groupId = "120363406560749096@g.us";
@@ -56,7 +57,12 @@ async function main() {
 			error: () => {},
 			debug: () => {}
 		},
-		database: db,
+		database: {
+			databasePath: mediaRoot,
+			getGroup: async (id) => (id === groupId ? { id, greetings: { text: "oi" } } : null),
+			getCustomCommands: async () => [],
+			saveGroup: async (group) => saved.push(group)
+		},
 		readWebManagementToken: (token) => wm.getToken(token)
 	};
 
@@ -121,8 +127,15 @@ async function main() {
 		assert.strictEqual(res.data?.success, true);
 		assert.ok(res.data?.fileName);
 		console.log("✅ Teste 3 passou: Upload com token válido retorna 200 e fileName.");
+		assert.ok(
+			fs.existsSync(path.join(mediaRoot, "media", res.data.fileName)),
+			"arquivo foi guardado"
+		);
+		assert.strictEqual(saved.length, 0, "upload não grava nada no grupo");
+		console.log("✅ Teste 4 passou: upload só guarda o arquivo, sem sobra no grupo.");
 	} finally {
 		server.close();
+		fs.rmSync(mediaRoot, { recursive: true, force: true });
 		if (fs.existsSync(testFilePath)) {
 			fs.unlinkSync(testFilePath);
 		}

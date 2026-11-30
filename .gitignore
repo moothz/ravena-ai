@@ -150,6 +150,7 @@ nssm-service.bat
 !/scripts/economy_simulation.py
 !/scripts/distribute-retroactive-rolls.js
 !/scripts/economy-annotate.js
+!/scripts/clean-upload-leftovers.js
 !/scripts/economy-status.js
 !/scripts/economy-reload.js
 !/scripts/set-placa.js
