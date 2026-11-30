@@ -12,6 +12,7 @@ const { CommandDraftService, DraftRejected, normalizeDraft, LIMIT_PER_HOUR } = C
 const { registerManagementRoutes } = require("../BotAPI/routes/managementRoutes");
 const { registerIndexRoutes } = require("../BotAPI/routes/indexRoutes");
 const { COMMAND_LIMIT_BOUNDS, validateCommandLimits } = require("../utils/CommandLimits");
+const { WEBHOOK_BOUNDS, validateGroupWebhooks } = require("../utils/GroupWebhooks");
 
 const GROUP_ID = "120363000000000099@g.us";
 const HOUR_MS = 60 * 60 * 1000;
@@ -223,11 +224,11 @@ async function testRoute() {
 }
 
 function testCommandLimitsMatchServer() {
-	const source = fs.readFileSync(path.join(__dirname, "../../public/manage/limits.js"), "utf8");
-	const literal = source.match(/export const LIMITS = (\{[^}]*\});/);
-	assert.ok(literal, "limits.js declara LIMITS");
-	const panel = new Function(`return ${literal[1]}`)();
-	assert.deepStrictEqual(panel, { ...COMMAND_LIMIT_BOUNDS }, "o painel usa os limites do servidor");
+	assert.deepStrictEqual(
+		panelConst("limits.js", "LIMITS"),
+		{ ...COMMAND_LIMIT_BOUNDS },
+		"o painel usa os limites do servidor"
+	);
 
 	const fromPanel = [
 		{ command: "sticker", maxUses: 3, hours: 24, scope: "user", ignoreAdmins: true },
@@ -299,6 +300,8 @@ async function testPanelPages() {
 			"/manage/limits.js",
 			"/manage/schedules.js",
 			"/manage/leave.js",
+			"/manage/webhooks.js",
+			"/manage/backup.js",
 			"/manage/variables.json"
 		]) {
 			const res = await fetch(`${base}${mod}?v=abc`);
@@ -312,12 +315,149 @@ async function testPanelPages() {
 	}
 }
 
+function panelConst(file, name) {
+	const source = fs.readFileSync(path.join(__dirname, "../../public/manage", file), "utf8");
+	const literal = source.match(new RegExp(`export const ${name} = (\\{[^}]*\\});`));
+	assert.ok(literal, `${file} declara ${name}`);
+	return new Function(`return ${literal[1]}`)();
+}
+
+function testWebhooksMatchServer() {
+	assert.deepStrictEqual(
+		panelConst("webhooks.js", "WEBHOOKS"),
+		{ ...WEBHOOK_BOUNDS },
+		"o painel usa os limites de webhook do servidor"
+	);
+	const fromPanel = [
+		{
+			name: "vendas",
+			header: { name: "x-token", value: "segredo-de-teste" },
+			headerValue: "include",
+			template: "Venda nova de {{cliente.nome}}",
+			createdAt: 1700000000000
+		},
+		{
+			name: "deploy",
+			header: { name: "x-hub", value: "outro" },
+			headerValue: "match",
+			template: "Deploy feito",
+			botId: "bot-teste"
+		}
+	];
+	const ok = validateGroupWebhooks(fromPanel);
+	assert.strictEqual(ok.valid, true);
+	assert.deepStrictEqual(ok.webhooks, fromPanel, "o formato do painel passa sem mudar");
+
+	const one = fromPanel[0];
+	for (const [list, why] of [
+		[[{ ...one, header: { name: "x token", value: "a" } }], "cabeçalho com espaço"],
+		[[{ ...one, header: { name: "x-token", value: "" } }], "segredo vazio"],
+		[[{ ...one, template: "  " }], "mensagem vazia"],
+		[[one, { ...one }], "nome repetido"],
+		[Array.from({ length: 11 }, (_, i) => ({ ...one, name: `w${i}` })), "mais de 10"],
+		["nada", "não é lista"]
+	])
+		assert.strictEqual(validateGroupWebhooks(list).valid, false, why);
+	assert.strictEqual(
+		validateGroupWebhooks([{ ...one, headerValue: "regex" }]).webhooks[0].headerValue,
+		"match",
+		"modo desconhecido vira match"
+	);
+	console.log("OK: webhooks do painel seguem as regras do servidor");
+}
+
+async function testWebhookRoutes() {
+	const saved = [];
+	let reloads = 0;
+	const expiresAt = new Date(Date.now() + HOUR_MS).toISOString();
+	const app = express();
+	app.use(express.json());
+	registerManagementRoutes({
+		app,
+		bots: [],
+		authenticateBasic: (req, res, next) => next(),
+		strictLimiter: (req, res, next) => next(),
+		generalLimiter: (req, res, next) => next(),
+		logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+		database: {
+			getGroup: async (id) => ({ id, name: "grupo-teste", webhooks: [] }),
+			getGroupByName: async () => null,
+			saveGroup: async (group) => saved.push(group)
+		},
+		reloadWebhooks: async () => reloads++,
+		readWebManagementToken: async (token) =>
+			token === "tok-ok" ? { groupId: GROUP_ID, botId: "bot-teste", expiresAt } : null
+	});
+	const server = app.listen(0, "127.0.0.1");
+	await new Promise((resolve) => server.once("listening", resolve));
+	const root = `http://127.0.0.1:${server.address().port}`;
+	const opts = { validateStatus: () => true };
+	const env = { on: process.env.GROUP_WEBHOOKS, domain: process.env.GROUP_WEBHOOKS_DOMAIN };
+	try {
+		process.env.GROUP_WEBHOOKS = "1";
+		process.env.GROUP_WEBHOOKS_DOMAIN = "https://webhooks.example.com/";
+		const session = await axios.get(`${root}/api/validate-token?token=tok-ok`, opts);
+		assert.strictEqual(
+			session.data.webhookUrl,
+			"https://webhooks.example.com/bot-teste/120363000000000099",
+			"o painel recebe o endereço que o servidor de webhooks escuta"
+		);
+		delete process.env.GROUP_WEBHOOKS;
+		const off = await axios.get(`${root}/api/validate-token?token=tok-ok`, opts);
+		assert.strictEqual(off.data.webhookUrl, null, "sem servidor de webhooks, sem endereço");
+
+		const update = (webhooks) =>
+			axios.post(
+				`${root}/api/update-group`,
+				{ token: "tok-ok", groupId: GROUP_ID, changes: { webhooks } },
+				opts
+			);
+		const bad = await update([
+			{ name: "x", header: { name: "x token", value: "a" }, template: "t" }
+		]);
+		assert.strictEqual(bad.status, 400);
+		assert.strictEqual(saved.length, 0, "webhook inválido não é salvo");
+
+		const good = await update([
+			{ name: " vendas ", header: { name: "x-token", value: "abc" }, template: "oi {{a}}" }
+		]);
+		assert.strictEqual(good.status, 200);
+		assert.deepStrictEqual(saved[0].webhooks, [
+			{
+				name: "vendas",
+				header: { name: "x-token", value: "abc" },
+				headerValue: "match",
+				template: "oi {{a}}"
+			}
+		]);
+		assert.strictEqual(reloads, 1, "salvar webhooks recarrega o servidor de webhooks");
+
+		await axios.post(
+			`${root}/api/update-group`,
+			{ token: "tok-ok", groupId: GROUP_ID, changes: { prefix: "#" } },
+			opts
+		);
+		assert.strictEqual(reloads, 1, "salvar outra coisa não recarrega os webhooks");
+		console.log("OK: rotas validam webhooks, recarregam e dão o endereço certo");
+	} finally {
+		for (const [key, value] of [
+			["GROUP_WEBHOOKS", env.on],
+			["GROUP_WEBHOOKS_DOMAIN", env.domain]
+		])
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		server.close();
+	}
+}
+
 async function main() {
 	testNormalize();
 	await testService();
 	await testRoute();
 	testVariablesCatalog();
 	testCommandLimitsMatchServer();
+	testWebhooksMatchServer();
+	await testWebhookRoutes();
 	await testPanelPages();
 	console.log("\nTodos os testes do painel novo passaram.");
 }
