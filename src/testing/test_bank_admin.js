@@ -21,6 +21,9 @@ async function runAdminTests() {
 	await db.saveGlobalNick(testUserId, null);
 	console.log("✓ 1. Limpeza prévia de dados concluída.");
 
+	// Num clone limpo o bank.db começa vazio; a listagem precisa de pelo menos uma conta.
+	await bankService.adminSetUserRunas(testUserId, 1500, "test_runner");
+
 	// 2. Teste de listagem paginada padrão (sem busca)
 	console.log("2. Testando adminGetUsers sem query (paginação padrão)...");
 	const page1 = await bankService.adminGetUsers({ page: 1, limit: 10 });
