@@ -194,6 +194,16 @@ async function testRoute() {
 		expiresAt = new Date(Date.now() - 1000).toISOString();
 		const expired = await post({ token: "tok-ok", description: "um bom dia com o nome da pessoa" });
 		assert.strictEqual(expired.status, 401);
+		const base = `http://127.0.0.1:${server.address().port}/api/custom-commands/${encodeURIComponent(GROUP_ID)}`;
+		const opts = { validateStatus: () => true };
+		const command = { startsWith: "novo", responses: ["oi"] };
+		for (const call of [
+			() => axios.post(base, { token: "tok-ok", command }, opts),
+			() => axios.put(`${base}/bomdia`, { token: "tok-ok", command }, opts),
+			() => axios.delete(`${base}/bomdia?token=tok-ok`, opts),
+			() => axios.get(`${base}/export-zip?token=tok-ok`, opts)
+		])
+			assert.strictEqual((await call()).status, 401, "link vencido não altera comandos");
 		expiresAt = new Date(Date.now() + HOUR_MS).toISOString();
 
 		const short = await post({ token: "tok-ok", description: "oi" });
@@ -264,7 +274,12 @@ async function testPanelPages() {
 		const classic = await fetch(`${base}/manage/tok-teste?classic=1`);
 		assert.match(await classic.text(), /management\.js/, "?classic=1 abre o painel antigo");
 
-		for (const mod of ["/manage/app.js", "/manage/kit.js", "/manage/commands.js", "/manage/variables.json"]) {
+		for (const mod of [
+			"/manage/app.js",
+			"/manage/kit.js",
+			"/manage/commands.js",
+			"/manage/variables.json"
+		]) {
 			const res = await fetch(`${base}${mod}?v=abc`);
 			assert.strictEqual(res.status, 200, `${mod} servido`);
 			assert.strictEqual(res.headers.get("cache-control"), "no-cache", `${mod} revalida sempre`);
