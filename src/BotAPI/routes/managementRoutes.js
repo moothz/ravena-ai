@@ -759,12 +759,12 @@ function registerManagementRoutes(api) {
 			});
 		},
 		async (req, res) => {
-			const { token, groupId, type, name, caption } = req.body;
+			const { token, groupId, type } = req.body;
 			const file = req.file;
 
-			if (!token || !groupId || !type || !name || !file) {
+			if (!token || !groupId || !file) {
 				api.logger.warn(
-					`[management] Upload rejeitado - parâmetros ausentes: token=${!!token}, groupId=${groupId || "none"}, type=${type || "none"}, name=${name || "none"}, file=${!!file}`
+					`[management] Upload rejeitado - parâmetros ausentes: token=${!!token}, groupId=${groupId || "none"}, file=${!!file}`
 				);
 				return res
 					.status(400)
@@ -805,20 +805,6 @@ function registerManagementRoutes(api) {
 
 				const filePath = path.join(mediaPath, fileName);
 				await fs.copyFile(file.path, filePath);
-
-				if (!groupData[type]) {
-					groupData[type] = {};
-				}
-
-				groupData[type][name] = {
-					file: fileName,
-					caption: caption ? caption.trim() : undefined,
-					uploadedAt: new Date().toISOString(),
-					uploadedBy: webManagementData.requestNumber
-				};
-
-				groupData.lastUpdated = new Date().toISOString();
-				await api.database.saveGroup(groupData);
 
 				api.logger.info(
 					`[management][${token}][${groupId}] Media '${type}' enviada com sucesso: ${fileName} (${(file.size / 1024).toFixed(1)} KB)`
