@@ -914,7 +914,7 @@ const APPS = [
 
 function appCard(app, overview) {
 	const down = (overview.unavailable || []).includes(app.id);
-	const value = app.stat(overview);
+	const value = app.stat?.(overview) ?? null;
 	const noStat = app.menu || app.groups;
 	const statText = value || (down ? "Fora do ar agora" : noStat ? null : "Ainda sem dados");
 	const stat = statText
