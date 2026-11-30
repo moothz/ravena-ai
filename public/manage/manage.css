@@ -985,6 +985,164 @@ a {
 	}
 }
 
+.mon-add {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	gap: 8px;
+}
+
+.mon-add .input {
+	min-width: 0;
+}
+
+@media (max-width: 420px) {
+	.mon-add {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.mon-add .select {
+		grid-column: 1 / -1;
+	}
+}
+
+.mon-pattern {
+	font: 14px var(--mono);
+	overflow-wrap: anywhere;
+}
+
+.mon-regex-list {
+	display: grid;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+
+.mon-regex-list:empty {
+	display: none;
+}
+
+.mon-regex {
+	display: grid;
+	gap: 8px;
+	padding: 8px 8px 10px 14px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--surface);
+}
+
+.mon-regex-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.mon-test {
+	display: grid;
+	gap: 4px;
+}
+
+.mon-test-result {
+	font-size: 13px;
+	font-weight: 700;
+}
+
+.mon-test-result:empty {
+	display: none;
+}
+
+.mon-test-result[data-tone="hit"] {
+	color: var(--warn);
+}
+
+.mon-test-result[data-tone="miss"] {
+	color: var(--muted);
+}
+
+.mon-occ-list {
+	display: grid;
+	gap: 10px;
+}
+
+.mon-occ {
+	display: grid;
+	gap: 8px;
+	padding: 12px 14px;
+	border: 1px solid var(--line);
+	border-left: 4px solid var(--warn);
+	border-radius: var(--radius);
+	background: var(--surface);
+}
+
+.mon-occ[data-seen="1"] {
+	border-left-color: var(--line);
+}
+
+.mon-occ-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.mon-occ-date {
+	margin-left: auto;
+	color: var(--muted);
+	font-size: 13px;
+}
+
+.mon-occ-author {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.mon-occ-author .member-number {
+	font-size: 13px;
+	font-weight: 400;
+	color: var(--muted);
+}
+
+.mon-lines {
+	display: grid;
+	gap: 2px;
+	padding: 8px 10px;
+	border-radius: var(--radius-sm);
+	background: var(--surface-3);
+	font-size: 14px;
+}
+
+.mon-line {
+	margin: 0;
+	color: var(--muted);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.mon-trigger {
+	margin: 2px -6px;
+	padding: 4px 6px;
+	border-radius: 6px;
+	background: var(--danger-soft);
+	color: var(--fg);
+	font-weight: 600;
+}
+
+.mon-occ-foot {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.mon-seen {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--muted);
+	font-size: 14px;
+}
+
 .cmd-item[data-inactive] {
 	opacity: 0.6;
 }

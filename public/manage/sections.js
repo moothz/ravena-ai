@@ -9,6 +9,7 @@ import { backupWidget } from "./backup.js";
 import { membersWidget } from "./members.js";
 import { warningsWidget } from "./warnings.js";
 import { dossiersWidget } from "./dossiers.js";
+import { monitoringRulesWidget, occurrencesWidget } from "./monitoring.js";
 
 const digits = (v) => v.replace(/\D/g, "");
 
@@ -289,8 +290,9 @@ export const SECTIONS = [
 		id: "moderacao",
 		title: "Moderação",
 		icon: "shield",
-		intro: "Filtros que apagam mensagens, quem a Ravena ignora, advertências e dossiês.",
-		tools: [warningsWidget, dossiersWidget],
+		intro:
+			"Filtros que apagam mensagens, quem a Ravena ignora, palavras vigiadas, advertências e dossiês.",
+		tools: [monitoringRulesWidget, occurrencesWidget, warningsWidget, dossiersWidget],
 		cards: [
 			{
 				title: "Links",
@@ -406,8 +408,7 @@ export const SECTIONS = [
 					}
 				]
 			}
-		],
-		classic: [["acc-monitoramento", "Monitoramento", "Palavras vigiadas e ocorrências", "eye"]]
+		]
 	},
 	{
 		id: "mais",
