@@ -710,46 +710,6 @@ a {
 	font-size: 13px;
 }
 
-/* Atalhos */
-.links {
-	display: grid;
-	gap: 8px;
-}
-
-.link-row {
-	display: flex;
-	align-items: center;
-	gap: 14px;
-	min-height: 56px;
-	padding: 10px 14px;
-	border-radius: var(--radius-sm);
-	background: var(--surface-2);
-	border: 1px solid var(--line);
-	color: var(--fg);
-	text-decoration: none;
-}
-
-.link-row:hover {
-	border-color: var(--line-strong);
-	background: var(--surface-3);
-}
-
-.link-row svg {
-	width: 20px;
-	height: 20px;
-	color: var(--primary);
-	flex: none;
-}
-
-.link-row span {
-	flex: 1;
-}
-
-.link-row small {
-	display: block;
-	color: var(--muted);
-}
-
 .chips {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
@@ -2044,6 +2004,44 @@ details.more .more-body {
 	flex: 1 1 100%;
 	font-size: 14px;
 	color: var(--danger);
+}
+
+/* Avisos de live e vídeos */
+.stream-msg {
+	display: grid;
+	gap: 10px;
+	margin: 16px 0 0;
+	padding: 12px;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	min-width: 0;
+}
+
+.stream-msg legend {
+	padding: 0 6px;
+	font-weight: 700;
+}
+
+.stream-msg > legend + .setting {
+	border-top: 0;
+}
+
+.stream-msg .resp-tools .btn.mono {
+	font: 600 13px var(--mono);
+}
+
+.stream-msg .add-resp {
+	grid-template-columns: 1fr;
+}
+
+.stream-msg .wa-placeholder {
+	margin-bottom: 6px;
+}
+
+@media (max-width: 420px) {
+	.sheet .two {
+		grid-template-columns: 1fr;
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -258,6 +258,12 @@
 			"pattern": "^\\{cmd-[^}]+\\}$"
 		},
 		{
+			"code": "{canal}",
+			"category": "stream",
+			"label": "Nome do canal",
+			"example": "canaldaana"
+		},
+		{
 			"code": "{nomeCanal}",
 			"category": "stream",
 			"label": "Nome do canal",

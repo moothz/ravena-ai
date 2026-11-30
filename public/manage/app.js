@@ -1,6 +1,6 @@
 import { h, icon, toast, busy, getJson, sendJson, token } from "./kit.js";
 import { store, load, changes, commit, discard, subscribe, isChanged, write } from "./store.js";
-import { SECTIONS, renderCards, renderClassic, allFields, beforeSave } from "./sections.js";
+import { SECTIONS, renderCards, allFields, beforeSave } from "./sections.js";
 import { resetScope, validateField } from "./fields.js";
 import { loadVariables } from "./preview.js";
 import { commandsWidget, loadCommands } from "./commands.js";
@@ -95,8 +95,6 @@ function render() {
 	if (section.widget === "commands") parts.push(commandsWidget());
 	if (section.widget === "greetings") parts.push(...greetingsWidget());
 	parts.push(...renderCards(section));
-	const classic = renderClassic(section);
-	if (classic) parts.push(classic);
 	for (const tool of section.tools || []) parts.push(tool({ refresh: render }));
 	main.replaceChildren(...parts);
 	paintNav();
