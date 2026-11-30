@@ -6,6 +6,10 @@
 	--surface-3: #241656;
 	--line: rgba(122, 112, 190, 0.22);
 	--line-strong: rgba(122, 112, 190, 0.45);
+	--field: #251b5a;
+	--field-hover: #2c2068;
+	--field-line: rgba(160, 150, 235, 0.55);
+	--found: #25d366;
 	--fg: #e9e8f4;
 	--muted: #a3a1bd;
 	--faint: #7d7b98;
@@ -229,6 +233,34 @@ a {
 	box-shadow: 0 0 0 2px var(--bg);
 }
 
+.nav-dot[data-found] {
+	background: var(--found);
+	box-shadow:
+		0 0 0 2px var(--bg),
+		0 0 8px rgba(37, 211, 102, 0.7);
+}
+
+/* Subitens: no celular ficam dentro da página do "Mais"; no desktop, também na coluna */
+.nav-sub {
+	display: none;
+}
+
+@media (max-width: 899px) {
+	.nav a[data-parent-active] {
+		color: var(--primary);
+	}
+
+	.nav a[data-parent-active]::before {
+		content: "";
+		position: absolute;
+		top: 0;
+		width: 28px;
+		height: 3px;
+		border-radius: 0 0 3px 3px;
+		background: var(--primary);
+	}
+}
+
 @media (min-width: 900px) {
 	.shell {
 		display: grid;
@@ -282,6 +314,26 @@ a {
 	.nav .nav-dot {
 		position: static;
 		margin-left: auto;
+	}
+
+	.nav-sub {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		margin: 0 0 4px 22px;
+		padding-left: 8px;
+		border-left: 1px solid var(--line);
+	}
+
+	.nav a.nav-child {
+		min-height: 36px;
+		font-size: 13px;
+		gap: 10px;
+	}
+
+	.nav a.nav-child svg {
+		width: 18px;
+		height: 18px;
 	}
 
 	.main {
@@ -401,10 +453,25 @@ a {
 	width: 100%;
 	min-height: var(--touch);
 	padding: 10px 12px;
-	background: rgba(5, 6, 13, 0.6);
-	border: 1px solid var(--line-strong);
+	color: var(--fg);
+	background-color: var(--field);
+	border: 1px solid var(--field-line);
 	border-radius: var(--radius-sm);
-	transition: border-color 0.15s;
+	box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+	transition:
+		border-color 0.15s,
+		background-color 0.15s;
+}
+
+.input:hover,
+.textarea:hover,
+.select:hover {
+	background-color: var(--field-hover);
+}
+
+.input::placeholder,
+.textarea::placeholder {
+	color: var(--faint);
 }
 
 .input:focus,
@@ -424,8 +491,12 @@ a {
 	appearance: none;
 	-webkit-appearance: none;
 	padding-right: 40px;
-	background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-	background-position: calc(100% - 20px) 50%, calc(100% - 14px) 50%;
+	background-image:
+		linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+		linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+	background-position:
+		calc(100% - 20px) 50%,
+		calc(100% - 14px) 50%;
 	background-size: 6px 6px;
 	background-repeat: no-repeat;
 }
@@ -1373,17 +1444,9 @@ a {
 }
 
 .resp .textarea {
-	min-height: 56px;
+	min-height: 64px;
 	max-height: 40vh;
 	field-sizing: content;
-	border: 0;
-	background: transparent;
-	padding: 4px 2px;
-	box-shadow: none;
-}
-
-.resp .textarea:focus {
-	box-shadow: none;
 }
 
 .resp:focus-within {
@@ -2050,5 +2113,303 @@ details.more .more-body {
 	*::after {
 		animation: none !important;
 		transition: none !important;
+	}
+}
+
+/* Volta para a seção mãe */
+.page-back {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	min-height: 32px;
+	margin-bottom: 2px;
+	color: var(--primary);
+	font-size: 13px;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.page-back svg {
+	width: 16px;
+	height: 16px;
+}
+
+/* Subitens do "Mais" */
+.subnav {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	gap: 10px;
+	margin-bottom: 16px;
+}
+
+.subnav-item {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 64px;
+	padding: 10px 12px;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	color: var(--fg);
+	text-decoration: none;
+	transition:
+		border-color 0.15s,
+		background-color 0.15s;
+}
+
+.subnav-item:hover,
+.subnav-item:focus-visible {
+	border-color: var(--line-strong);
+	background: var(--surface-2);
+}
+
+.subnav-item > svg {
+	flex: none;
+	width: 22px;
+	height: 22px;
+	color: var(--primary);
+}
+
+.subnav-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	line-height: 1.3;
+}
+
+.subnav-text strong {
+	font-size: 14px;
+}
+
+.subnav-text span {
+	font-size: 12px;
+	color: var(--muted);
+}
+
+.subnav-item .nav-dot {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--warn);
+}
+
+.subnav-item .nav-dot[data-found] {
+	background: var(--found);
+}
+
+/* Busca na barra do topo */
+.search {
+	position: relative;
+	display: flex;
+	align-items: center;
+}
+
+.search-open {
+	display: none;
+	align-items: center;
+	justify-content: center;
+	width: var(--touch);
+	height: var(--touch);
+	margin-right: -6px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: none;
+	color: var(--fg);
+	cursor: pointer;
+}
+
+.search-open svg {
+	width: 22px;
+	height: 22px;
+}
+
+.search-box {
+	position: relative;
+	display: flex;
+	align-items: center;
+	width: 260px;
+}
+
+.search-box > svg {
+	position: absolute;
+	left: 10px;
+	width: 18px;
+	height: 18px;
+	color: var(--muted);
+	pointer-events: none;
+}
+
+.search-input {
+	width: 100%;
+	height: 38px;
+	padding: 0 12px 0 36px;
+	color: var(--fg);
+	background: var(--field);
+	border: 1px solid var(--field-line);
+	border-radius: 999px;
+	outline: none;
+}
+
+.search-input::-webkit-search-cancel-button {
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+.search-input:focus {
+	border-color: var(--primary);
+	box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.search-close {
+	display: none;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	width: var(--touch);
+	height: var(--touch);
+	margin-right: -8px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	cursor: pointer;
+}
+
+.search-close svg {
+	width: 20px;
+	height: 20px;
+}
+
+.search-results {
+	position: absolute;
+	top: calc(100% + 8px);
+	right: 0;
+	width: min(400px, calc(100vw - 16px));
+	max-height: min(60vh, 440px);
+	overflow-y: auto;
+	padding: 6px;
+	background: var(--surface-2);
+	border: 1px solid var(--line-strong);
+	border-radius: var(--radius);
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.search-hit {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-height: var(--touch);
+	justify-content: center;
+	padding: 6px 10px;
+	border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+
+.search-hit:hover,
+.search-hit[aria-selected="true"] {
+	background: var(--primary-soft);
+}
+
+.search-hit-label {
+	font-weight: 600;
+}
+
+.search-hit-where {
+	font-size: 12px;
+	color: var(--muted);
+}
+
+.search-empty {
+	margin: 0;
+	padding: 12px 10px;
+	color: var(--muted);
+}
+
+/* Resultado da busca na página */
+.card[data-found] {
+	box-shadow: inset 3px 0 0 var(--found);
+}
+
+.setting[data-found] {
+	position: relative;
+}
+
+.setting[data-found]::before {
+	content: "";
+	position: absolute;
+	top: 10px;
+	bottom: 10px;
+	left: -10px;
+	width: 3px;
+	border-radius: 3px;
+	background: var(--found);
+}
+
+.flash {
+	animation: flash 1.8s ease-out;
+}
+
+@keyframes flash {
+	0%,
+	30% {
+		background-color: rgba(37, 211, 102, 0.18);
+	}
+	100% {
+		background-color: transparent;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.flash {
+		animation: none;
+		outline: 2px solid var(--found);
+	}
+}
+
+@media (max-width: 639px) {
+	.search-open {
+		display: inline-flex;
+	}
+
+	.search-box {
+		display: none;
+	}
+
+	.topbar[data-searching] .search {
+		flex: 1;
+	}
+
+	.topbar[data-searching] .search-open,
+	.topbar[data-searching] .brand-mark,
+	.topbar[data-searching] .topbar-title,
+	.topbar[data-searching] .session {
+		display: none;
+	}
+
+	.topbar[data-searching] .search-box {
+		display: flex;
+		width: 100%;
+	}
+
+	.topbar[data-searching] .search-close {
+		display: inline-flex;
+	}
+
+	.setting[data-found]::before {
+		left: -8px;
+	}
+
+	.search-results {
+		position: fixed;
+		top: calc(var(--topbar-h) + 6px);
+		left: 8px;
+		right: 8px;
+		width: auto;
 	}
 }
