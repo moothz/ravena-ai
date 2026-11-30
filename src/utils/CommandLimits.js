@@ -20,6 +20,13 @@ const MAX_LIMIT_USES = 1000;
 const MAX_LIMIT_RULES = 50;
 const MAX_COMMAND_NAME_LENGTH = 50;
 const HOUR_MS = 60 * 60 * 1000;
+const COMMAND_LIMIT_BOUNDS = Object.freeze({
+	defaultHours: DEFAULT_LIMIT_HOURS,
+	maxHours: MAX_LIMIT_HOURS,
+	maxUses: MAX_LIMIT_USES,
+	maxRules: MAX_LIMIT_RULES,
+	maxCommandLength: MAX_COMMAND_NAME_LENGTH
+});
 
 const DB_NAME = "command_limits";
 const DB_SCHEMA = `
@@ -222,6 +229,7 @@ class CommandLimitTracker {
 
 module.exports = {
 	COMMAND_LIMIT_SCOPES,
+	COMMAND_LIMIT_BOUNDS,
 	validateCommandLimits,
 	findCommandLimit,
 	evaluateUsage,

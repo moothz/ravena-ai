@@ -41,6 +41,8 @@ const ICONS = {
 	smile: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01",
 	image: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15 9h.01",
 	upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
+	download: "M12 4v12M7 11l5 5 5-5M4 20h16",
+	copy: "M9 9h11v11H9zM5 15H4V4h11v1",
 	music: "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
 	video: "M3 6h13v12H3zM16 10l5-3v10l-5-3",
 	sticker:
@@ -150,10 +152,10 @@ export async function sendJson(method, path, body = {}) {
 	);
 }
 
-export function uploadFile(form, onProgress) {
+export function uploadFile(form, onProgress, path = "/api/upload-media") {
 	return new Promise((resolve, reject) => {
 		const xhr = new XMLHttpRequest();
-		xhr.open("POST", "/api/upload-media");
+		xhr.open("POST", path);
 		xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
 		xhr.onload = () => {
 			let body = null;

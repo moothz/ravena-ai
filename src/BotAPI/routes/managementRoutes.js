@@ -6,6 +6,14 @@ const { clampInteractCooldown } = require("../../utils/interactCooldown");
 const GrupoAgendamentos = require("../../commands/modules/GrupoAgendamentos");
 const { validateRegexFilter } = require("../../utils/RegexFilterValidator");
 const { validateCommandLimits } = require("../../utils/CommandLimits");
+const { validateGroupWebhooks, groupWebhookUrl } = require("../../utils/GroupWebhooks");
+const { validateGroupNicks, removeWarnings } = require("../../utils/GroupMembers");
+const {
+	STREAM_PLATFORMS,
+	validateGroupStreams,
+	addedStreamChannels
+} = require("../../utils/GroupStreams");
+const telemetry = require("../../telemetry");
 const CommandDraftService = require("../../services/CommandDraftService");
 const { DraftRejected } = CommandDraftService;
 const {
@@ -23,6 +31,10 @@ const {
  * - GET    /api/groups-dossier                       - Status e média de dossiê de todos os grupos
  * - GET    /api/group                                - Dados completos de configuração de um grupo
  * - POST   /api/update-group                         - Atualiza parâmetros e regras de um grupo
+ * - POST   /api/group-warnings/remove                - Tira as advertências de um membro ou de todos
+ * - POST   /api/group-monitoring/rule                - Adiciona palavra ou regex vigiada
+ * - DELETE /api/group-monitoring/rule                - Remove uma regra vigiada pelo id
+ * - POST   /api/group-monitoring/mark-read           - Marca uma ocorrência (pelo id) ou todas como vistas
  * - POST   /api/upload-media                         - Upload de mídia (áudio/vídeo/imagem) para o grupo
  * - GET    /api/custom-commands/:groupId             - Lista comandos personalizados do grupo
  * - POST   /api/custom-commands/:groupId             - Cria um novo comando personalizado
@@ -56,11 +68,13 @@ function registerManagementRoutes(api) {
 		}
 	};
 
+	const maxStreams = () => parseInt(process.env.LIMIT_STREAMS, 10) || 20;
+
 	// Helper para verificar limites de grupo (armazenamento, comandos, streams)
 	const checkGroupLimits = async (groupId, checkType, data = null) => {
 		const MAX_STORAGE = (parseInt(process.env.LIMIT_STORAGE_MB, 10) || 1024) * 1024 * 1024;
 		const MAX_COMMANDS = parseInt(process.env.LIMIT_COMMANDS, 10) || 100;
-		const MAX_STREAMS = parseInt(process.env.LIMIT_STREAMS, 10) || 20;
+		const MAX_STREAMS = maxStreams();
 
 		if (checkType === "storage") {
 			let totalSize = 0;
@@ -151,15 +165,16 @@ function registerManagementRoutes(api) {
 
 		if (checkType === "streams") {
 			if (data && data.groupData) {
-				const g = data.groupData;
-				let totalStreams = 0;
-				totalStreams += (g.twitch || []).length;
-				totalStreams += (g.kick || []).length;
-				totalStreams += (g.youtube || []).length;
-				totalStreams += (g.tiktok || []).length;
-
-				if (totalStreams > MAX_STREAMS) {
-					throw new Error(`Limite de streams excedido (${MAX_STREAMS}).`);
+				const count = (g) =>
+					STREAM_PLATFORMS.reduce(
+						(total, platform) => total + (Array.isArray(g?.[platform]) ? g[platform].length : 0),
+						0
+					);
+				const totalStreams = count(data.groupData);
+				if (totalStreams > MAX_STREAMS && totalStreams > count(data.previous)) {
+					throw new Error(
+						`O grupo pode acompanhar até ${MAX_STREAMS} canais de live e vídeo. Tire um para pôr outro.`
+					);
 				}
 			}
 		}
@@ -191,7 +206,9 @@ function registerManagementRoutes(api) {
 				authorName: webManagementData.authorName,
 				groupId: webManagementData.groupId,
 				groupName: webManagementData.groupName,
-				expiresAt: webManagementData.expiresAt
+				expiresAt: webManagementData.expiresAt,
+				webhookUrl: groupWebhookUrl(webManagementData.botId, webManagementData.groupId),
+				streamLimit: maxStreams()
 			});
 		} catch (error) {
 			api.logger.error("Error validating token:", error);
@@ -511,7 +528,20 @@ function registerManagementRoutes(api) {
 				});
 			}
 
-			await checkGroupLimits(groupId, "streams", { groupData: changes });
+			try {
+				if (STREAM_PLATFORMS.some((platform) => changes[platform] !== undefined)) {
+					const validation = validateGroupStreams(changes);
+					if (!validation.valid) {
+						return res.status(400).json({ success: false, message: validation.error });
+					}
+					await checkGroupLimits(groupId, "streams", {
+						groupData: { ...groupData, ...changes },
+						previous: groupData
+					});
+				}
+			} catch (limitError) {
+				return res.status(400).json({ success: false, message: limitError.message });
+			}
 
 			if (changes.autoTranslateTo) {
 				const SUPPORTED_LANGUAGES = [
@@ -612,6 +642,22 @@ function registerManagementRoutes(api) {
 				changes.commandLimits = validation.limits;
 			}
 
+			if (changes.webhooks !== undefined) {
+				const validation = validateGroupWebhooks(changes.webhooks);
+				if (!validation.valid) {
+					return res.status(400).json({ success: false, message: validation.error });
+				}
+				changes.webhooks = validation.webhooks;
+			}
+
+			if (changes.nicks !== undefined) {
+				const validation = validateGroupNicks(changes.nicks);
+				if (!validation.valid) {
+					return res.status(400).json({ success: false, message: validation.error });
+				}
+				changes.nicks = validation.nicks;
+			}
+
 			if (changes.roleta !== undefined && changes.roleta !== null) {
 				try {
 					const timeoutTime = Number(changes.roleta.timeoutTime);
@@ -646,6 +692,8 @@ function registerManagementRoutes(api) {
 				`[management][${token}][${groupId}] UPDATED Group data:\n${JSON.stringify(changes, null, 2)}`
 			);
 
+			const addedStreams = addedStreamChannels(groupData, changes);
+
 			Object.entries(changes).forEach(([key, value]) => {
 				groupData[key] = value;
 			});
@@ -657,9 +705,69 @@ function registerManagementRoutes(api) {
 				api.eventHandler.loadGroups();
 			}
 
+			if (changes.webhooks !== undefined && typeof api.reloadWebhooks === "function") {
+				await api.reloadWebhooks();
+			}
+
+			if (addedStreams.length > 0) {
+				const monitor = require("../../services/StreamMonitor").instance;
+				let subscribed = 0;
+				if (monitor?.isMonitoring) {
+					for (const { platform, channel } of addedStreams) {
+						if (monitor.subscribe(channel, platform)) subscribed += 1;
+					}
+				}
+				telemetry.setAttrs({
+					"ravena.streams.added": addedStreams.length,
+					"ravena.streams.subscribed": subscribed
+				});
+			}
+
 			return res.json({ success: true });
 		} catch (error) {
 			api.logger.error("Error updating group:", error);
+			return res.status(500).json({ success: false, message: "Server error" });
+		}
+	});
+
+	app.post("/api/group-warnings/remove", api.strictLimiter, async (req, res) => {
+		const { token, groupId, numero, all } = req.body;
+
+		if (!token || !groupId || (!numero && all !== true)) {
+			return res.status(400).json({ success: false, message: "Missing required parameters" });
+		}
+
+		try {
+			const webManagementData = await api.readWebManagementToken(token);
+			if (!webManagementData || webManagementData.groupId !== groupId) {
+				return res.status(401).json({ success: false, message: "Unauthorized" });
+			}
+
+			if (new Date() > new Date(webManagementData.expiresAt)) {
+				return res.status(401).json({ success: false, message: "Token expired" });
+			}
+
+			const groupData = await api.database.getGroup(groupId);
+			if (!groupData) {
+				return res.status(404).json({ success: false, message: "Group not found" });
+			}
+
+			const result = removeWarnings(groupData.warnings, all === true ? null : String(numero));
+			if (result.removed > 0) {
+				groupData.warnings = result.warnings;
+				groupData.lastUpdated = new Date().toISOString();
+				await api.database.saveGroup(groupData);
+				if (api.eventHandler && typeof api.eventHandler.loadGroups === "function") {
+					api.eventHandler.loadGroups();
+				}
+			}
+
+			api.logger.info(
+				`[management][${groupId}] Advertências removidas pelo painel: ${result.removed}`
+			);
+			return res.json({ success: true, removed: result.removed, warnings: result.warnings });
+		} catch (error) {
+			api.logger.error("Error removing group warnings:", error);
 			return res.status(500).json({ success: false, message: "Server error" });
 		}
 	});
@@ -768,12 +876,12 @@ function registerManagementRoutes(api) {
 			});
 		},
 		async (req, res) => {
-			const { token, groupId, type, name, caption } = req.body;
+			const { token, groupId, type } = req.body;
 			const file = req.file;
 
-			if (!token || !groupId || !type || !name || !file) {
+			if (!token || !groupId || !file) {
 				api.logger.warn(
-					`[management] Upload rejeitado - parâmetros ausentes: token=${!!token}, groupId=${groupId || "none"}, type=${type || "none"}, name=${name || "none"}, file=${!!file}`
+					`[management] Upload rejeitado - parâmetros ausentes: token=${!!token}, groupId=${groupId || "none"}, file=${!!file}`
 				);
 				return res
 					.status(400)
@@ -814,20 +922,6 @@ function registerManagementRoutes(api) {
 
 				const filePath = path.join(mediaPath, fileName);
 				await fs.copyFile(file.path, filePath);
-
-				if (!groupData[type]) {
-					groupData[type] = {};
-				}
-
-				groupData[type][name] = {
-					file: fileName,
-					caption: caption ? caption.trim() : undefined,
-					uploadedAt: new Date().toISOString(),
-					uploadedBy: webManagementData.requestNumber
-				};
-
-				groupData.lastUpdated = new Date().toISOString();
-				await api.database.saveGroup(groupData);
 
 				api.logger.info(
 					`[management][${token}][${groupId}] Media '${type}' enviada com sucesso: ${fileName} (${(file.size / 1024).toFixed(1)} KB)`
@@ -1365,7 +1459,7 @@ function registerManagementRoutes(api) {
 			}
 			const GroupMonitoringService = require("../../services/GroupMonitoringService");
 			const service = GroupMonitoringService.getInstance();
-			const { updatedRules } = await service.deleteRule(groupId, ruleId);
+			const { updatedRules } = await service.deleteRule(groupId, ruleId, { byId: true });
 			return res.json({ success: true, rules: updatedRules });
 		} catch (error) {
 			api.logger.error("Erro ao remover regra de monitoramento:", error);
@@ -1390,7 +1484,7 @@ function registerManagementRoutes(api) {
 				const count = await service.markAllAsRead(groupId);
 				return res.json({ success: true, count });
 			} else if (occurrenceId) {
-				const marked = await service.markAsRead(groupId, occurrenceId);
+				const marked = await service.markAsRead(groupId, occurrenceId, { byId: true });
 				return res.json({ success: true, occurrence: marked });
 			}
 			return res

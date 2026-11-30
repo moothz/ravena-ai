@@ -39,14 +39,14 @@ async function main() {
 	console.log("2. Testando formatMinecraftServer e parseMinecraftServerInput...");
 	// Extrair formatMinecraftServer do management.js
 	const formatMatch = managementJs.match(
-		/function formatMinecraftServer\(server\) \{([\s\S]*?)\n {4}\}/
+		/function formatMinecraftServer\(server\) \{([\s\S]*?)\n\t\}/
 	);
 	assert.ok(formatMatch, "Função formatMinecraftServer deve existir em management.js");
 	const formatMinecraftServer = new Function("server", formatMatch[1]);
 
 	// Extrair parseMinecraftServerInput do management.js
 	const parseMatch = managementJs.match(
-		/function parseMinecraftServerInput\(rawValue\) \{([\s\S]*?)\n {4}\}/
+		/function parseMinecraftServerInput\(rawValue\) \{([\s\S]*?)\n\t\}/
 	);
 	assert.ok(parseMatch, "Função parseMinecraftServerInput deve existir em management.js");
 	const parseMinecraftServerInput = new Function("rawValue", parseMatch[1]);
@@ -79,7 +79,7 @@ async function main() {
 	// 3. Extrair e testar calculateChanges
 	console.log("3. Testando calculateChanges para detecção de alterações...");
 	const calcMatch = managementJs.match(
-		/function calculateChanges\(original, current\) \{([\s\S]*?)\n {4}\}/
+		/function calculateChanges\(original, current\) \{([\s\S]*?)\n\t\}/
 	);
 	assert.ok(calcMatch, "Função calculateChanges deve existir em management.js");
 	const calculateChanges = new Function("original", "current", calcMatch[1]);

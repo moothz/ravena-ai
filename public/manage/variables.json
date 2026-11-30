@@ -74,6 +74,14 @@
 			"example": "@Carla"
 		},
 		{
+			"code": "{mention-5511999990001}",
+			"category": "pessoas",
+			"label": "Marca uma pessoa certa, escolhida em Marcar pessoas",
+			"example": "@pessoa",
+			"pattern": "^\\{mention-[^}]+\\}$",
+			"picker": false
+		},
+		{
 			"code": "{membroRandom}",
 			"category": "pessoas",
 			"label": "Nome de um membro aleatório",
@@ -248,6 +256,12 @@
 			"label": "Roda outro comando e usa a resposta",
 			"example": "Pong! 🏓",
 			"pattern": "^\\{cmd-[^}]+\\}$"
+		},
+		{
+			"code": "{canal}",
+			"category": "stream",
+			"label": "Nome do canal",
+			"example": "canaldaana"
 		},
 		{
 			"code": "{nomeCanal}",

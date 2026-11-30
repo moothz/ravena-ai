@@ -16,6 +16,7 @@ const {
 	revertMarriagePhoto,
 	getMarriagesDir
 } = require("../../utils/WaifuMarriagePhotoHelper");
+const { getWhatsAppBroadcastBot } = require("../../utils/BroadcastHelper");
 
 const marriagePhotoInFlight = new Set();
 const { createAuthenticateMarket } = require("../middleware/auth");
@@ -978,7 +979,7 @@ function registerFeaturesRoutes(api) {
 				});
 
 				const targetBot =
-					api.bots?.find((b) => b.isConnected && !b.useTelegram && !b.useDiscord) ||
+					getWhatsAppBroadcastBot(api.bots) ||
 					api.bots?.find((b) => b.isConnected) ||
 					api.bots?.[0] ||
 					null;
@@ -996,6 +997,44 @@ function registerFeaturesRoutes(api) {
 				return res.json({ success: true, notified: sent });
 			} catch (err) {
 				api.logger.error("Erro ao processar notificação de casamento por cotas:", err);
+				return res.status(500).json({ success: false, error: err.message || "Erro interno" });
+			}
+		}
+	);
+
+	// Notificação de Soulmate Alcançado (ex: Cotas web ou Waifinder)
+	app.post(
+		"/api/market/notify-soulmate",
+		telemetry.outcomeMiddleware,
+		...marketGuards,
+		async (req, res) => {
+			try {
+				const { character, userName } = req.body || {};
+				if (!character || !character.name) {
+					return res
+						.status(400)
+						.json({ success: false, error: "Dados do personagem obrigatórios" });
+				}
+
+				telemetry.setAttrs({
+					"waifu.character.id": character.id || "unknown"
+				});
+
+				const targetBot =
+					getWhatsAppBroadcastBot(api.bots) ||
+					api.bots?.find((b) => b.isConnected) ||
+					api.bots?.[0] ||
+					null;
+
+				const sent = await WaifuCommands.notifySoulmateAchievement(
+					targetBot,
+					character,
+					userName || "Jogador"
+				);
+
+				return res.json({ success: true, notified: sent });
+			} catch (err) {
+				api.logger.error("Erro ao processar notificação de Soulmate:", err);
 				return res.status(500).json({ success: false, error: err.message || "Erro interno" });
 			}
 		}

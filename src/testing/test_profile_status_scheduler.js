@@ -1,3 +1,6 @@
+// O teste cobre o caminho que DISABLE_ACTIVITY=true desliga; não herda a variável do ambiente.
+process.env.DISABLE_ACTIVITY = "false";
+
 const assert = require("assert");
 const ProfileStatusScheduler = require("../services/ProfileStatusScheduler");
 const FakeBot = require("./FakeBot");
