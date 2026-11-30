@@ -193,7 +193,7 @@ class GroupMonitoringService {
 		return this.getRules(groupId);
 	}
 
-	async deleteRule(groupId, ruleIndexOrId) {
+	async deleteRule(groupId, ruleIndexOrId, { byId = false } = {}) {
 		if (!groupId) throw new Error("ID do grupo não informado.");
 		const currentRules = await this.getRules(groupId);
 		if (currentRules.length === 0) {
@@ -207,7 +207,9 @@ class GroupMonitoringService {
 
 		// Procura primeiro pelo índice 1..N
 		let targetRule = null;
-		if (parsed >= 1 && parsed <= currentRules.length) {
+		if (byId) {
+			targetRule = currentRules.find((r) => r.id === parsed);
+		} else if (parsed >= 1 && parsed <= currentRules.length) {
 			targetRule = currentRules[parsed - 1];
 		} else {
 			// Fallback: busca pelo id real da tabela
@@ -433,6 +435,7 @@ class GroupMonitoringService {
 		if (!groupId) return [];
 		const unreadOnly = options.unreadOnly !== undefined ? Boolean(options.unreadOnly) : true;
 		const limit = parseInt(options.limit, 10) || 50;
+		const order = options.newest ? "DESC" : "ASC";
 
 		const whereSql = unreadOnly ? "WHERE group_id = ? AND is_read = 0" : "WHERE group_id = ?";
 
@@ -444,7 +447,7 @@ class GroupMonitoringService {
 				        is_read, created_at, completed_at
 				 FROM monitoring_occurrences
 				 ${whereSql}
-				 ORDER BY id ASC
+				 ORDER BY id ${order}
 				 LIMIT ?`,
 				[groupId, limit]
 			);
@@ -460,7 +463,7 @@ class GroupMonitoringService {
 		}
 	}
 
-	async markAsRead(groupId, occurrenceIndexOrId) {
+	async markAsRead(groupId, occurrenceIndexOrId, { byId = false } = {}) {
 		if (!groupId) throw new Error("ID do grupo não informado.");
 		const unread = await this.getOccurrences(groupId, { unreadOnly: true, limit: 250 });
 		if (unread.length === 0) {
@@ -473,7 +476,9 @@ class GroupMonitoringService {
 		}
 
 		let target = null;
-		if (parsed >= 1 && parsed <= unread.length) {
+		if (byId) {
+			target = unread.find((o) => o.id === parsed);
+		} else if (parsed >= 1 && parsed <= unread.length) {
 			target = unread[parsed - 1];
 		} else {
 			target = unread.find((o) => o.id === parsed);
@@ -515,7 +520,11 @@ class GroupMonitoringService {
 
 	async getGroupData(groupId) {
 		const rules = await this.getRules(groupId);
-		const occurrences = await this.getOccurrences(groupId, { unreadOnly: false, limit: 100 });
+		const occurrences = await this.getOccurrences(groupId, {
+			unreadOnly: false,
+			limit: 100,
+			newest: true
+		});
 		return { rules, occurrences };
 	}
 
