@@ -5,6 +5,7 @@ const storageService = require("../../services/StorageService");
 const { getCommunityLinks } = require("../../utils/communityLinks");
 const { ADMIN_CSP, isCrossOrigin } = require("../middleware/security");
 const telemetry = require("../../telemetry");
+const { isMainBot } = require("../../utils/mainBot");
 
 function isPlainFileName(name) {
 	return (
@@ -729,7 +730,7 @@ function registerIndexRoutes(api) {
 
 			// Fallback: Envio para WhatsApp priorizando: normais > vips > comunitárias
 			const isNormal = (b) => !b.comunitario && !b.vip && !b.privado;
-			const isVip = (b) => b.vip || b.id === "ravenavip";
+			const isVip = (b) => b.vip || isMainBot(b);
 			const isComunitario = (b) => Boolean(b.comunitario);
 
 			const findBotInTier = (filterFn) => {

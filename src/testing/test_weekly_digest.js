@@ -1,3 +1,4 @@
+process.env.MAIN_BOT_ID = "ravenavip"; // os bots de teste usam esse id como principal
 const assert = require("assert");
 const SlotsGame = require("../functions/SlotsGame");
 const FishingGame = require("../functions/FishingGame");

@@ -11,6 +11,7 @@ const ExternalAuthService = require("./services/ExternalAuthService");
 const ServiceProviderService = require("./services/ServiceProviderService");
 const WebManagement = require("./utils/WebManagement");
 const { isPrivateDonationMessage } = require("./utils/privateDonation");
+const { isMainBot } = require("./utils/mainBot");
 
 // Middlewares
 const {
@@ -688,9 +689,7 @@ class BotAPI {
 	 */
 	async notifyPowerStatus(message) {
 		const bot =
-			this.bots.find(
-				(b) => !b.useTelegram && !b.useDiscord && b.id === "ravenavip" && b.isConnected
-			) ??
+			this.bots.find((b) => !b.useTelegram && !b.useDiscord && isMainBot(b) && b.isConnected) ??
 			this.bots.find((b) => !b.useTelegram && !b.useDiscord && b.vip && b.isConnected) ??
 			this.bots.find((b) => !b.useTelegram && !b.useDiscord && b.isConnected && !b.privado) ??
 			this.bots[0];
@@ -758,9 +757,7 @@ class BotAPI {
 			const pinDuration = 600 + extraPinTime;
 
 			const bot =
-				this.bots.find(
-					(b) => !b.useTelegram && !b.useDiscord && b.id === "ravenavip" && b.isConnected
-				) ??
+				this.bots.find((b) => !b.useTelegram && !b.useDiscord && isMainBot(b) && b.isConnected) ??
 				this.bots.find((b) => !b.useTelegram && !b.useDiscord && b.vip && b.isConnected) ??
 				this.bots.find((b) => !b.useTelegram && !b.useDiscord && b.isConnected) ??
 				this.bots[Math.floor(Math.random() * this.bots.length)];

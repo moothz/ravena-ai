@@ -664,7 +664,7 @@ class BichoService {
 	}
 	/**
 	 * Envia o resultado da extração só para o GRUPO_ANUNCIOS, pelo bot de broadcast
-	 * (ravenavip, depois um vip, depois qualquer WhatsApp conectado: a mesma regra das doações).
+	 * (o principal de MAIN_BOT_ID, depois um vip, depois qualquer WhatsApp conectado: a mesma regra das doações).
 	 * Sem menção: no grupo de anúncios ninguém é marcado.
 	 */
 	async broadcastDrawResult(drawResult) {

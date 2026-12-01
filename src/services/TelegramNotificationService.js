@@ -1,6 +1,7 @@
 const axios = require("axios");
 const Logger = require("../utils/Logger");
 const TelegramPollingBackoff = require("./TelegramPollingBackoff");
+const { isMainBot } = require("../utils/mainBot");
 
 /**
  * Serviço centralizado para envio e moderação de notificações administrativas via Telegram
@@ -421,7 +422,7 @@ class TelegramNotificationService {
 		if (botsToDisplay.length > 0) {
 			let currentRow = [];
 			for (const b of botsToDisplay.slice(0, 6)) {
-				const isVip = Boolean(b.vip || b.id === "ravenavip");
+				const isVip = Boolean(b.vip || isMainBot(b));
 				const prefix = b.isConnected ? (isVip ? "💎" : "🟢") : "🔴";
 				currentRow.push({
 					text: `${prefix} ${b.nomeExibir || b.nome || b.id}`,
