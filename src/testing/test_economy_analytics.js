@@ -455,6 +455,57 @@ async function main() {
 	for (const u of ["h0", "h1", "h2"]) q.run(u, "2026-11-09", 1000);
 	const bankQuery = (sql, params = []) => bank.prepare(sql).all(...params);
 
+	await test("fetchPlayers segue o nextCursor, junta as páginas e aceita o formato antigo", async () => {
+		const seen = [];
+		const mode = { v: "pages" };
+		const srv = http.createServer((req, res) => {
+			const u = new URL(req.url, "http://x");
+			seen.push(u.searchParams.get("cursor"));
+			const cursor = u.searchParams.get("cursor");
+			const page = (players, flows, nextCursor) => ({
+				currency: "zinthos",
+				schemaVersion: 1,
+				window: { from: 1, to: 2 },
+				players,
+				flows,
+				...(nextCursor === undefined ? {} : { nextCursor })
+			});
+			let body;
+			if (mode.v === "old") body = page([{ id: "a" }], [{ id: "a", reason: "X" }]);
+			else if (mode.v === "loop") body = page([{ id: "a" }], [], "same");
+			else if (!cursor) body = page([{ id: "a" }], [{ id: "a", reason: "X" }], "c 1/@");
+			else if (cursor === "c 1/@") body = page([{ id: "b" }], [{ id: "b", reason: "X" }], "c2");
+			else body = page([{ id: "c" }], [], null);
+			res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body));
+		});
+		await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+		const base = `http://127.0.0.1:${srv.address().port}`;
+		try {
+			const all = await EconomyAnalyticsService.fetchPlayers(base, {}, 1, 2, 5000);
+			assert.deepStrictEqual(
+				all.players.map((p) => p.id),
+				["a", "b", "c"]
+			);
+			assert.deepStrictEqual(
+				all.flows.map((f) => f.id),
+				["a", "b"]
+			);
+			assert.deepStrictEqual(seen, [null, "c 1/@", "c2"]);
+			mode.v = "old";
+			seen.length = 0;
+			const old = await EconomyAnalyticsService.fetchPlayers(base, {}, 1, 2, 5000);
+			assert.strictEqual(old.players.length, 1);
+			assert.strictEqual(seen.length, 1);
+			mode.v = "loop";
+			await assert.rejects(
+				EconomyAnalyticsService.fetchPlayers(base, {}, 1, 2, 5000),
+				/nextCursor inválido/
+			);
+		} finally {
+			srv.close();
+		}
+	});
+
 	await test("agregação de Runas por hora e motivo (bank.db sintético)", () => {
 		const flows = R.runasFlows(bankQuery, DAY0, DAY0 + D);
 		const get = (hour, reason) => flows.find((f) => f.hour === hour && f.reason === reason);
