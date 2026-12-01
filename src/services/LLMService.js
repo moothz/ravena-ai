@@ -63,6 +63,16 @@ class LLMService {
 				api_user TEXT
 			);
 			CREATE INDEX IF NOT EXISTS idx_timestamp ON usage_stats(timestamp);
+			CREATE TABLE IF NOT EXISTS request_outcomes (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				timestamp INTEGER,
+				request_type TEXT,
+				outcome TEXT,
+				attempts INTEGER DEFAULT 1,
+				provider_failures INTEGER DEFAULT 0,
+				final_provider TEXT
+			);
+			CREATE INDEX IF NOT EXISTS idx_outcomes_timestamp ON request_outcomes(timestamp);
 			`,
 			true
 		);
@@ -1679,7 +1689,8 @@ class LLMService {
 								throw attachUsageMeta(
 									new Error(
 										`Provedor (${config.name}) indicou incapacidade de processar visão: ${content.slice(0, 150)}...`
-									)
+									),
+									responseObj
 								);
 							}
 						}
@@ -1702,7 +1713,8 @@ class LLMService {
 										throw attachUsageMeta(
 											new Error(
 												`Provedor (${config.name}) retornou status de erro/indisponibilidade no JSON: ${JSON.stringify(parsed)}`
-											)
+											),
+											responseObj
 										);
 									}
 								}
@@ -1726,7 +1738,8 @@ class LLMService {
 											throw attachUsageMeta(
 												new Error(
 													`Provedor (${config.name}) retornou status de erro/indisponibilidade no JSON: ${JSON.stringify(parsed)}`
-												)
+												),
+												responseObj
 											);
 										}
 										return content;
@@ -1737,7 +1750,8 @@ class LLMService {
 								throw attachUsageMeta(
 									new Error(
 										`Provedor (${config.name}) retornou resposta fora do formato JSON esperado: ${content.slice(0, 150)}...`
-									)
+									),
+									responseObj
 								);
 							}
 						}
@@ -1882,6 +1896,49 @@ class LLMService {
 	}
 
 	/**
+	 * Registra o desfecho ponta a ponta de uma requisição em getCompletion:
+	 *  - 'success': atendida de primeira, sem falhas de provedor
+	 *  - 'recovered': houve falha em provedor/tentativa, mas recuperada via fallback/retry
+	 *  - 'failed': falha real definitiva (nenhum provedor conseguiu atender)
+	 * @private
+	 */
+	async _recordRequestOutcome(options, outcome, meta = {}) {
+		let requestType = "text";
+		if (options?.images && options.images.length > 1) {
+			requestType = "video";
+		} else if (options?.image || (options?.images && options.images.length === 1)) {
+			requestType = "image";
+		}
+
+		try {
+			const telemetry = require("../telemetry");
+			telemetry.setAttrs({
+				"ravena.llm.outcome": outcome,
+				"ravena.llm.provider_failures": meta.providerFailures || 0,
+				"ravena.llm.recovered": outcome === "recovered",
+				...(outcome === "failed" ? { "app.outcome": "error" } : {})
+			});
+		} catch {}
+
+		try {
+			await this.database.dbRun(
+				this.DB_NAME,
+				`INSERT INTO request_outcomes (timestamp, request_type, outcome, attempts, provider_failures, final_provider) VALUES (?, ?, ?, ?, ?, ?)`,
+				[
+					Date.now(),
+					requestType,
+					outcome,
+					meta.attempts || 1,
+					meta.providerFailures || 0,
+					meta.finalProvider || null
+				]
+			);
+		} catch (e) {
+			this.logger.error("Error saving LLM request outcome:", e);
+		}
+	}
+
+	/**
 	 * Retorna o status atual da fila de requisições.
 	 * @returns {Object} - Objeto com a quantidade de requisições por prioridade.
 	 */
@@ -1927,6 +1984,13 @@ class LLMService {
 				total_output_tokens: 0,
 				external_requests: 0,
 				first_record_timestamp: null,
+				outcomes: {
+					total: 0,
+					direct_success: 0,
+					recovered: 0,
+					failed: 0,
+					by_type: {}
+				},
 				by_type: {
 					text: { requests: 0, failures: 0, input_tokens: 0, output_tokens: 0, external: 0 },
 					image: { requests: 0, failures: 0, input_tokens: 0, output_tokens: 0, external: 0 },
@@ -2003,6 +2067,45 @@ class LLMService {
 					input_tokens: row.input_tokens,
 					output_tokens: row.output_tokens
 				};
+			}
+
+			// Query end-to-end request outcomes (direct success vs fallback-recovered vs real failures)
+			try {
+				let outcomesQuery = "SELECT request_type, outcome, COUNT(*) as cnt FROM request_outcomes";
+				const outcomesParams = [];
+				if (timeframeMs) {
+					outcomesQuery += " WHERE timestamp > ?";
+					outcomesParams.push(Date.now() - timeframeMs);
+				}
+				outcomesQuery += " GROUP BY request_type, outcome";
+				const outcomeRows = await this.database.dbAll(this.DB_NAME, outcomesQuery, outcomesParams);
+				for (const oRow of outcomeRows) {
+					const cnt = Number(oRow.cnt) || 0;
+					const rType = oRow.request_type || "text";
+					const outcome = oRow.outcome;
+					stats.outcomes.total += cnt;
+					if (!stats.outcomes.by_type[rType]) {
+						stats.outcomes.by_type[rType] = {
+							total: 0,
+							direct_success: 0,
+							recovered: 0,
+							failed: 0
+						};
+					}
+					stats.outcomes.by_type[rType].total += cnt;
+					if (outcome === "success") {
+						stats.outcomes.direct_success += cnt;
+						stats.outcomes.by_type[rType].direct_success += cnt;
+					} else if (outcome === "recovered") {
+						stats.outcomes.recovered += cnt;
+						stats.outcomes.by_type[rType].recovered += cnt;
+					} else if (outcome === "failed") {
+						stats.outcomes.failed += cnt;
+						stats.outcomes.by_type[rType].failed += cnt;
+					}
+				}
+			} catch (outErr) {
+				// Ignore if request_outcomes table does not exist in older mocks
 			}
 
 			// --- Audio & Image Stats ---
@@ -2552,10 +2655,10 @@ class LLMService {
 						: 0.7);
 
 			const maxTokens = options.maxTokens ?? 4096;
-			// Modelos com raciocínio (reasoning/thinking) como Qwen 3.8 / DeepSeek R1 consomem tokens
+			// Modelos com raciocínio (reasoning/thinking) como Gemma 4 / Qwen 3.8 / DeepSeek R1 consomem tokens
 			// na fase de pensamento antes de produzir a resposta. Garantimos um piso no payload
 			// enviado à API para evitar que o orçamento seja esgotado apenas pelo reasoning.
-			let apiMaxTokens = Math.max(maxTokens, 1200);
+			let apiMaxTokens = Math.max(maxTokens, 2048);
 
 			// Ajusta dinamicamente caso o contextLength do modelo seja conhecido e o prompt esteja próximo do limite
 			const contextLength = options.contextLength;
@@ -3607,13 +3710,23 @@ class LLMService {
 
 		const priority = options.priority ?? 0;
 		const maxQueueRetries = 2; // Até 2 re-enfileiramentos na fila (3 tentativas totais)
+		const requestMeta = { providerFailures: 0, attempts: 0, finalProvider: null };
+		options._requestMeta = requestMeta;
+		const FINAL_ERROR_MSG =
+			"Erro: Não foi possível gerar uma resposta. Por favor, tente novamente mais tarde.";
 
 		const task = async () => {
 			try {
 				let result;
 				if (options.provider) {
+					requestMeta.attempts++;
 					const response = await this.getCompletionFromSpecificProvider(options);
 					result = this._cleanResponse(response);
+					if (result === FINAL_ERROR_MSG) {
+						requestMeta.providerFailures++;
+					} else {
+						requestMeta.finalProvider = options.provider;
+					}
 				}
 				// Caso contrário, tente múltiplos provedores em sequência
 				else {
@@ -3643,12 +3756,33 @@ class LLMService {
 
 		// Se a chamada for sub-requisição ou explicitamente configurada para ignorar a fila, executa diretamente
 		if (options.bypassQueue || options.isSubRequest) {
-			return await task();
+			try {
+				const result = await task();
+				const outcome =
+					result === FINAL_ERROR_MSG
+						? "failed"
+						: requestMeta.providerFailures > 0
+							? "recovered"
+							: "success";
+				await this._recordRequestOutcome(options, outcome, requestMeta);
+				return result;
+			} catch (err) {
+				await this._recordRequestOutcome(options, "failed", requestMeta);
+				throw err;
+			}
 		}
 
 		const scheduleRequest = async (attempt = 0) => {
 			try {
-				return await this.queue.add(task, { priority });
+				const result = await this.queue.add(task, { priority });
+				const outcome =
+					result === FINAL_ERROR_MSG
+						? "failed"
+						: requestMeta.providerFailures > 0
+							? "recovered"
+							: "success";
+				await this._recordRequestOutcome(options, outcome, requestMeta);
+				return result;
 			} catch (err) {
 				if (
 					err.noRetry ||
@@ -3671,7 +3805,8 @@ class LLMService {
 				this.logger.error(
 					`[LLMService] Requisição falhou definitivamente após ${attempt + 1} tentativas na fila (P${priority}).`
 				);
-				return "Erro: Não foi possível gerar uma resposta. Por favor, tente novamente mais tarde.";
+				await this._recordRequestOutcome(options, "failed", requestMeta);
+				return FINAL_ERROR_MSG;
 			}
 		};
 
@@ -3805,18 +3940,25 @@ class LLMService {
 
 			try {
 				// this.logger.debug(`[LLMService] Tentando provedor: ${provider.name}`);
+				if (options._requestMeta) options._requestMeta.attempts++;
 				const result = await provider.method(options);
 
 				if (!result || typeof result !== "string" || result.trim() === "") {
 					throw new Error("Resposta vazia ou inválida do provedor");
 				}
 
+				if (options._requestMeta) options._requestMeta.finalProvider = provider.name;
 				return result;
 			} catch (error) {
+				if (options._requestMeta) options._requestMeta.providerFailures++;
 				if (error.isFormatError) {
 					this.logger.warn(
 						`[LLMService] Provedor ${provider.name} retornou formato inválido (${error.message}). Repassando para o próximo modelo sem rebaixá-lo na fila global.`
 					);
+					try {
+						const telemetry = require("../telemetry");
+						telemetry.addEvent("llm.format_error", { "ravena.llm.provider": provider.name });
+					} catch {}
 					if (error.usageStatId) {
 						this.database
 							.dbRun(this.DB_NAME, "UPDATE usage_stats SET is_success = 0 WHERE id = ?", [

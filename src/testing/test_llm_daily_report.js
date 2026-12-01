@@ -122,7 +122,74 @@ async function runTests() {
 	}
 	console.log("✓ checkSchedule e deduplicação passaram");
 
-	// 6. Teste de collectReportData real
+	// 6. Teste de collectReportData e buildReportMessage com outcomes (fallback recuperado vs falha real)
+	const origGetStats = reportService.llmService.getStats.bind(reportService.llmService);
+	try {
+		reportService.llmService.getStats = async () => ({
+			total_requests: 98,
+			total_failures: 10,
+			total_input_tokens: 10000,
+			total_output_tokens: 5000,
+			outcomes: {
+				total: 100,
+				direct_success: 90,
+				recovered: 8,
+				failed: 2,
+				by_type: {
+					image: { total: 100, direct_success: 90, recovered: 8, failed: 2 }
+				}
+			},
+			by_type: { image: { requests: 98, failures: 10 } },
+			by_provider: {
+				"hyperion-ai": { requests: 90, failures: 10 },
+				"ctg-gemma12b": { requests: 8, failures: 0 }
+			}
+		});
+
+		const outcomeData = await reportService.collectReportData();
+		assert.strictEqual(outcomeData.summary.hasOutcomeBreakdown, true);
+		assert.strictEqual(outcomeData.summary.totalRequests, 100);
+		assert.strictEqual(outcomeData.summary.successfulRequests, 98);
+		assert.strictEqual(outcomeData.summary.recoveredRequests, 8);
+		assert.strictEqual(outcomeData.summary.totalFailures, 2);
+		assert.strictEqual(outcomeData.summary.failureRate, "2.00");
+		assert.strictEqual(outcomeData.summary.recoveredRate, "8.00");
+		assert.strictEqual(outcomeData.summary.anyFailureRate, "10.00");
+
+		const outcomeMsg = reportService.buildReportMessage(outcomeData);
+		assert.ok(outcomeMsg.includes("98 (98.00%)"), "Deve exibir 98 atendidas (98.00%)");
+		assert.ok(
+			outcomeMsg.includes("Recuperadas via Fallback"),
+			"Deve exibir linha de recuperadas via fallback"
+		);
+		assert.ok(outcomeMsg.includes("8 (8.00%)"), "Deve exibir 8 recuperadas (8.00%)");
+		assert.ok(outcomeMsg.includes("Falhas Reais"), "Deve exibir linha de falhas reais");
+		assert.ok(outcomeMsg.includes("2 (2.00%)"), "Deve exibir 2 falhas reais (2.00%)");
+		assert.ok(outcomeMsg.includes("10.00% c/ fallbacks"), "Deve exibir 10.00% c/ fallbacks");
+		console.log("✓ collectReportData e buildReportMessage com outcomes passaram");
+
+		// 7. Fallback legado (sem outcomes): não subtrair falhas de stats.total_requests
+		reportService.llmService.getStats = async () => ({
+			total_requests: 95,
+			total_failures: 5,
+			total_input_tokens: 1000,
+			total_output_tokens: 500,
+			outcomes: { total: 0, direct_success: 0, recovered: 0, failed: 0, by_type: {} },
+			by_type: {},
+			by_provider: {}
+		});
+		const legacyData = await reportService.collectReportData();
+		assert.strictEqual(legacyData.summary.hasOutcomeBreakdown, false);
+		assert.strictEqual(legacyData.summary.totalRequests, 100);
+		assert.strictEqual(legacyData.summary.successfulRequests, 95);
+		assert.strictEqual(legacyData.summary.totalFailures, 5);
+		assert.strictEqual(legacyData.summary.failureRate, "5.00");
+		console.log("✓ fallback legado de collectReportData passou");
+	} finally {
+		reportService.llmService.getStats = origGetStats;
+	}
+
+	// 8. Teste de collectReportData real
 	const realData = await reportService.collectReportData();
 	assert.ok(realData, "collectReportData deve retornar um objeto");
 	assert.ok(realData.summary, "summary deve existir no retorno");

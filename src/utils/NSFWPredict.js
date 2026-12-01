@@ -853,7 +853,9 @@ CRITICAL RULES:
 				images: Array.isArray(imagesInput) ? imagesInput : [imagesInput],
 				response_format: nsfwSchema,
 				temperature: 0.2,
-				maxTokens: 400,
+				maxTokens: 4096,
+				presence_penalty: 0.2,
+				repetition_penalty: 1.08,
 				systemContext: "You are a content safety classifier.",
 				debugPrompt: false,
 				priority: 5

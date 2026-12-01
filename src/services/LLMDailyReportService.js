@@ -58,11 +58,37 @@ class LLMDailyReportService {
 		const stats = await this.llmService.getStats(timeframe);
 		const queueStatus = this.llmService.getQueueStatus();
 
-		const totalRequests = Number(stats.total_requests) || 0;
-		const totalFailures = Number(stats.total_failures) || 0;
-		const successfulRequests = Math.max(0, totalRequests - totalFailures);
-		const failureRate =
-			totalRequests > 0 ? ((totalFailures / totalRequests) * 100).toFixed(2) : "0.00";
+		const outcomes = stats.outcomes;
+		const hasOutcomeBreakdown = Boolean(outcomes && Number(outcomes.total) > 0);
+
+		let totalRequests;
+		let successfulRequests;
+		let totalFailures;
+		let recoveredRequests = 0;
+		let failureRate;
+		let recoveredRate = "0.00";
+		let anyFailureRate = "0.00";
+
+		if (hasOutcomeBreakdown) {
+			totalRequests = Number(outcomes.total) || 0;
+			const directSuccess = Number(outcomes.direct_success) || 0;
+			recoveredRequests = Number(outcomes.recovered) || 0;
+			totalFailures = Number(outcomes.failed) || 0;
+			successfulRequests = directSuccess + recoveredRequests;
+			failureRate = totalRequests > 0 ? ((totalFailures / totalRequests) * 100).toFixed(2) : "0.00";
+			recoveredRate =
+				totalRequests > 0 ? ((recoveredRequests / totalRequests) * 100).toFixed(2) : "0.00";
+			anyFailureRate =
+				totalRequests > 0
+					? (((recoveredRequests + totalFailures) / totalRequests) * 100).toFixed(2)
+					: "0.00";
+		} else {
+			// Fallback legado: stats.total_requests já conta apenas tentativas com is_success = 1
+			successfulRequests = Number(stats.total_requests) || 0;
+			totalFailures = Number(stats.total_failures) || 0;
+			totalRequests = successfulRequests + totalFailures;
+			failureRate = totalRequests > 0 ? ((totalFailures / totalRequests) * 100).toFixed(2) : "0.00";
+		}
 
 		let queuePending = 0;
 		let queueProcessing = 0;
@@ -85,10 +111,15 @@ class LLMDailyReportService {
 			stats,
 			queueStatus,
 			summary: {
+				hasOutcomeBreakdown,
 				totalRequests,
 				successfulRequests,
+				recoveredRequests,
 				totalFailures,
 				failureRate,
+				recoveredRate,
+				anyFailureRate,
+				providerFailures: Number(stats.total_failures) || 0,
 				totalInputTokens: stats.total_input_tokens || 0,
 				totalOutputTokens: stats.total_output_tokens || 0,
 				queuePending,
@@ -131,9 +162,20 @@ class LLMDailyReportService {
 		msg += `📅 <i>${dateStr} (${timeStr} - Últimas 24h)</i>\n\n`;
 
 		msg += `📥 <b>Total de Requisições:</b> ${summary.totalRequests.toLocaleString("pt-BR")}\n`;
-		msg += `✅ <b>Atendidas com Sucesso:</b> ${summary.successfulRequests.toLocaleString("pt-BR")}\n`;
-		msg += `❌ <b>Falhas:</b> ${summary.totalFailures.toLocaleString("pt-BR")}\n`;
-		msg += `📉 <b>Taxa de Falha:</b> <b>${summary.failureRate}%</b>\n\n`;
+		if (summary.hasOutcomeBreakdown) {
+			const successPct =
+				summary.totalRequests > 0
+					? ((summary.successfulRequests / summary.totalRequests) * 100).toFixed(2)
+					: "0.00";
+			msg += `✅ <b>Atendidas com Sucesso:</b> ${summary.successfulRequests.toLocaleString("pt-BR")} (${successPct}%)\n`;
+			msg += `🔄 <b>Recuperadas via Fallback:</b> ${(summary.recoveredRequests || 0).toLocaleString("pt-BR")} (${summary.recoveredRate}%)\n`;
+			msg += `❌ <b>Falhas Reais:</b> ${summary.totalFailures.toLocaleString("pt-BR")} (${summary.failureRate}%)\n`;
+			msg += `📉 <b>Taxa de Falha Real:</b> <b>${summary.failureRate}%</b> <i>(${summary.anyFailureRate}% c/ fallbacks)</i>\n\n`;
+		} else {
+			msg += `✅ <b>Atendidas com Sucesso:</b> ${summary.successfulRequests.toLocaleString("pt-BR")}\n`;
+			msg += `❌ <b>Falhas:</b> ${summary.totalFailures.toLocaleString("pt-BR")}\n`;
+			msg += `📉 <b>Taxa de Falha:</b> <b>${summary.failureRate}%</b>\n\n`;
+		}
 
 		const totalTokens = (summary.totalInputTokens || 0) + (summary.totalOutputTokens || 0);
 		msg += `🪙 <b>Tokens Consumidos:</b>\n`;
