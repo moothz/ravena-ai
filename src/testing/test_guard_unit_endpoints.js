@@ -24,7 +24,10 @@ function main() {
 	assert.ok(SERVICE_ENDPOINTS.length >= 4);
 	for (const name of ["WAIFULETES_API_URL", "JARDIM_API_URL", "WHATS_GO_API_URL", "S3_ENDPOINT"]) {
 		assert.ok(process.env[name], `${name} deveria estar definido pelo guard-unit`);
-		assert.ok(process.env[name].includes(DEAD_ADDRESS), `${name} deveria apontar para ${DEAD_ADDRESS}`);
+		assert.ok(
+			process.env[name].includes(DEAD_ADDRESS),
+			`${name} deveria apontar para ${DEAD_ADDRESS}`
+		);
 	}
 	console.log("test_guard_unit_endpoints: ok");
 }
