@@ -1,18 +1,19 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
-const FakeBot = require("./FakeBot");
-const EventHandler = require("../EventHandler");
-const WhatsAppBotGo = require("../WhatsAppBotGo");
+const FakeBot = require("../FakeBot");
+const EventHandler = require("../../EventHandler");
+const WhatsAppBotGo = require("../../WhatsAppBotGo");
 
 async function main() {
 	console.log("--- Testing Welcome GIF Handling & WhatsAppBotGo payload.type ---");
 
 	// 1. Setup a dummy gif in databasePath/media if needed
-	const database = require("../utils/Database").getInstance({ testMode: true });
+	const database = require("../../utils/Database").getInstance({ testMode: true });
 	const mediaDir = path.join(database.databasePath, "media");
 	if (!fs.existsSync(mediaDir)) {
 		fs.mkdirSync(mediaDir, { recursive: true });

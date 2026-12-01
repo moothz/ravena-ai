@@ -1,12 +1,13 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const FakeBot = require("./FakeBot");
-const EventHandler = require("../EventHandler");
-const ServiceProviderService = require("../services/ServiceProviderService");
-const SpeechCommands = require("../functions/SpeechCommands");
-const { createMessage } = require("./FakeMessage");
+const FakeBot = require("../FakeBot");
+const EventHandler = require("../../EventHandler");
+const ServiceProviderService = require("../../services/ServiceProviderService");
+const SpeechCommands = require("../../functions/SpeechCommands");
+const { createMessage } = require("../FakeMessage");
 
 async function runTests() {
 	console.log("=== INICIANDO TESTES DO KOKORO-TTS ===");

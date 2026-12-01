@@ -1,12 +1,13 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
 const path = require("path");
-const FakeBot = require("./FakeBot");
-const EventHandler = require("../EventHandler");
-const ServiceProviderService = require("../services/ServiceProviderService");
-const { createMessage, loadMediaFile } = require("./FakeMessage");
+const FakeBot = require("../FakeBot");
+const EventHandler = require("../../EventHandler");
+const ServiceProviderService = require("../../services/ServiceProviderService");
+const { createMessage, loadMediaFile } = require("../FakeMessage");
 
 async function runTests() {
 	console.log("=== INICIANDO TESTES DO REMBG SERVICE PROVIDERS ===");
@@ -17,7 +18,7 @@ async function runTests() {
 
 	await eventHandler.commandHandler.loadAllCommands();
 
-	const testImagePath = path.join(__dirname, "../../data/rare-fish.jpg");
+	const testImagePath = path.join(__dirname, "../../../data/rare-fish.jpg");
 	const media = loadMediaFile(testImagePath);
 	const testGroup = "999999999@g.us";
 

@@ -1,3 +1,4 @@
+require("../guard").integration();
 /**
  * Testes Automatizados para a Refatoração do /instances
  * Validação de API HTTP, proteção anti-deleção, extras em 3 níveis e sincronização em tempo real.
@@ -6,15 +7,15 @@ const assert = require("assert");
 const fs = require("fs").promises;
 const path = require("path");
 const axios = require("axios");
-const BotAPI = require("../BotAPI");
-const FakeBot = require("./FakeBot");
-const EventHandler = require("../EventHandler");
-const { createMessage } = require("./FakeMessage");
+const BotAPI = require("../../BotAPI");
+const FakeBot = require("../FakeBot");
+const EventHandler = require("../../EventHandler");
+const { createMessage } = require("../FakeMessage");
 
 async function runTests() {
 	console.log("=== INICIANDO TESTES DO /instances E REAL-TIME SYNC ===");
 
-	const botsJsonPath = path.join(__dirname, "../../bots.json");
+	const botsJsonPath = path.join(__dirname, "../../../bots.json");
 	let originalBotsJsonBackup = null;
 
 	try {

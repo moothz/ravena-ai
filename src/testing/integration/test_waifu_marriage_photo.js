@@ -1,3 +1,4 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
@@ -5,14 +6,14 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const sharp = require("sharp");
-const FakeBot = require("./FakeBot");
-const EventHandler = require("../EventHandler");
-const { createMessage } = require("./FakeMessage");
-const LLMService = require("../services/LLMService");
-const ProfilePictureHelper = require("../utils/ProfilePictureHelper");
-const bonsaiModule = require("../functions/BonsaiCommands");
-const waifuHelper = require("../utils/WaifuMarriagePhotoHelper");
-const waifuModule = require("../functions/WaifuCommands");
+const FakeBot = require("../FakeBot");
+const EventHandler = require("../../EventHandler");
+const { createMessage } = require("../FakeMessage");
+const LLMService = require("../../services/LLMService");
+const ProfilePictureHelper = require("../../utils/ProfilePictureHelper");
+const bonsaiModule = require("../../functions/BonsaiCommands");
+const waifuHelper = require("../../utils/WaifuMarriagePhotoHelper");
+const waifuModule = require("../../functions/WaifuCommands");
 
 async function main() {
 	console.log("=== Iniciando Suíte de Testes: Foto de Casamento com BonsaiAPI ===");
@@ -406,7 +407,7 @@ async function main() {
 	assert.strictEqual(descBot, null, "Deve recusar gerar descrição se o alvo for o bot");
 
 	// 8.3: ReactionsHandler normaliza formattedMessage.author para reaction.senderId
-	const ReactionsHandler = require("../ReactionsHandler");
+	const ReactionsHandler = require("../../ReactionsHandler");
 	const reactionsHandler = new ReactionsHandler();
 
 	let capturedCommandMessage = null;
