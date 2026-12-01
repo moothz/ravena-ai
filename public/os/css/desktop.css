@@ -13,7 +13,7 @@
 
 .desktop {
     position: fixed;
-    top: 0;
+    top: var(--hub-bar-h, 0px);
     left: 0;
     right: 0;
     bottom: 48px;
@@ -148,7 +148,7 @@
    ======================================================== */
 .desktop-widget-donates {
     position: fixed;
-    top: 16px;
+    top: calc(16px + var(--hub-bar-h, 0px));
     right: 16px;
     width: 275px;
     background: linear-gradient(180deg, #1c153f 0%, #110c29 100%);
@@ -285,8 +285,27 @@
     }
 
     .desktop-widget-donates {
-        top: 12px;
+        top: calc(12px + var(--hub-bar-h, 0px));
         right: 12px;
         width: 260px;
     }
+}
+
+/* Mensagem enquanto o app pedido pela URL (?app=) abre */
+.direct-app-loading {
+    position: fixed;
+    top: var(--hub-bar-h, 0px);
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 5000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(5, 6, 13, 0.92);
+    color: var(--light-gray, #e6e6f0);
+    font-family: var(--font-mono, monospace);
+    font-size: 16px;
+    text-align: center;
+    padding: 24px;
 }

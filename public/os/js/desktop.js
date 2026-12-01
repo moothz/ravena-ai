@@ -17,7 +17,6 @@ const Desktop = {
         { id: 'imagine',    label: 'Imagine',           tooltip: 'Gerador de imagens com inteligência artificial',        icon: 'img/icons/imagine.webp',    window: 'imagine' },
         { id: 'tts',        label: 'Gerar Voz',         tooltip: 'Conversor de texto em voz (Kokoro-TTS)',                icon: 'img/icons/tts.webp',        window: 'tts' },
         { id: 'stt',        label: 'Transcrever Áudio', tooltip: 'Transcritor de áudio em texto (Whisper)',               icon: 'img/icons/stt.webp',        window: 'stt' },
-        { id: 'nudenet',    label: 'Detector NSFW',     tooltip: 'Detecção e moderação de conteúdo adulto / NSFW',        icon: 'img/icons/nudenet.webp',    window: 'nudenet' },
         { id: 'statistics', label: 'Estatísticas',      tooltip: 'Métricas, fluxo e gráficos de mensagens',               icon: 'img/icons/statistics.webp', window: 'statistics' }
     ],
 

@@ -75,6 +75,26 @@ async function adjustVolume(inputPath, volumeLevel, extension) {
 }
 
 /**
+ * Remove o áudio de um vídeo, copiando a trilha de vídeo sem recodificar
+ * @param {string} inputPath - Caminho do vídeo de entrada
+ * @returns {Promise<string>} - Caminho do vídeo mudo (mp4)
+ */
+function muteVideoFile(inputPath) {
+	const outputPath = generateTempFilePath("mp4");
+
+	return new Promise((resolve, reject) => {
+		ffmpeg(inputPath)
+			.output(outputPath)
+			.noAudio()
+			.videoCodec("copy")
+			.outputOptions(["-movflags", "+faststart"])
+			.on("end", () => resolve(outputPath))
+			.on("error", (err) => reject(err))
+			.run();
+	});
+}
+
+/**
  * Cria um objeto MessageMedia a partir de um arquivo
  * @param {string} filePath - Caminho do arquivo
  * @param {string} mimetype - Tipo MIME
@@ -263,6 +283,73 @@ async function handleGetVoice(bot, message, args, group) {
 }
 
 /**
+ * Implementação do comando extractvideo
+ * @param {WhatsAppBot} bot - Instância do bot
+ * @param {Object} message - Dados da mensagem
+ * @param {Array} args - Argumentos do comando
+ * @param {Object} group - Dados do grupo
+ * @returns {Promise<ReturnMessage|Array<ReturnMessage>>} - ReturnMessage ou array de ReturnMessages
+ */
+async function handleExtractVideo(bot, message, args, group) {
+	const chatId = message.group ?? message.author;
+	const tempFiles = [];
+
+	try {
+		const { media: quotedMedia, status } = await getMediaFromMessageOrQuote(message);
+		if (status === "no_media") {
+			return new ReturnMessage({
+				chatId,
+				content: "Responde a um vídeo (ou manda na legenda) pra tirar o som dele! 🔇"
+			});
+		}
+		if (status === "download_failed") {
+			return new ReturnMessage({
+				chatId,
+				content:
+					"❌ Não consegui baixar essa mídia (pode ter expirado ou ser visualização única protegida)."
+			});
+		}
+
+		const mediaType = quotedMedia.mimetype.split("/")[0];
+		if (mediaType !== "video") {
+			return new ReturnMessage({
+				chatId,
+				content: `❌ Esse tipo de arquivo não é suportado (${mediaType}). Usa o comando em um vídeo!`
+			});
+		}
+
+		const inputExt = quotedMedia.mimetype.split("/")[1].split(";")[0] || "mp4";
+		const inputPath = await saveMediaToTemp(quotedMedia, inputExt);
+		tempFiles.push(inputPath);
+
+		const outputPath = await muteVideoFile(inputPath);
+		tempFiles.push(outputPath);
+
+		const outputMedia = await createMediaFromFile(outputPath, "video/mp4");
+		outputMedia.filename = "video-mudo.mp4";
+
+		return new ReturnMessage({
+			chatId,
+			content: outputMedia,
+			options: {
+				quotedMessageId: message.origin.id._serialized,
+				goReply: message.origin
+			}
+		});
+	} catch (error) {
+		logger.error("Erro ao processar comando extractvideo:", error);
+		return new ReturnMessage({
+			chatId,
+			content: "❌ Deu ruim ao tirar o som do vídeo. Tenta de novo em instantes!"
+		});
+	} finally {
+		cleanupTempFiles(tempFiles).catch((error) => {
+			logger.error("Erro ao limpar arquivos temporários:", error);
+		});
+	}
+}
+
+/**
  * Implementação do comando volume
  * @param {WhatsAppBot} bot - Instância do bot
  * @param {Object} message - Dados da mensagem
@@ -404,6 +491,21 @@ const commands = [
 	}),
 
 	new Command({
+		name: "extractvideo",
+		aliases: ["mutevideo"],
+		cooldown: 20,
+		description: "Devolve o vídeo especificado sem o áudio",
+		category: "audio",
+		reactions: {
+			before: process.env.LOADING_EMOJI ?? "⌛️",
+			after: "🔇",
+			error: "❌"
+		},
+		needsMedia: true,
+		method: handleExtractVideo
+	}),
+
+	new Command({
 		name: "volume",
 		cooldown: 20,
 		description: "Ajusta o volume da mídia (0-1000)",
@@ -437,6 +539,12 @@ const helper = {
 			cmd: "!tomp4",
 			desc: "Converte uma figurinha animada ou GIF para o formato de vídeo MP4",
 			usage: ["!tomp4 (em resposta a uma figurinha ou gif)"],
+			category: "midia"
+		},
+		{
+			cmd: "!extractvideo",
+			desc: "Devolve um vídeo citado sem o áudio (alias: !mutevideo)",
+			usage: ["!extractvideo (em resposta a um vídeo)", "!mutevideo (na legenda de um vídeo)"],
 			category: "midia"
 		}
 	]

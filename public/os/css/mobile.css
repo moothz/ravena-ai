@@ -37,9 +37,9 @@
     .mobile-app {
         display: flex !important;
         flex-direction: column;
-        height: 100% !important;
-        height: 100dvh !important;
-        max-height: 100% !important;
+        height: calc(100% - var(--hub-bar-h, 0px)) !important;
+        height: calc(100dvh - var(--hub-bar-h, 0px)) !important;
+        max-height: calc(100% - var(--hub-bar-h, 0px)) !important;
         overflow: hidden !important;
         padding: 8px 10px max(6px, env(safe-area-inset-bottom, 6px)) 10px;
         box-sizing: border-box;
@@ -47,7 +47,7 @@
         color: var(--light-gray);
         font-family: var(--font-mono);
         position: fixed !important;
-        top: 0;
+        top: var(--hub-bar-h, 0px);
         left: 0;
         right: 0;
         bottom: 0;
@@ -286,7 +286,7 @@
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
     line-height: 1.2;
     max-width: 100%;
-    /* Rótulos longos ("Estatísticas", "Detector NSFW") quebram em 2 linhas em vez de virar "Estatístic…" */
+    /* Rótulos longos ("Estatísticas", "Transcrever Áudio") quebram em 2 linhas em vez de virar "Estatístic…" */
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;

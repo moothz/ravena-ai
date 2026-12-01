@@ -642,3 +642,82 @@ body[data-page="hub"] .card {
 .submenu-search {
 	margin-bottom: 6px;
 }
+
+.topnav-btn {
+	display: inline-flex;
+	align-items: center;
+	min-height: var(--touch);
+	padding: 0 12px;
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--muted);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.topnav-btn[hidden] {
+	display: none;
+}
+
+.topnav-btn[aria-expanded="true"],
+.topnav-btn:hover,
+.topnav-btn:focus-visible {
+	color: var(--fg);
+	background: var(--surface-2);
+}
+
+.ravenas-pop {
+	position: fixed;
+	top: calc(var(--topbar-h) + 6px);
+	left: 12px;
+	right: 12px;
+	z-index: 70;
+	max-width: 360px;
+	margin: 0 auto;
+	padding: 6px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--radius);
+	background: var(--surface-2);
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.ravenas-pop[hidden] {
+	display: none;
+}
+
+.ravenas-pop .pop-title {
+	margin: 0;
+	padding: 8px 12px 4px;
+	color: var(--muted);
+	font-size: 12px;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.ravenas-pop a {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: var(--touch);
+	padding: 0 12px;
+	border-radius: var(--radius-sm);
+	color: var(--fg);
+	font-weight: 600;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+.ravenas-pop a small {
+	color: var(--ok);
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.ravenas-pop a:hover,
+.ravenas-pop a:focus-visible {
+	background: var(--primary-soft);
+	color: var(--primary);
+}

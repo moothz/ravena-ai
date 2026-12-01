@@ -205,6 +205,10 @@ class HubOverviewService {
 							coins: farm.coins || 0,
 							planted: slots.filter((x) => x.plantId).length,
 							ready: slots.filter((x) => x.plantId && x.stage === "ready").length,
+							growing: slots.filter(
+								(x) => x.plantId && x.stage !== "ready" && x.stage !== "withered"
+							).length,
+							withered: slots.filter((x) => x.plantId && x.stage === "withered").length,
 							harvested: farm.stats?.totalHarvested || 0
 						}
 					: null,

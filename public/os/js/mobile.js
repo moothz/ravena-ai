@@ -17,7 +17,6 @@ const MobileApp = {
         { id: 'imagine',    label: 'Imagine',           icon: 'img/icons/imagine.webp',    window: 'imagine',    iconFa: 'fa-palette' },
         { id: 'tts',        label: 'Gerar Voz',         icon: 'img/icons/tts.webp',        window: 'tts',        iconFa: 'fa-volume-up' },
         { id: 'stt',        label: 'Transcrever Áudio', icon: 'img/icons/stt.webp',        window: 'stt',        iconFa: 'fa-microphone' },
-        { id: 'nudenet',    label: 'Detector NSFW',     icon: 'img/icons/nudenet.webp',    window: 'nudenet',    iconFa: 'fa-shield-halved' },
         { id: 'statistics', label: 'Estatísticas',      icon: 'img/icons/statistics.webp', window: 'statistics', iconFa: 'fa-chart-bar' },
         { id: 'reload',     label: 'Recarregar',        action: 'reload',                  iconFa: 'fa-rotate-right' }
     ],
@@ -58,8 +57,7 @@ const MobileApp = {
                 <div class="mobile-service-pill"><span class="service-status-dot dot-unknown"></span> LLM</div>
                 <div class="mobile-service-pill"><span class="service-status-dot dot-unknown"></span> Whisper</div>
                 <div class="mobile-service-pill"><span class="service-status-dot dot-unknown"></span> Kokoro-TTS</div>
-                <div class="mobile-service-pill"><span class="service-status-dot dot-unknown"></span> NSFW</div>
-            </div>
+                </div>
 
             <!-- Middle Content Area (No page scroll) -->
             <div class="mobile-content-area">
@@ -176,6 +174,7 @@ const MobileApp = {
                     this.openApp(reqApp);
                 }
             }
+            if (window.RavenaOS) window.RavenaOS.hideDirectAppLoading();
         }, 500);
     },
 
@@ -387,7 +386,6 @@ const MobileApp = {
             <div class="mobile-service-pill"><span class="service-status-dot ${getDotClass(status.llm)}"></span> LLM</div>
             <div class="mobile-service-pill"><span class="service-status-dot ${getDotClass(status.whisper)}"></span> Whisper</div>
             <div class="mobile-service-pill"><span class="service-status-dot ${getDotClass(status.kokorotts || status.f5tts)}"></span> Kokoro-TTS</div>
-            <div class="mobile-service-pill"><span class="service-status-dot ${getDotClass(status.nudenet || status.nsfw)}"></span> NSFW</div>
         `;
     },
 

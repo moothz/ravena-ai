@@ -111,6 +111,8 @@ async function testOverview() {
 		coins: 55,
 		planted: 4,
 		ready: 1,
+		growing: 2,
+		withered: 1,
 		harvested: 40
 	});
 	assert.deepStrictEqual(o.fatos, [{ text: "Gosta de pescar", category: "hobby" }]);

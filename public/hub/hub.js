@@ -700,6 +700,7 @@ function dangerZone() {
 
 async function conta() {
 	markNav("conta");
+	setupRavenas();
 	showFlash();
 	const account = await me();
 	if (!account) return location.replace("/hub/entrar");
@@ -868,6 +869,13 @@ const SOURCE_NAMES = {
 	fatos: "Fatos"
 };
 
+function gardenStatus(j) {
+	if (j.ready > 0) return plural(j.ready, "pronta", "prontas");
+	if (j.growing > 0) return plural(j.growing, "crescendo", "crescendo");
+	if (j.withered > 0) return plural(j.withered, "morta", "mortas");
+	return "Sem plantações";
+}
+
 const APPS = [
 	{
 		id: "grupos",
@@ -887,14 +895,19 @@ const APPS = [
 		id: "waifuletes",
 		name: "Waifuletes",
 		img: "/os/img/icons/waifuletes.svg",
-		stat: (o) => (o.waifuletes ? `${short(o.waifuletes.harem)} no harém` : null),
+		stat: (o) =>
+			o.waifuletes?.rolls
+				? `${fmt(o.waifuletes.rolls.available)}/${fmt(o.waifuletes.rolls.max)} rolls`
+				: o.waifuletes
+					? `${short(o.waifuletes.harem)} no harém`
+					: null,
 		hint: "Harém, wishlist e mercado"
 	},
 	{
 		id: "jardim",
 		name: "Jardim das Sombras",
 		img: "/hub/img/jardim.svg",
-		stat: (o) => (o.jardim ? `${short(o.jardim.coins)} petalitas` : null),
+		stat: (o) => (o.jardim ? gardenStatus(o.jardim) : null),
 		hint: "Sua fazenda e decoração"
 	},
 	{
@@ -903,6 +916,7 @@ const APPS = [
 		img: "/os/img/icons/ravena.png",
 		menu: [
 			{ label: "App Principal", href: "/?hub=1" },
+			{ label: "Status Ravenas", href: "/?app=status&hub=1" },
 			{ label: "Comandos", href: "/cmd?hub=1" },
 			{ label: "Comunidade", href: "/comunidade", external: true },
 			{ label: "Quero Uma!", href: "/?app=invite&hub=1" }
@@ -1296,6 +1310,96 @@ function factsCard(o) {
 	);
 }
 
+const ravenaLabel = (n) => (n === null ? "Ravenas" : `Ravenas (${n})`);
+
+/** Ravenas online que aceitam mensagem no privado (sem as privadas e as VIPs). */
+async function loadOnlineRavenas() {
+	const res = await fetch("/health", {
+		credentials: "same-origin",
+		headers: { Accept: "application/json" }
+	});
+	if (!res.ok) throw new Error(`HTTP ${res.status}`);
+	const data = await res.json();
+	if (!Array.isArray(data?.bots)) throw new Error("resposta inválida");
+	return data.bots.filter(
+		(b) =>
+			b.connected &&
+			!b.banido &&
+			!b.privado &&
+			!b.vip &&
+			!(b.semPV || b.ignorePV) &&
+			String(b.phoneNumber || "").replace(/\D/g, "")
+	);
+}
+
+function setupRavenas() {
+	const button = document.getElementById("ravenas-btn");
+	if (!button) return;
+	const pop = h("div", { class: "ravenas-pop", role: "menu", hidden: true });
+	document.body.append(pop);
+	let list = null;
+
+	const paint = () => {
+		button.textContent = ravenaLabel(list ? list.length : null);
+		button.hidden = false;
+		if (!list) {
+			pop.replaceChildren(h("p", { class: "submenu-note", text: "Não consegui buscar agora." }));
+			return;
+		}
+		if (!list.length) {
+			pop.replaceChildren(
+				h("p", { class: "submenu-note", text: "Nenhuma Ravena aceitando privado agora." })
+			);
+			return;
+		}
+		pop.replaceChildren(
+			h("p", { class: "pop-title", text: "Online e aceitando privado" }),
+			...list.map((b) =>
+				h(
+					"a",
+					{
+						role: "menuitem",
+						href: `https://wa.me/${String(b.phoneNumber).replace(/\D/g, "")}`,
+						target: "_blank",
+						rel: "noopener noreferrer"
+					},
+					b.nomeExibir || b.id,
+					h("small", { text: "Chamar" })
+				)
+			)
+		);
+	};
+	const refresh = async () => {
+		try {
+			list = await loadOnlineRavenas();
+		} catch {
+			if (!list) button.hidden = true;
+			return;
+		}
+		paint();
+	};
+	const set = (open) => {
+		pop.hidden = !open;
+		button.setAttribute("aria-expanded", String(open));
+	};
+	button.addEventListener("click", () => {
+		const open = pop.hidden;
+		set(open);
+		if (open) refresh();
+	});
+	document.addEventListener("click", (e) => {
+		if (!pop.contains(e.target) && !button.contains(e.target)) set(false);
+	});
+	document.addEventListener("keydown", (e) => {
+		if (e.key === "Escape" && !pop.hidden) {
+			set(false);
+			button.focus();
+		}
+	});
+	window.addEventListener("pageshow", () => set(false));
+	refresh();
+}
+
 function markNav(current) {
 	for (const a of document.querySelectorAll(".topnav a"))
 		if (a.dataset.nav === current) a.setAttribute("aria-current", "page");
@@ -1315,6 +1419,7 @@ function loadFailed() {
 
 async function hub() {
 	markNav("hub");
+	setupRavenas();
 	showFlash();
 	let o;
 	try {

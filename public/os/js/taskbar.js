@@ -98,13 +98,6 @@ const Taskbar = {
             });
         }
 
-        // Tray icon click to open NudeNet window
-        const trayNsfw = document.getElementById('tray-nudenet');
-        if (trayNsfw) {
-            trayNsfw.style.cursor = 'pointer';
-            trayNsfw.addEventListener('click', () => WindowManager.open('nudenet'));
-        }
-
         // Initialize Donators Ticker
         this.initDonateWidget();
 
@@ -191,8 +184,7 @@ const Taskbar = {
             'tray-imagine':    { name: 'Imagine (Bonsai AI)', st: status.imagine },
             'tray-llm':        { name: 'LLM (IA / Resumos)', st: status.llm },
             'tray-whisper':    { name: 'Whisper (Áudio STT)', st: status.whisper },
-            'tray-f5tts':      { name: 'Kokoro-TTS (Voz TTS)', st: status.kokorotts || status.f5tts },
-            'tray-nudenet':    { name: 'Detector NSFW (NudeNet)', st: status.nudenet || status.nsfw }
+            'tray-f5tts':      { name: 'Kokoro-TTS (Voz TTS)', st: status.kokorotts || status.f5tts }
         };
 
         for (const [id, s] of Object.entries(serviceMap)) {
@@ -227,9 +219,7 @@ const Taskbar = {
             llm: 'tray-llm',
             whisper: 'tray-whisper',
             kokorotts: 'tray-f5tts',
-            f5tts: 'tray-f5tts',
-            nudenet: 'tray-nudenet',
-            nsfw: 'tray-nudenet'
+            f5tts: 'tray-f5tts'
         };
         const elId = idMap[data.service];
         if (elId) {
@@ -384,10 +374,6 @@ const Taskbar = {
                         <span class="service-status-dot dot-up" id="sm-dot-f5tts"></span>
                         <span>Kokoro-TTS (Voz)</span>
                     </div>
-                    <div class="submenu-item" style="cursor: default;">
-                        <span class="service-status-dot dot-up" id="sm-dot-nsfw"></span>
-                        <span>NudeNet (NSFW)</span>
-                    </div>
                 </div>
             </div>
 
@@ -467,11 +453,6 @@ const Taskbar = {
             <div class="start-menu-item" data-action="stt">
                 <i class="fas fa-microphone"></i>
                 <span>Transcrever Áudio</span>
-            </div>
-
-            <div class="start-menu-item" data-action="nudenet">
-                <i class="fas fa-shield-halved"></i>
-                <span>Detector NSFW</span>
             </div>
 
             <div class="start-menu-item" data-action="statistics">
@@ -597,7 +578,6 @@ const Taskbar = {
         updateDot('sm-dot-llm', status.llm);
         updateDot('sm-dot-whisper', status.whisper);
         updateDot('sm-dot-f5tts', status.kokorotts || status.f5tts);
-        updateDot('sm-dot-nsfw', status.nudenet || status.nsfw);
     },
 
     initSubmenuHoverDelay() {

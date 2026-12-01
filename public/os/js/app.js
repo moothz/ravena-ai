@@ -11,8 +11,7 @@ const RavenaOS = {
             imagine: 'unknown',
             llm: 'unknown',
             whisper: 'unknown',
-            f5tts: 'unknown',
-            nudenet: 'unknown'
+            f5tts: 'unknown'
         },
         messageTimestamps: [],
         botMessageTimestamps: {},
@@ -49,8 +48,35 @@ const RavenaOS = {
         return window.matchMedia ? window.matchMedia(this.MOBILE_QUERY).matches : window.innerWidth < 768;
     },
 
+    // App pedido direto pela URL (?app=...): sem janela de avisos, com mensagem de carregando
+    getRequestedApp() {
+        return new URLSearchParams(window.location.search).get('app') || null;
+    },
+
+    showDirectAppLoading(appId) {
+        if (document.getElementById('direct-app-loading')) return;
+        const icons = (window.Desktop && window.Desktop.icons) || [];
+        const known = icons.find(i => i.id === appId || i.window === appId);
+        const overlay = document.createElement('div');
+        overlay.id = 'direct-app-loading';
+        overlay.className = 'direct-app-loading';
+        overlay.setAttribute('role', 'status');
+        const text = document.createElement('span');
+        text.textContent = `Carregando '${known ? known.label : appId}'`;
+        overlay.appendChild(text);
+        document.body.appendChild(overlay);
+        // Garante que a mensagem nunca fique presa na tela se o app não abrir
+        setTimeout(() => this.hideDirectAppLoading(), 10000);
+    },
+
+    hideDirectAppLoading() {
+        document.getElementById('direct-app-loading')?.remove();
+    },
+
     async init() {
         this.state.isMobile = this.checkMobile();
+        const requestedApp = this.getRequestedApp();
+        if (requestedApp) this.showDirectAppLoading(requestedApp);
 
         // Initialize UI components
         if (this.state.isMobile) {
@@ -82,10 +108,9 @@ const RavenaOS = {
         // direito, só se couber abaixo do post-it de doações), ou o app pedido via ?app=
         if (!this.state.isMobile && window.WindowManager) {
             setTimeout(() => {
-                const urlParams = new URLSearchParams(window.location.search);
-                const reqApp = urlParams.get('app');
-                if (reqApp) {
-                    window.WindowManager.open(reqApp);
+                if (requestedApp) {
+                    window.WindowManager.open(requestedApp);
+                    this.hideDirectAppLoading();
                 } else {
                     this.openDefaultDesktopWindows();
                 }
@@ -98,7 +123,7 @@ const RavenaOS = {
             Array.isArray(this.state.healthData.announcements) &&
             this.state.healthData.announcements.some(a => a && Number(a.expires_at) > Date.now())
         );
-        if (hasActiveAnnouncements) {
+        if (hasActiveAnnouncements && !requestedApp) {
             setTimeout(() => {
                 if (this.state.isMobile && window.MobileApp) {
                     window.MobileApp.openApp('avisos');
