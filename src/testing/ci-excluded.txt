@@ -1,0 +1,49 @@
+# Testes de unidade que ainda falham num clone limpo (sem .env, bots.json e serviços).
+# O test:ci roda todos os outros test_*.js. Tire um arquivo daqui quando ele passar limpo (moothz/ravena-ai#151).
+# Grupo 1 restante: dependem de conteúdo real de data/textos ou de bots.json
+test_cmd_whatsapp_revamp.js
+test_cooldown_react_and_invite_telegram.js
+test_invite_e2e_recently_banned.js
+test_invite_enrichment_and_routing.js
+# Grupo 5: passam no ambiente de produção, falham limpos
+test_afk.js
+test_community_links.js
+test_donor_bonuses.js
+test_dossie_groups.js
+test_dossie_underage.js
+test_dynamic_personality_and_memory.js
+test_faladores_atividade.js
+test_fazenda_commands.js
+test_filter_permissions_links.js
+test_flight_commands.js
+test_global_ignorar.js
+test_group_join_welcome.js
+test_group_leave_streams.js
+test_grupo_agendamentos_meia_noite.js
+test_llm_command_tools.js
+test_market_api.js
+test_memory_system.js
+test_myinstants_audio.js
+test_nudenet_labels.js
+test_poll_commands.js
+test_promote_demote_non_private.js
+test_raffle_monitor.js
+test_sender_drop_monitor.js
+test_shadow_garden_bonus.js
+test_status_announcements.js
+test_sticker_report.js
+test_sticker_scraper.js
+test_stream_rate_optimization.js
+test_telegram_command_prefixes.js
+test_telegram_farm_and_waifus.js
+test_truncate_and_llm_penalties.js
+test_viewonce.js
+test_waifu_collections.js
+test_waifu_exclusivity_and_mention.js
+test_waifu_harem_privacy_photo.js
+test_weekly_digest.js
+test_youtube_full_pipeline.js
+# Falham limpos fora das listas acima (economy_admin é instável)
+test_economy_admin.js
+test_greeting_delay.js
+test_waifu_soulmate_notification.js
