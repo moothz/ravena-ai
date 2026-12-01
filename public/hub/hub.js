@@ -1312,9 +1312,12 @@ function factsCard(o) {
 
 const ravenaLabel = (n) => (n === null ? "Ravenas" : `Ravenas (${n})`);
 
+const ravenaPhone = (b) => String(b.phoneNumber || "").replace(/\D/g, "");
+const INVITE_TEXT = "[link do seu grupo]";
+
 /**
  * Ravenas online (sem as banidas, privadas e VIPs), separadas em:
- * - invite: aceitam convite para grupos;
+ * - invite: aceitam convite para grupos (link do WhatsApp com texto pré-preenchido);
  * - pv: aceitam mensagem no privado (precisam de número para o link do WhatsApp).
  * Uma mesma Ravena pode estar nas duas listas.
  */
@@ -1328,10 +1331,8 @@ async function loadOnlineRavenas() {
 	if (!Array.isArray(data?.bots)) throw new Error("resposta inválida");
 	const online = data.bots.filter((b) => b.connected && !b.banido && !b.privado && !b.vip);
 	return {
-		invite: online.filter((b) => !(b.semConvites || b.ignoreInvites)),
-		pv: online.filter(
-			(b) => !(b.semPV || b.ignorePV) && String(b.phoneNumber || "").replace(/\D/g, "")
-		)
+		invite: online.filter((b) => !(b.semConvites || b.ignoreInvites) && ravenaPhone(b)),
+		pv: online.filter((b) => !(b.semPV || b.ignorePV) && ravenaPhone(b))
 	};
 }
 
@@ -1384,10 +1385,15 @@ function setupRavenas() {
 		}
 		pop.replaceChildren(
 			...section("Aceitam convite", list.invite, (b) =>
-				entryLink(b, "/?app=invite&hub=1", "Convidar")
+				entryLink(
+					b,
+					`https://wa.me/${ravenaPhone(b)}?text=${encodeURIComponent(INVITE_TEXT)}`,
+					"Convidar",
+					true
+				)
 			),
 			...section("Aceitam msg no pv", list.pv, (b) =>
-				entryLink(b, `https://wa.me/${String(b.phoneNumber).replace(/\D/g, "")}`, "Chamar", true)
+				entryLink(b, `https://wa.me/${ravenaPhone(b)}`, "Chamar", true)
 			),
 			h("p", { class: "submenu-note", text: "🤖 comum · 👥 comunitária" })
 		);
