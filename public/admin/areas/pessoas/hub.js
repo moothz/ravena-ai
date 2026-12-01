@@ -35,7 +35,7 @@ import {
 	copyText,
 	toast,
 	note
-} from "../core.js";
+} from "../../core.js";
 
 const AREA = "pessoas";
 const PAGE = 50;

@@ -183,7 +183,37 @@ async function testRoutes() {
 	}
 }
 
+// Todo import relativo dos módulos do /admin tem de apontar para um arquivo que existe
+// (um "../core.js" errado derrubou o painel inteiro: o navegador recusa o módulo).
+function testAdminImports() {
+	const fs = require("fs");
+	const path = require("path");
+	const root = path.join(__dirname, "../../public/admin");
+	const missing = [];
+	const walk = (dir) => {
+		for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+			const full = path.join(dir, e.name);
+			if (e.isDirectory()) walk(full);
+			else if (e.name.endsWith(".js")) {
+				const src = fs
+					.readFileSync(full, "utf8")
+					.split("\n")
+					.filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l))
+					.join("\n");
+				for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+					if (!fs.existsSync(path.resolve(path.dirname(full), m[1])))
+						missing.push(`${path.relative(root, full)} → ${m[1]}`);
+				}
+			}
+		}
+	};
+	walk(root);
+	assert.deepStrictEqual(missing, [], "import relativo do /admin aponta para arquivo inexistente");
+	console.log("OK: imports do /admin resolvem");
+}
+
 (async () => {
+	testAdminImports();
 	await testService();
 	await testRoutes();
 	console.log("Todos os testes do admin Hub passaram");
