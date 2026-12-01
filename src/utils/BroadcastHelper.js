@@ -1,12 +1,13 @@
 const Database = require("./Database");
 const Logger = require("./Logger");
 const ReturnMessage = require("../models/ReturnMessage");
+const { isMainBot } = require("./mainBot");
 
 const logger = new Logger("broadcast-helper");
 
 /**
  * Obtém a instância prioritária de bot do WhatsApp para broadcasts nos grupos de avisos/anúncios.
- * Segue a regra do ravenavip / vip (igual ao sistema de donates e weekly digest).
+ * Prioriza o bot principal (MAIN_BOT_ID), depois um vip (igual ao sistema de donates e weekly digest).
  *
  * @param {Array<Object>} [botList=null] - Lista opcional de bots para injeção/testes
  * @returns {Object|null}
@@ -19,10 +20,10 @@ function getWhatsAppBroadcastBot(botList = null) {
 	const isOnline = (b) => Boolean(b && (b.isConnected || b.testMode));
 
 	return (
-		allBots.find((b) => isWhatsApp(b) && b.id === "ravenavip" && isOnline(b)) ||
+		allBots.find((b) => isWhatsApp(b) && isMainBot(b) && isOnline(b)) ||
 		allBots.find((b) => isWhatsApp(b) && b.vip && isOnline(b)) ||
 		allBots.find((b) => isWhatsApp(b) && isOnline(b)) ||
-		allBots.find((b) => isWhatsApp(b) && b.id === "ravenavip") ||
+		allBots.find((b) => isWhatsApp(b) && isMainBot(b)) ||
 		allBots.find((b) => isWhatsApp(b)) ||
 		null
 	);

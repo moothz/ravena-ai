@@ -1,5 +1,6 @@
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
+process.env.MAIN_BOT_ID = "ravenavip"; // os bots de teste usam esse id como principal
 
 const assert = require("assert");
 const FakeBot = require("./FakeBot");

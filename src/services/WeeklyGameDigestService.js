@@ -9,6 +9,7 @@ const FazendaCommands = require("../functions/FazendaCommands");
 const WaifuCommands = require("../functions/WaifuCommands");
 const Database = require("../utils/Database");
 const ReturnMessage = require("../models/ReturnMessage");
+const { isMainBot } = require("../utils/mainBot");
 
 class WeeklyGameDigestService {
 	constructor(options = {}) {
@@ -322,20 +323,20 @@ class WeeklyGameDigestService {
 				return false;
 			}
 
-			// Localiza estritamente o bot principal do WhatsApp (ravenavip ou vip)
+			// Localiza estritamente o bot principal do WhatsApp (MAIN_BOT_ID ou vip)
 			// NUNCA seleciona bots do Telegram ou Discord
 			const targetBot =
 				bots.find(
 					(b) =>
 						!b.useTelegram &&
 						!b.useDiscord &&
-						(b.id === "ravenavip" || b.vip) &&
+						(isMainBot(b) || b.vip) &&
 						(b.isConnected || b.testMode)
 				) || bots.find((b) => !b.useTelegram && !b.useDiscord && (b.isConnected || b.testMode));
 
 			if (!targetBot) {
 				this.logger.warn(
-					"[sendDigest] Nenhum bot WhatsApp habilitado (ravenavip / vip) conectado para envio."
+					"[sendDigest] Nenhum bot WhatsApp habilitado (principal / vip) conectado para envio."
 				);
 				return false;
 			}

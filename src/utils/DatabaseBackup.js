@@ -7,6 +7,7 @@ const Logger = require("./Logger");
 const zlib = require("zlib");
 const { pipeline } = require("stream/promises");
 const storageService = require("../services/StorageService");
+const { isMainBot } = require("./mainBot");
 
 class DatabaseBackup {
 	constructor(databaseInstance) {
@@ -785,7 +786,7 @@ ${err.message}`);
 	async reportToTelegram(message) {
 		for (const bot of this.db.botInstances) {
 			try {
-				if (!bot.useTelegram && !bot.useDiscord && (bot.id === "ravenavip" || bot.vip)) {
+				if (!bot.useTelegram && !bot.useDiscord && (isMainBot(bot) || bot.vip)) {
 					await bot.sendMessage(bot.grupoLogs || process.env.GRUPO_LOGS, message);
 				}
 			} catch (e) {

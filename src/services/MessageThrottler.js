@@ -37,7 +37,7 @@ const Logger = require("../utils/Logger");
  */
 class MessageThrottler {
 	/**
-	 * @param {string} botId - ID do bot (ex: "ravenavip")
+	 * @param {string} botId - ID do bot (ex: "ravena-1")
 	 * @param {number} [rateLimit=0] - Máximo de mensagens por minuto (0 = desabilitado)
 	 * @param {number} [delayMin=0] - Delay orgânico mínimo em segundos
 	 * @param {number} [delayMax=0] - Delay orgânico máximo em segundos
