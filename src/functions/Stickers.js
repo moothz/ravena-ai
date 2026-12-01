@@ -326,6 +326,8 @@ const STICKER_TRANSFORM_FLAG_MAP = {
 
 /**
  * Interpreta argumentos combináveis de comandos de figurinha (!s, !sa, !shq, etc.).
+ * As flags (hq/hd, longo, recortes, espelhar, girar) são lidas só no começo; do primeiro
+ * argumento que não é flag em diante, tudo vira o nome da figurinha (remainingArgs).
  * @param {Array<string>} args
  * @param {Object} [baseOptions={}]
  * @returns {{ cropMode: string, qualityMode: string, transforms: { flipH: boolean, flipV: boolean, rotation: number }, remainingArgs: Array<string>, hasExplicitVisualChanges: boolean }}
@@ -338,8 +340,10 @@ function parseStickerArgs(args = [], baseOptions = {}) {
 	let flipV = Boolean(baseOptions.transforms?.flipV);
 	let rotation = Number(baseOptions.transforms?.rotation || 0) % 360;
 	const remainingArgs = [];
+	const list = Array.isArray(args) ? args : [];
 
-	for (const rawArg of Array.isArray(args) ? args : []) {
+	for (let i = 0; i < list.length; i++) {
+		const rawArg = list[i];
 		const normalized = String(rawArg || "")
 			.trim()
 			.toLowerCase()
@@ -349,7 +353,7 @@ function parseStickerArgs(args = [], baseOptions = {}) {
 
 		if (!normalized) continue;
 
-		if (normalized === "hq") {
+		if (normalized === "hq" || normalized === "hd") {
 			hq = true;
 		} else if (normalized === "longo" || normalized === "long") {
 			longo = true;
@@ -362,7 +366,10 @@ function parseStickerArgs(args = [], baseOptions = {}) {
 			else if (action === "rot90") rotation = (rotation + 90) % 360;
 			else if (action === "rot270") rotation = (rotation + 270) % 360;
 		} else {
-			remainingArgs.push(rawArg);
+			// Flags só valem no começo: a primeira palavra que não é flag inicia o nome,
+			// e tudo depois dela (mesmo que pareça flag) faz parte do nome.
+			remainingArgs.push(...list.slice(i).filter((a) => String(a || "").trim()));
+			break;
 		}
 	}
 

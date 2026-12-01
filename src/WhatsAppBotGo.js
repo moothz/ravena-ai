@@ -91,6 +91,18 @@ function isNotInGroupError(err) {
 	);
 }
 
+const STICKER_SIGNATURE = "\n\nravena.moothz.com";
+
+/**
+ * Acrescenta a assinatura do site ao nome (pack) da figurinha, sem duplicar.
+ * @param {string} name
+ * @returns {string}
+ */
+function withStickerSignature(name) {
+	const base = String(name ?? "").trimEnd();
+	return base.endsWith(STICKER_SIGNATURE.trim()) ? base : `${base}${STICKER_SIGNATURE}`;
+}
+
 class WhatsAppBotGo {
 	constructor(options) {
 		this.id = options.id;
@@ -4205,7 +4217,9 @@ class WhatsAppBotGo {
 
 					const defaultAuthor = this.nomeExibir || this.nome || "Ravena";
 					payload.sticker_author = options.stickerAuthor || defaultAuthor;
-					payload.sticker_name = options.stickerName || payload.sticker_author;
+					payload.sticker_name = withStickerSignature(
+						options.stickerName || payload.sticker_author
+					);
 					if (Array.isArray(options.stickerCategories) && options.stickerCategories.length > 0) {
 						payload.emojis = options.stickerCategories;
 					}
@@ -5895,5 +5909,7 @@ class WhatsAppBotGo {
 		if (this.loadReport) this.loadReport.destroy();
 	}
 }
+
+WhatsAppBotGo.withStickerSignature = withStickerSignature;
 
 module.exports = WhatsAppBotGo;
