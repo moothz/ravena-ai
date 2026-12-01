@@ -721,3 +721,17 @@ body[data-page="hub"] .card {
 	background: var(--primary-soft);
 	color: var(--primary);
 }
+
+.ravenas-pop {
+	max-height: calc(100vh - var(--topbar-h) - 24px);
+	overflow-y: auto;
+}
+
+.ravenas-pop a .ravena-kind {
+	flex: none;
+}
+
+.ravenas-pop a .ravena-name {
+	flex: 1;
+	min-width: 0;
+}

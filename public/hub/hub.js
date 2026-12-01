@@ -1312,7 +1312,12 @@ function factsCard(o) {
 
 const ravenaLabel = (n) => (n === null ? "Ravenas" : `Ravenas (${n})`);
 
-/** Ravenas online que aceitam mensagem no privado (sem as privadas e as VIPs). */
+/**
+ * Ravenas online (sem as banidas, privadas e VIPs), separadas em:
+ * - invite: aceitam convite para grupos;
+ * - pv: aceitam mensagem no privado (precisam de número para o link do WhatsApp).
+ * Uma mesma Ravena pode estar nas duas listas.
+ */
 async function loadOnlineRavenas() {
 	const res = await fetch("/health", {
 		credentials: "same-origin",
@@ -1321,15 +1326,27 @@ async function loadOnlineRavenas() {
 	if (!res.ok) throw new Error(`HTTP ${res.status}`);
 	const data = await res.json();
 	if (!Array.isArray(data?.bots)) throw new Error("resposta inválida");
-	return data.bots.filter(
-		(b) =>
-			b.connected &&
-			!b.banido &&
-			!b.privado &&
-			!b.vip &&
-			!(b.semPV || b.ignorePV) &&
-			String(b.phoneNumber || "").replace(/\D/g, "")
-	);
+	const online = data.bots.filter((b) => b.connected && !b.banido && !b.privado && !b.vip);
+	return {
+		invite: online.filter((b) => !(b.semConvites || b.ignoreInvites)),
+		pv: online.filter(
+			(b) => !(b.semPV || b.ignorePV) && String(b.phoneNumber || "").replace(/\D/g, "")
+		)
+	};
+}
+
+const ravenaTotal = (list) => new Set([...list.invite, ...list.pv].map((b) => b.id)).size;
+
+/** Ícone que diferencia a Ravena comunitária (👥) da comum (🤖), com texto para leitor de tela. */
+function ravenaKind(b) {
+	const community = Boolean(b.comunitario);
+	return h("span", {
+		class: "ravena-kind",
+		role: "img",
+		"aria-label": community ? "comunitária" : "comum",
+		title: community ? "Ravena comunitária" : "Ravena comum",
+		text: community ? "👥" : "🤖"
+	});
 }
 
 function setupRavenas() {
@@ -1339,34 +1356,40 @@ function setupRavenas() {
 	document.body.append(pop);
 	let list = null;
 
+	const section = (title, bots, entry) => [
+		h("p", { class: "pop-title", text: `${title} (${bots.length})` }),
+		...(bots.length
+			? bots.map(entry)
+			: [h("p", { class: "submenu-note", text: "Nenhuma Ravena agora." })])
+	];
+	const entryLink = (b, href, action, external = false) =>
+		h(
+			"a",
+			{
+				role: "menuitem",
+				href,
+				...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})
+			},
+			ravenaKind(b),
+			h("span", { class: "ravena-name", text: b.nomeExibir || b.id }),
+			h("small", { text: action })
+		);
+
 	const paint = () => {
-		button.textContent = ravenaLabel(list ? list.length : null);
+		button.textContent = ravenaLabel(list ? ravenaTotal(list) : null);
 		button.hidden = false;
 		if (!list) {
 			pop.replaceChildren(h("p", { class: "submenu-note", text: "Não consegui buscar agora." }));
 			return;
 		}
-		if (!list.length) {
-			pop.replaceChildren(
-				h("p", { class: "submenu-note", text: "Nenhuma Ravena aceitando privado agora." })
-			);
-			return;
-		}
 		pop.replaceChildren(
-			h("p", { class: "pop-title", text: "Online e aceitando privado" }),
-			...list.map((b) =>
-				h(
-					"a",
-					{
-						role: "menuitem",
-						href: `https://wa.me/${String(b.phoneNumber).replace(/\D/g, "")}`,
-						target: "_blank",
-						rel: "noopener noreferrer"
-					},
-					b.nomeExibir || b.id,
-					h("small", { text: "Chamar" })
-				)
-			)
+			...section("Aceitam convite", list.invite, (b) =>
+				entryLink(b, "/?app=invite&hub=1", "Convidar")
+			),
+			...section("Aceitam msg no pv", list.pv, (b) =>
+				entryLink(b, `https://wa.me/${String(b.phoneNumber).replace(/\D/g, "")}`, "Chamar", true)
+			),
+			h("p", { class: "submenu-note", text: "🤖 comum · 👥 comunitária" })
 		);
 	};
 	const refresh = async () => {
