@@ -105,9 +105,13 @@ async function fetchSummary(baseUrl, headers, from, to, timeoutMs, opts = {}) {
 	return res.json();
 }
 
-/** GET da rota por jogador de um serviço (mesmas regras de erro do resumo). */
-async function fetchPlayers(baseUrl, headers, from, to, timeoutMs, abort = null) {
-	const url = `${String(baseUrl).replace(/\/+$/, "")}/internal/economy/players?from=${from}&to=${to}`;
+/** Teto de páginas por janela: 1000 jogadores por página, então 200 páginas já é muito além do esperado. */
+const PLAYERS_MAX_PAGES = 200;
+
+async function fetchPlayersPage(baseUrl, headers, from, to, cursor, timeoutMs, abort) {
+	const url =
+		`${String(baseUrl).replace(/\/+$/, "")}/internal/economy/players?from=${from}&to=${to}` +
+		(cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
 	const timeout = AbortSignal.timeout(timeoutMs);
 	const signal = abort ? AbortSignal.any([timeout, abort]) : timeout;
 	const res = await fetch(url, { headers, signal });
@@ -117,6 +121,29 @@ async function fetchPlayers(baseUrl, headers, from, to, timeoutMs, abort = null)
 		throw err;
 	}
 	return res.json();
+}
+
+/**
+ * GET da rota por jogador de um serviço (mesmas regras de erro do resumo). Segue `nextCursor` até a última
+ * página e junta jogadores e fluxos; serviço sem `nextCursor` (formato antigo) responde tudo numa página só.
+ */
+async function fetchPlayers(baseUrl, headers, from, to, timeoutMs, abort = null) {
+	let merged = null;
+	let cursor = null;
+	for (let page = 0; page < PLAYERS_MAX_PAGES; page++) {
+		const body = await fetchPlayersPage(baseUrl, headers, from, to, cursor, timeoutMs, abort);
+		if (!body || !Array.isArray(body.players) || !Array.isArray(body.flows)) return body;
+		if (!merged) merged = { ...body, players: [], flows: [] };
+		merged.players.push(...body.players);
+		merged.flows.push(...body.flows);
+		const next = body.nextCursor;
+		if (next === undefined || next === null) return merged;
+		if (typeof next !== "string" || !next || next === cursor) {
+			throw new Error("nextCursor inválido em /internal/economy/players");
+		}
+		cursor = next;
+	}
+	throw new Error(`/internal/economy/players passou de ${PLAYERS_MAX_PAGES} páginas`);
 }
 
 /** Confere a resposta por jogador contra o contrato. */
@@ -1383,4 +1410,5 @@ module.exports = EconomyAnalyticsService;
 module.exports.fetchSummary = fetchSummary;
 module.exports.validateSummary = validateSummary;
 module.exports.validatePlayers = validatePlayers;
+module.exports.fetchPlayers = fetchPlayers;
 module.exports.EVERY_HOURS_PRESETS = EVERY_HOURS_PRESETS;
