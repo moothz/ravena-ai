@@ -6,6 +6,7 @@ const fs = require("fs").promises;
 const Database = require("../utils/Database");
 const ReturnMessage = require("../models/ReturnMessage");
 const Command = require("../models/Command");
+const { readTexto } = require("../utils/TextoFile");
 const {
 	editInteractiveMenuMessage,
 	getMenuCommandPrefix
@@ -267,8 +268,7 @@ function getGetToKnowText(bot, prefix, count = 3) {
  */
 async function readMenuHeader() {
 	try {
-		const headerPath = path.join(process.cwd(), "data", "textos", "cmd_header.txt");
-		const headerContent = await fs.readFile(headerPath, "utf8");
+		const headerContent = await readTexto(path.join(process.cwd(), "data", "textos"), "cmd_header");
 		return headerContent.trim();
 	} catch (error) {
 		logger.warn("Erro ao ler cabeçalho do menu:", error);

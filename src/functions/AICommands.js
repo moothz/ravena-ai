@@ -11,6 +11,7 @@ const Database = require("../utils/Database");
 const { extractFrames } = require("../utils/Conversions");
 const ProfilePictureHelper = require("../utils/ProfilePictureHelper");
 const PhoneUtils = require("../utils/PhoneUtils");
+const { readTexto } = require("../utils/TextoFile");
 
 const logger = new Logger("ai-commands");
 
@@ -549,11 +550,16 @@ async function aiCommand(bot, message, args, group) {
 	if (bot.aiPersonality && bot.aiPersonality.trim().length > 0) {
 		baseCtxContent = bot.aiPersonality;
 	} else {
-		const ctxPath = path.join(database.databasePath, "textos", "llm_context.txt");
-		baseCtxContent = (await fs.readFile(ctxPath, "utf8")) || "";
+		baseCtxContent = await readTexto(
+			path.join(database.databasePath, "textos"),
+			"llm_context",
+			"Você é um assistente simpático e responde de forma curta."
+		);
 	}
-	const botCtxPath = path.join(database.databasePath, "textos", "llm_bot_context.txt");
-	let botCtxContent = (await fs.readFile(botCtxPath, "utf8")) || "";
+	let botCtxContent = await readTexto(
+		path.join(database.databasePath, "textos"),
+		"llm_bot_context"
+	);
 	const activeModel = ServiceProviderService.getInstance()
 		.getProviders("llm")
 		.find((p) => p?.model)?.model;
