@@ -1006,10 +1006,8 @@ function renderBotWeeklyChartFromStats(botStats) {
 		return;
 	}
 
-	// Filter TOTAL row and ravenavip/ravenaviip from chart
-	let filtered = botStats.filter(
-		(b) => b.id !== "TOTAL" && b.id !== "ravenavip" && b.id !== "ravenaviip"
-	);
+	// Filter TOTAL row and vip bots from chart
+	let filtered = botStats.filter((b) => b.id !== "TOTAL" && !b.vip);
 
 	if (selectedBots && selectedBots.length > 0) {
 		// Apply manual selection if present, but still enforce no vip
@@ -1019,9 +1017,7 @@ function renderBotWeeklyChartFromStats(botStats) {
 	// Fallback if filter removed everything
 	if (filtered.length === 0) {
 		// Just show non-vips, non-total
-		filtered = botStats.filter(
-			(b) => b.id !== "TOTAL" && b.id !== "ravenavip" && b.id !== "ravenaviip"
-		);
+		filtered = botStats.filter((b) => b.id !== "TOTAL" && !b.vip);
 	}
 
 	const botColors = {
@@ -1199,8 +1195,9 @@ function renderBotStatsTable(data) {
 		if (!lastHealthData || !lastHealthData.bots) return { vip: false, comunitario: false };
 		const bot = lastHealthData.bots.find((b) => b.id === botId);
 		if (bot) return { vip: !!bot.vip, comunitario: !!bot.comunitario };
-		// Fallback for known VIPs if health data is not yet available
-		if (botId === "ravenavip" || botId === "ravenaviip") return { vip: true, comunitario: false };
+		// Fallback while health data is not yet available: /api/bot-stats also carries vip
+		const statsRow = (lastStatsData || []).find((r) => r.id === botId);
+		if (statsRow) return { vip: !!statsRow.vip, comunitario: false };
 		return { vip: false, comunitario: false };
 	};
 
