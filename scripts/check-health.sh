@@ -49,7 +49,7 @@ DISK_RECOVER_THRESHOLD="${HEALTH_CHECK_DISK_RECOVER:-90}"     # % para reativar
 DISK_MONITOR_MOUNT="${HEALTH_CHECK_DISK_MOUNT:-/}"            # partição a monitorar
 DISK_MONITOR_INTERVAL="${HEALTH_CHECK_DISK_MONITOR_INTERVAL:-120}" # intervalo em modo recovery (segundos)
 
-# SECONDARY DISK (ks500gb) Alert state tracking (apenas aviso, sem desligamento)
+# SECONDARY DISK Alert state tracking (apenas aviso, sem desligamento)
 DISK_SEC_WARN_NOTIFIED=0
 DISK_SEC_WARN_THRESHOLD="${HEALTH_CHECK_DISK_SEC_WARN:-85}"   # % para aviso
 DISK_SEC_RECOVER_THRESHOLD="${HEALTH_CHECK_DISK_SEC_RECOVER:-80}" # % para limpar estado
@@ -305,13 +305,13 @@ O espaço no disco secundário voltou ao normal (${DISK_SEC_USAGE_PCT}% de ${DIS
                         DISK_SEC_WARN_NOTIFIED=1
                         LAST_DISK_SEC_WARN_TIME="$CURRENT_SEC_TIME"
 
-                        WA_SEC_WARN="⚠️💾 *Aviso de Espaço: Disco Secundário (ks500gb)*
+                        WA_SEC_WARN="⚠️💾 *Aviso de Espaço: Disco Secundário*
 
 O disco secundário atingiu ${DISK_SEC_USAGE_PCT}% de uso (${DISK_SEC_USED} de ${DISK_SEC_TOTAL} — Livre: ${DISK_SEC_AVAIL}).
 ⚠️ Limpeza recomendada para evitar acúmulo de downloads.
 _(Os containers continuam funcionando normalmente)_"
 
-                        TG_SEC_WARN="⚠️💾 <b>ALERTA: Disco Secundário (ks500gb)</b>%0A"
+                        TG_SEC_WARN="⚠️💾 <b>ALERTA: Disco Secundário</b>%0A"
                         TG_SEC_WARN="${TG_SEC_WARN}Uso do disco secundário: <b>${DISK_SEC_USAGE_PCT}%</b> (${DISK_SEC_USED} de ${DISK_SEC_TOTAL} — Livre: ${DISK_SEC_AVAIL})%0A"
                         TG_SEC_WARN="${TG_SEC_WARN}<i>Atenção: Limpeza recomendada para downloads e cache.</i>%0A"
                         TG_SEC_WARN="${TG_SEC_WARN}<i>(Os containers continuam funcionando normalmente)</i>"
