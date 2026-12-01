@@ -165,7 +165,7 @@ services:
       # DL_FOLDER: maps the host path you set in .env to the fixed internal path
       - ${DL_FOLDER}:/app/downloads
       # Stickers Lovecell: HD secundário mapeado de forma transparente para o cache interno
-      - ${LOVECELL_STICKERS_FOLDER:-/mnt/ks500gb/stickers}:/app/data/media/lovecell
+      - ${LOVECELL_STICKERS_FOLDER:-./data/media/lovecell}:/app/data/media/lovecell
       # yt-dlp nightly binary — kept on the host so a rebuild does not downgrade it
       # back to the stable release pinned by `npm ci` at image build time. It is
       # self-updated in place by scripts/update-ytdl.sh (boot + cron 05:00/17:00).
