@@ -3,6 +3,7 @@ const Database = require("./utils/Database");
 const LLMService = require("./services/LLMService");
 const path = require("path");
 const fs = require("fs").promises;
+const { readTexto } = require("./utils/TextoFile");
 
 const MIN_REASON_LENGTH = 15;
 const frasesNaoSabeLer = ["tenho permissão", "tenho permissao"];
@@ -1628,8 +1629,11 @@ Decida se este grupo deve ser aceito automaticamente.`;
 				this.pendingRequests.delete(message.author);
 			}
 
-			const invitesPrePath = path.join(this.database.databasePath, "textos", "invites_pre.txt");
-			const preConvite = await fs.readFile(invitesPrePath, "utf8");
+			const preConvite = await readTexto(
+				path.join(this.database.databasePath, "textos"),
+				"invites_pre",
+				"Informe o motivo para adicionar o bot ao grupo, enviando o código abaixo:"
+			);
 
 			// Gera código de verificação
 			const verificationCode = this.rndString();
@@ -2546,8 +2550,10 @@ Decida se este grupo deve ser aceito automaticamente.`;
 				extraText += "\n- 🧾 *!convite* para saber mais.";
 			}
 
-			const invitesPosPath = path.join(this.database.databasePath, "textos", "invites_pos.txt");
-			const posConvite = await fs.readFile(invitesPosPath, "utf8");
+			const posConvite = await readTexto(
+				path.join(this.database.databasePath, "textos"),
+				"invites_pos"
+			);
 
 			const finalUserMessage =
 				headerText + "Seu convite foi recebido e será analisado." + extraText + posConvite;
