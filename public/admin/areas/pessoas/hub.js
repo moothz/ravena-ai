@@ -1,10 +1,10 @@
 /*
- * Pessoas → Hub: contas cadastradas no Hub (/hub). Números, cadastros por dia, tabela com
+ * Hub (menu Pessoas): contas cadastradas no Hub (/hub). Números, cadastros por dia, tabela com
  * busca e ficha de cada conta (renomear, definir/gerar senha, encerrar sessões, desvincular).
  *
  * Rotas do painel:
- *   #/pessoas/hub               números + tabela   (GET /api/admin/hub/stats e /accounts?q=)
- *   #/pessoas/hub/<accountId>   ficha da conta     (GET /api/admin/hub/accounts/:id)
+ *   #/hub               números + tabela   (GET /api/admin/hub/stats e /accounts?q=)
+ *   #/hub/<accountId>   ficha da conta     (GET /api/admin/hub/accounts/:id)
  * Escritas: PATCH /accounts/:id, POST /accounts/:id/password, POST /accounts/:id/sessions/revoke,
  * DELETE /accounts/:id/identities/:platform.
  */
@@ -37,7 +37,7 @@ import {
 	note
 } from "../../core.js";
 
-const AREA = "pessoas";
+const AREA = "hub";
 const PAGE = 50;
 const enc = encodeURIComponent;
 
@@ -45,8 +45,8 @@ const PLATFORM_NAMES = { whatsapp: "WhatsApp", telegram: "Telegram", discord: "D
 const platformLabel = (p) => PLATFORM_NAMES[p] || String(p || "—");
 const when = (v) => (Number(v) > 0 ? dateFmt(Number(v)) : "—");
 const mono = (text) => h("span", { class: "mono", text: String(text ?? "—") });
-const listHash = (q) => buildHash(AREA, ["hub"], q ? { q } : null);
-const accountHash = (id) => buildHash(AREA, ["hub", id]);
+const listHash = (q) => buildHash(AREA, [], q ? { q } : null);
+const accountHash = (id) => buildHash(AREA, [id]);
 
 function retry(ctx) {
 	return h(
@@ -424,9 +424,9 @@ async function renderAccount(root, ctx, id) {
 	);
 }
 
-/** Entrada da aba: segs = ["hub"] ou ["hub", id]. */
+/** Entrada da área #/hub: segs = [] (lista) ou [id] (ficha). */
 export async function renderHub(root, ctx, q) {
-	const id = ctx.segs[1];
+	const id = ctx.segs[0];
 	if (id) return renderAccount(root, ctx, id);
 	return renderList(root, ctx, q);
 }

@@ -13,6 +13,7 @@ import eventos from "./eventos.js";
 import carga from "./carga.js";
 import bicho from "./bicho.js";
 import pessoas from "./pessoas.js";
+import hub from "./hub.js";
 import mais from "./mais.js";
 
 export const AREAS = [
@@ -25,6 +26,7 @@ export const AREAS = [
 	carga,
 	bicho,
 	pessoas,
+	hub,
 	mais
 ];
 

@@ -49,7 +49,6 @@ import {
 	personId,
 	toMs
 } from "./pessoas/lib.js";
-import { renderHub } from "./pessoas/hub.js";
 
 const AREA = "pessoas";
 const enc = encodeURIComponent;
@@ -57,12 +56,10 @@ const enc = encodeURIComponent;
 /** Aba ativa a partir da sub-rota. */
 function tabOf(segs) {
 	const s = segs[0];
-	if (s === "hub") return "hub";
 	return s === "grupos" || s === "grupo" ? "grupos" : "pessoas";
 }
 
-const listHash = (tab, q) =>
-	buildHash(AREA, tab === "grupos" || tab === "hub" ? [tab] : [], q ? { q } : null);
+const listHash = (tab, q) => buildHash(AREA, tab === "grupos" ? ["grupos"] : [], q ? { q } : null);
 
 /** Pílula da nota de risco, sempre com a palavra (nunca só cor). */
 function riskPill(score, prefix = "risco") {
@@ -622,7 +619,7 @@ export default {
 	id: AREA,
 	group: "Pessoas",
 	title: "Pessoas e grupos",
-	desc: "Dossiês de pessoas e grupos (o resumo que a IA mantém), histórico de moderação e contas do Hub.",
+	desc: "Dossiês de pessoas e grupos (o resumo que a IA mantém) e histórico de moderação.",
 	summary: () => ({ text: "dossiês de pessoas e grupos" }),
 	async render(root, ctx) {
 		loadAreaCss("pessoas", "/admin/areas/pessoas.css?v=3");
@@ -632,8 +629,7 @@ export default {
 			subnav(
 				[
 					{ id: "pessoas", label: "Pessoas", href: listHash("pessoas", q) },
-					{ id: "grupos", label: "Grupos", href: listHash("grupos", q) },
-					{ id: "hub", label: "Hub", href: listHash("hub", q) }
+					{ id: "grupos", label: "Grupos", href: listHash("grupos", q) }
 				],
 				tab,
 				{ label: "Seções de Pessoas e grupos" }
@@ -652,7 +648,6 @@ export default {
 		);
 		root.classList.add("stack", "pz");
 		const [kind, id] = ctx.segs;
-		if (tab === "hub") return void (await renderHub(root, ctx, q));
 		if (kind === "pessoa" && id) return void (await renderPerson(root, ctx, id));
 		if (kind === "grupo" && id) return void (await renderGroup(root, ctx, id));
 		if (tab === "grupos") return void (await renderGroups(root, ctx, q));
