@@ -1,4 +1,5 @@
 "use strict";
+require("../guard").integration();
 
 const assert = require("assert");
 const fs = require("fs");
@@ -6,9 +7,9 @@ const path = require("path");
 const express = require("express");
 const axios = require("axios");
 const FormData = require("form-data");
-const { registerManagementRoutes } = require("../BotAPI/routes/managementRoutes");
+const { registerManagementRoutes } = require("../../BotAPI/routes/managementRoutes");
 const os = require("os");
-const WebManagement = require("../utils/WebManagement");
+const WebManagement = require("../../utils/WebManagement");
 
 async function main() {
 	const wm = WebManagement.getInstance();

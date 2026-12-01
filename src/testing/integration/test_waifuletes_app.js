@@ -1,9 +1,10 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
 const axios = require("axios");
-const BotAPI = require("../BotAPI");
+const BotAPI = require("../../BotAPI");
 
 async function main() {
 	console.log("=== Iniciando Testes do Aplicativo Waifuletes (BotAPI) ===");

@@ -1,14 +1,15 @@
+require("../guard").integration();
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
-const FakeBot = require("./FakeBot");
-const { createMessage } = require("./FakeMessage");
-const urlShortenerService = require("../services/UrlShortenerService");
-const storageService = require("../services/StorageService");
-const Management = require("../commands/Management");
-const YoutubeDownloader = require("../functions/YoutubeDownloader");
-const Group = require("../models/Group");
+const FakeBot = require("../FakeBot");
+const { createMessage } = require("../FakeMessage");
+const urlShortenerService = require("../../services/UrlShortenerService");
+const storageService = require("../../services/StorageService");
+const Management = require("../../commands/Management");
+const YoutubeDownloader = require("../../functions/YoutubeDownloader");
+const Group = require("../../models/Group");
 const path = require("path");
 const fs = require("fs");
 
@@ -90,7 +91,7 @@ async function main() {
 	// 3. TESTES DO MANAGEMENT CMDADD (ALERTAS E MUTAR COMANDO FIXO)
 	// -------------------------------------------------------------
 	console.log("\n3. Testando Management addCustomCommand alertas...");
-	const EventHandler = require("../EventHandler");
+	const EventHandler = require("../../EventHandler");
 	const bot = new FakeBot({ id: "test-bot" });
 	const eventHandler = new EventHandler();
 	bot.eventHandler = eventHandler;
