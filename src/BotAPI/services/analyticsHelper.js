@@ -142,6 +142,7 @@ async function updateBotStatsCache(api) {
 
 				statsData.push({
 					id: bot.id,
+					vip: Boolean(bot.vip),
 					groupsCount,
 					year: botPeriodStats.year,
 					month: botPeriodStats.month,
@@ -155,6 +156,7 @@ async function updateBotStatsCache(api) {
 				api.logger.error(`Erro ao processar stats para bot ${bot.id}:`, error);
 				statsData.push({
 					id: bot.id,
+					vip: Boolean(bot.vip),
 					groupsCount: 0,
 					year: 0,
 					month: 0,
