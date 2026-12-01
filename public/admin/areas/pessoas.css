@@ -204,3 +204,14 @@
 	gap: 0.5rem;
 	flex-wrap: wrap;
 }
+
+.pz .pz-multi {
+	cursor: pointer;
+	font: inherit;
+	font-size: var(--text-xs);
+}
+
+.pz .pz-multi:hover,
+.pz .pz-multi:focus-visible {
+	text-decoration: underline;
+}

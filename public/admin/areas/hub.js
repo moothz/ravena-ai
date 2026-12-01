@@ -14,7 +14,7 @@ export default {
 	desc: "Contas cadastradas no Hub: quantas são, quando entraram, o que vincularam. Dá para renomear, redefinir a senha e encerrar sessões.",
 	summary: () => ({ text: "contas e cadastros do Hub" }),
 	async render(root, ctx) {
-		loadAreaCss("pessoas", "/admin/areas/pessoas.css?v=3");
+		loadAreaCss("pessoas", "/admin/areas/pessoas.css?v=4");
 		ctx.head.append(
 			h(
 				"button",

@@ -622,7 +622,7 @@ export default {
 	desc: "Dossiês de pessoas e grupos (o resumo que a IA mantém) e histórico de moderação.",
 	summary: () => ({ text: "dossiês de pessoas e grupos" }),
 	async render(root, ctx) {
-		loadAreaCss("pessoas", "/admin/areas/pessoas.css?v=3");
+		loadAreaCss("pessoas", "/admin/areas/pessoas.css?v=4");
 		const tab = tabOf(ctx.segs);
 		const q = (ctx.params.get("q") || "").trim();
 		ctx.head.append(

@@ -654,9 +654,10 @@ class AccountService {
 			const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 			const where = term
 				? `WHERE a.username LIKE ? ESCAPE '\\' OR a.id IN (
-						SELECT account_id FROM account_identities WHERE platform_id LIKE ? ESCAPE '\\')`
+						SELECT account_id FROM account_identities WHERE platform_id LIKE ? ESCAPE '\\')
+					OR a.id IN (SELECT account_id FROM account_ips WHERE LOWER(ip) = ?)`
 				: "";
-			const params = term ? [like, like] : [];
+			const params = term ? [like, like, term] : [];
 			const order = sort === "login" ? "COALESCE(a.last_login_at, 0) DESC" : "a.created_at DESC";
 			const total = Number(
 				(await this.get(`SELECT COUNT(*) AS n FROM accounts a ${where}`, params))?.n || 0
@@ -668,6 +669,7 @@ class AccountService {
 					 FROM accounts a ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
 					[this.now(), ...params, size, skip]
 				)) || [];
+			const shared = await this.sharedIpsFor(accounts.map((a) => a.id));
 			const items = [];
 			for (const a of accounts) {
 				items.push({
@@ -677,12 +679,40 @@ class AccountService {
 					updatedAt: a.updated_at,
 					lastLoginAt: a.last_login_at,
 					activeSessions: Number(a.sessions) || 0,
+					sharedIps: shared.get(a.id) || [],
 					identities: await this.identities(a.id)
 				});
 			}
 			telemetry.setAttrs({ "app.outcome": "ok", "ravena.account.count": items.length }, span);
 			return { total, items };
 		});
+	}
+
+	/**
+	 * IPs de cada conta que também foram usados por outra conta (sinal de multiconta).
+	 * @param {string[]} accountIds
+	 * @returns {Promise<Map<string, {ip: string, accounts: number}[]>>} mais recente primeiro
+	 */
+	async sharedIpsFor(accountIds) {
+		const byAccount = new Map();
+		if (!accountIds.length) return byAccount;
+		const since = this.now() - IP_RETENTION_MS;
+		const marks = accountIds.map(() => "?").join(",");
+		const rows =
+			(await this.all(
+				`SELECT i.account_id, i.ip,
+					(SELECT COUNT(DISTINCT o.account_id) FROM account_ips o WHERE o.ip = i.ip) AS accounts
+				 FROM account_ips i
+				 WHERE i.account_id IN (${marks}) AND i.last_seen_at >= ?
+				   AND EXISTS (SELECT 1 FROM account_ips o WHERE o.ip = i.ip AND o.account_id <> i.account_id)
+				 ORDER BY i.last_seen_at DESC`,
+				[...accountIds, since]
+			)) || [];
+		for (const r of rows) {
+			if (!byAccount.has(r.account_id)) byAccount.set(r.account_id, []);
+			byAccount.get(r.account_id).push({ ip: r.ip, accounts: Number(r.accounts) });
+		}
+		return byAccount;
 	}
 
 	/**

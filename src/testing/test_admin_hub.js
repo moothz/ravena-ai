@@ -64,6 +64,23 @@ async function testService() {
 	assert.strictEqual((await accounts.adminList({ q: "%" })).total, 0, "% não é curinga");
 	assert.strictEqual((await accounts.adminList({ limit: 1, offset: 1 })).items[0].username, "ana");
 
+	// Multiaccount: IP usado por mais de uma conta (IPs de documentação, sintéticos)
+	await accounts.noteAccess(a, "198.51.100.7");
+	await accounts.noteAccess(b, "198.51.100.7");
+	await accounts.noteAccess(a, "203.0.113.5");
+	const flagged = await accounts.adminList();
+	const byName = Object.fromEntries(flagged.items.map((i) => [i.username, i]));
+	assert.deepStrictEqual(byName.ana.sharedIps, [{ ip: "198.51.100.7", accounts: 2 }]);
+	assert.deepStrictEqual(byName.bia.sharedIps, [{ ip: "198.51.100.7", accounts: 2 }]);
+	const byIp = await accounts.adminList({ q: "198.51.100.7" });
+	assert.deepStrictEqual(byIp.items.map((i) => i.username).sort(), ["ana", "bia"]);
+	assert.strictEqual(
+		(await accounts.adminList({ q: "203.0.113.5" })).total,
+		1,
+		"IP só de uma conta"
+	);
+	assert.strictEqual((await accounts.adminList({ q: "198.51.100" })).total, 0, "IP é busca exata");
+
 	const stats = await accounts.adminStats(7);
 	assert.strictEqual(stats.total, 2);
 	assert.strictEqual(stats.createdLast24h, 1);

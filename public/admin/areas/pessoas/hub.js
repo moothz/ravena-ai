@@ -108,13 +108,31 @@ export function signupBars(daily) {
 	);
 }
 
-function identityPills(list) {
-	if (!list.length) return pill("sem vínculo", "att");
-	return h(
-		"span",
-		{ class: "pz-pills" },
-		list.map((i) => pill(platformLabel(i.platform)))
-	);
+/**
+ * Vínculos da conta e, quando algum IP dela também foi usado por outra conta, o selo
+ * "Multiaccount": clicar busca pelo IP (mostra todas as contas que o usaram).
+ */
+function identityPills(account, onSearchIp) {
+	const list = account.identities;
+	const shared = account.sharedIps || [];
+	const pills = list.length
+		? list.map((i) => pill(platformLabel(i.platform)))
+		: [pill("sem vínculo", "att")];
+	if (shared.length) {
+		const top = shared[0];
+		pills.push(
+			h("button", {
+				type: "button",
+				class: "pill bad pz-multi",
+				"data-key": `multi-${account.id}`,
+				text: "Multiaccount",
+				title: `IP ${top.ip} usado por ${plural(top.accounts, "conta", "contas")}. Clique para listar.`,
+				"aria-label": `Multiaccount: o IP ${top.ip} é usado por ${plural(top.accounts, "conta", "contas")}. Listar essas contas.`,
+				onclick: () => onSearchIp(top.ip)
+			})
+		);
+	}
+	return h("span", { class: "pz-pills" }, pills);
 }
 
 /* ── Lista ─────────────────────────────────────────────────────── */
@@ -123,7 +141,7 @@ async function renderList(root, ctx, q) {
 	root.append(
 		searchBox({
 			label: "Buscar conta do Hub",
-			placeholder: "Buscar por usuário ou número/ID vinculado",
+			placeholder: "Buscar por usuário, número/ID vinculado ou IP",
 			value: q,
 			delay: 300,
 			onSearch: (v) => ctx.navigate(listHash(v), { replace: true })
@@ -155,7 +173,10 @@ async function renderList(root, ctx, q) {
 					{ label: "Usuário", primary: true, value: (a) => `@${a.username}` },
 					{ label: "Cadastro", value: (a) => when(a.createdAt) },
 					{ label: "Último login", value: (a) => when(a.lastLoginAt) },
-					{ label: "Contas vinculadas", value: (a) => identityPills(a.identities) },
+					{
+						label: "Contas vinculadas",
+						value: (a) => identityPills(a, (ip) => ctx.navigate(listHash(ip)))
+					},
 					{ label: "Sessões", num: true, value: (a) => String(a.activeSessions) }
 				],
 				rowsData,
