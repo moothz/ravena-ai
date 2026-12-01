@@ -220,7 +220,7 @@ services:
       HEALTH_CHECK_DISK_SEC_RECOVER: ${HEALTH_CHECK_DISK_SEC_RECOVER:-80}
       HEALTH_CHECK_DISK_SEC_MOUNT: "/mnt/secondary-disk"
       # WhatsApp notification (uses the internal whatsgoapi)
-      HEALTH_CHECK_WA_BOT_INSTANCE: ${HEALTH_CHECK_WA_BOT_INSTANCE:-ravenavip}
+      HEALTH_CHECK_WA_BOT_INSTANCE: ${HEALTH_CHECK_WA_BOT_INSTANCE:-${MAIN_BOT_ID:-}}
       HEALTH_CHECK_WA_GROUP: ${HEALTH_CHECK_WA_GROUP:-${GRUPO_ANUNCIOS:-}}
     volumes:
       - ./scripts/check-health.sh:/check-health.sh:ro

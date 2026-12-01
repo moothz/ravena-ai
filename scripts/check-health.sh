@@ -25,7 +25,7 @@ RAVENA_URL="http://${RAVENA_HOST}:${API_PORT:-5000}/health"
 
 # WhatsApp notification config (for disk alerts)
 WHATSGOAPI_SEND_URL="http://${WHATSGOAPI_HOST}:${SERVER_PORT:-8080}/send/text"
-WHATSAPP_BOT_INSTANCE="${HEALTH_CHECK_WA_BOT_INSTANCE:-ravenavip}"
+WHATSAPP_BOT_INSTANCE="${HEALTH_CHECK_WA_BOT_INSTANCE:-}"
 WHATSAPP_NOTIFY_GROUP="${HEALTH_CHECK_WA_GROUP:-}"
 
 # How often to run the health check (seconds)
@@ -75,8 +75,8 @@ send_telegram() {
 
 send_whatsapp() {
     wa_text="$1"
-    if [ -z "$WHATSAPP_NOTIFY_GROUP" ] || [ -z "$API_KEY" ]; then
-        echo "[health-check] WhatsApp not configured (HEALTH_CHECK_WA_GROUP or API_KEY missing), skipping."
+    if [ -z "$WHATSAPP_NOTIFY_GROUP" ] || [ -z "$API_KEY" ] || [ -z "$WHATSAPP_BOT_INSTANCE" ]; then
+        echo "[health-check] WhatsApp not configured (HEALTH_CHECK_WA_GROUP, HEALTH_CHECK_WA_BOT_INSTANCE or API_KEY missing), skipping."
         return
     fi
     # Encode JSON manually (sh compatible)
