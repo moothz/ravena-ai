@@ -38,8 +38,24 @@ function refuseRealEnvironment() {
 	}
 }
 
+const DEAD_ADDRESS = "127.0.0.1:9";
+
+const SERVICE_ENDPOINTS = [
+	{ names: ["WAIFULETES_API_URL"], value: `http://${DEAD_ADDRESS}` },
+	{ names: ["JARDIM_API_URL"], value: `http://${DEAD_ADDRESS}` },
+	{ names: ["WHATS_GO_API_URL"], value: `http://${DEAD_ADDRESS}` },
+	{ names: ["S3_ENDPOINT", "MINIO_ENDPOINT"], value: DEAD_ADDRESS }
+];
+
+function isolateServiceEndpoints(env = process.env) {
+	for (const { names, value } of SERVICE_ENDPOINTS) {
+		if (names.every((name) => !env[name])) env[names[0]] = value;
+	}
+}
+
 function unit() {
 	refuseRealEnvironment();
+	isolateServiceEndpoints();
 }
 
 function integration() {
@@ -52,4 +68,4 @@ function integration() {
 	refuseRealEnvironment();
 }
 
-module.exports = { unit, integration };
+module.exports = { unit, integration, isolateServiceEndpoints, SERVICE_ENDPOINTS, DEAD_ADDRESS };
