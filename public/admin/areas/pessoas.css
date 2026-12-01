@@ -133,3 +133,74 @@
 		justify-self: start;
 	}
 }
+
+/* Aba Hub: cadastros por dia, vínculos e senha temporária. */
+.pz .hub-chart {
+	display: grid;
+	gap: 0.25rem;
+}
+
+.pz .hub-bars {
+	display: flex;
+	align-items: stretch;
+	gap: 2px;
+	height: 7rem;
+}
+
+.pz .hub-bar-col {
+	flex: 1 1 0;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	align-items: center;
+	gap: 2px;
+}
+
+.pz .hub-bar-n {
+	font-size: var(--text-xs);
+	color: var(--faint);
+	line-height: 1;
+}
+
+.pz .hub-bar-fill {
+	width: 100%;
+	min-height: 2px;
+	background: var(--accent, currentColor);
+	border-radius: 2px 2px 0 0;
+}
+
+.pz .hub-bar-fill.zero {
+	opacity: 0.25;
+}
+
+.pz .hub-bar-axis {
+	display: flex;
+	justify-content: space-between;
+	font-size: var(--text-xs);
+	color: var(--faint);
+}
+
+.pz .hub-ident {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 0.75rem;
+}
+
+.pz .hub-ident-name {
+	font-weight: 600;
+	min-width: 5.5rem;
+}
+
+.pz .hub-temp {
+	display: grid;
+	gap: 0.35rem;
+}
+
+.pz .hub-temp-row {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	flex-wrap: wrap;
+}

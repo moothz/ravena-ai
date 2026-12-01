@@ -636,6 +636,232 @@ class AccountService {
 	async destroySession(token) {
 		if (token) await this.run("DELETE FROM account_sessions WHERE token_hash = ?", [sha256(token)]);
 	}
+
+	/* ── Painel de admin (/admin → Pessoas → Hub) ─────────────────── */
+
+	/**
+	 * Lista paginada de contas do Hub, com vínculos e sessões ativas.
+	 * @param {{ q?: string, limit?: number, offset?: number, sort?: string }} [opts]
+	 * @returns {Promise<{ total: number, items: Object[] }>}
+	 */
+	async adminList({ q = "", limit = 50, offset = 0, sort = "created" } = {}) {
+		return telemetry.withSpan("account admin.list", {}, async (span) => {
+			const size = Math.min(Math.max(Number(limit) || 50, 1), 200);
+			const skip = Math.max(Number(offset) || 0, 0);
+			const term = String(q || "")
+				.trim()
+				.toLowerCase();
+			const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+			const where = term
+				? `WHERE a.username LIKE ? ESCAPE '\\' OR a.id IN (
+						SELECT account_id FROM account_identities WHERE platform_id LIKE ? ESCAPE '\\')`
+				: "";
+			const params = term ? [like, like] : [];
+			const order = sort === "login" ? "COALESCE(a.last_login_at, 0) DESC" : "a.created_at DESC";
+			const total = Number(
+				(await this.get(`SELECT COUNT(*) AS n FROM accounts a ${where}`, params))?.n || 0
+			);
+			const accounts =
+				(await this.all(
+					`SELECT a.id, a.username, a.created_at, a.updated_at, a.last_login_at,
+						(SELECT COUNT(*) FROM account_sessions s WHERE s.account_id = a.id AND s.expires_at > ?) AS sessions
+					 FROM accounts a ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
+					[this.now(), ...params, size, skip]
+				)) || [];
+			const items = [];
+			for (const a of accounts) {
+				items.push({
+					id: a.id,
+					username: a.username,
+					createdAt: a.created_at,
+					updatedAt: a.updated_at,
+					lastLoginAt: a.last_login_at,
+					activeSessions: Number(a.sessions) || 0,
+					identities: await this.identities(a.id)
+				});
+			}
+			telemetry.setAttrs({ "app.outcome": "ok", "ravena.account.count": items.length }, span);
+			return { total, items };
+		});
+	}
+
+	/**
+	 * Números do Hub: total, por plataforma, ativos e cadastros por dia.
+	 * @param {number} [days] janela do gráfico por dia (1–365)
+	 */
+	async adminStats(days = 30) {
+		return telemetry.withSpan("account admin.stats", {}, async () => {
+			const span = Math.min(Math.max(Number(days) || 30, 1), 365);
+			const now = this.now();
+			const DAY = 24 * 60 * 60 * 1000;
+			const count = async (sql, params = []) => Number((await this.get(sql, params))?.n || 0);
+			const perPlatform = {};
+			for (const p of PLATFORMS)
+				perPlatform[p] = await count(
+					"SELECT COUNT(DISTINCT account_id) AS n FROM account_identities WHERE platform = ?",
+					[p]
+				);
+			const since = now - span * DAY;
+			const recent =
+				(await this.all("SELECT created_at FROM accounts WHERE created_at >= ?", [since])) || [];
+			const byDay = new Map();
+			for (const r of recent) {
+				const key = dayKey(r.created_at);
+				byDay.set(key, (byDay.get(key) || 0) + 1);
+			}
+			const daily = [];
+			for (let i = span - 1; i >= 0; i--) {
+				const key = dayKey(now - i * DAY);
+				daily.push({ day: key, count: byDay.get(key) || 0 });
+			}
+			return {
+				total: await count("SELECT COUNT(*) AS n FROM accounts"),
+				createdLast24h: await count("SELECT COUNT(*) AS n FROM accounts WHERE created_at >= ?", [
+					now - DAY
+				]),
+				createdLast7d: await count("SELECT COUNT(*) AS n FROM accounts WHERE created_at >= ?", [
+					now - 7 * DAY
+				]),
+				createdLast30d: await count("SELECT COUNT(*) AS n FROM accounts WHERE created_at >= ?", [
+					now - 30 * DAY
+				]),
+				activeLast7d: await count("SELECT COUNT(*) AS n FROM accounts WHERE last_login_at >= ?", [
+					now - 7 * DAY
+				]),
+				activeLast30d: await count("SELECT COUNT(*) AS n FROM accounts WHERE last_login_at >= ?", [
+					now - 30 * DAY
+				]),
+				withSession: await count(
+					"SELECT COUNT(DISTINCT account_id) AS n FROM account_sessions WHERE expires_at > ?",
+					[now]
+				),
+				multiPlatform: await count(
+					`SELECT COUNT(*) AS n FROM (SELECT account_id FROM account_identities
+					 GROUP BY account_id HAVING COUNT(*) > 1)`
+				),
+				perPlatform,
+				days: span,
+				daily
+			};
+		});
+	}
+
+	/** Ficha completa de uma conta: vínculos, sessões e IPs recentes. Null se não existe. */
+	async adminAccount(accountId) {
+		const a = await this.get(
+			"SELECT id, username, created_at, updated_at, last_login_at FROM accounts WHERE id = ?",
+			[String(accountId || "")]
+		);
+		if (!a) return null;
+		const sessions =
+			(await this.all(
+				`SELECT created_at, last_seen_at, expires_at FROM account_sessions
+				 WHERE account_id = ? AND expires_at > ? ORDER BY last_seen_at DESC`,
+				[a.id, this.now()]
+			)) || [];
+		const ips =
+			(await this.all(
+				`SELECT ip, first_seen_at, last_seen_at, hits FROM account_ips
+				 WHERE account_id = ? ORDER BY last_seen_at DESC LIMIT 20`,
+				[a.id]
+			)) || [];
+		return {
+			id: a.id,
+			username: a.username,
+			createdAt: a.created_at,
+			updatedAt: a.updated_at,
+			lastLoginAt: a.last_login_at,
+			identities: await this.identities(a.id),
+			sessions: sessions.map((s) => ({
+				createdAt: s.created_at,
+				lastSeenAt: s.last_seen_at,
+				expiresAt: s.expires_at
+			})),
+			ips: ips.map((i) => ({
+				ip: i.ip,
+				firstSeenAt: i.first_seen_at,
+				lastSeenAt: i.last_seen_at,
+				hits: i.hits
+			}))
+		};
+	}
+
+	async adminRename(accountId, username) {
+		return telemetry.withSpan("account admin.rename", {}, async (span) => {
+			const name = checkUsername(username);
+			const current = await this.get("SELECT username FROM accounts WHERE id = ?", [accountId]);
+			if (!current) throw new AccountError("not_found", "Conta não encontrada.", 404);
+			const taken = await this.get("SELECT id FROM accounts WHERE username = ?", [name]);
+			if (taken && taken.id !== accountId)
+				throw new AccountError("username_taken", "Esse nome de usuário já está em uso.", 409);
+			try {
+				await this.run("UPDATE accounts SET username = ?, updated_at = ? WHERE id = ?", [
+					name,
+					this.now(),
+					accountId
+				]);
+			} catch (err) {
+				if (/UNIQUE/i.test(err.message))
+					throw new AccountError("username_taken", "Esse nome de usuário já está em uso.", 409);
+				throw err;
+			}
+			telemetry.setAttrs({ "app.outcome": "ok" }, span);
+			return { accountId, username: name };
+		});
+	}
+
+	/**
+	 * Define a senha de uma conta e encerra as sessões dela. Sem `password`, gera uma
+	 * senha temporária (devolvida uma única vez em `temporary`).
+	 */
+	async adminSetPassword(accountId, password) {
+		return telemetry.withSpan("account admin.password", {}, async (span) => {
+			if (!(await this.get("SELECT 1 FROM accounts WHERE id = ?", [accountId])))
+				throw new AccountError("not_found", "Conta não encontrada.", 404);
+			const generated = password === undefined || password === null || password === "";
+			const pass = generated ? generatePassword() : checkPassword(password);
+			await this.run("UPDATE accounts SET password_hash = ?, updated_at = ? WHERE id = ?", [
+				await hashPassword(pass),
+				this.now(),
+				accountId
+			]);
+			await this.run("DELETE FROM account_sessions WHERE account_id = ?", [accountId]);
+			telemetry.setAttrs({ "app.outcome": "ok", "ravena.account.generated": generated }, span);
+			return { accountId, temporary: generated ? pass : null };
+		});
+	}
+
+	async adminRevokeSessions(accountId) {
+		const before = await this.get(
+			"SELECT COUNT(*) AS n FROM account_sessions WHERE account_id = ?",
+			[accountId]
+		);
+		await this.run("DELETE FROM account_sessions WHERE account_id = ?", [accountId]);
+		return { revoked: Number(before?.n) || 0 };
+	}
+
+	async adminDetach(accountId, platform) {
+		const p = String(platform || "").toLowerCase();
+		if (!PLATFORMS.includes(p))
+			throw new AccountError("invalid_platform", "Plataforma desconhecida.");
+		if (!(await this.get("SELECT 1 FROM accounts WHERE id = ?", [accountId])))
+			throw new AccountError("not_found", "Conta não encontrada.", 404);
+		return { detached: await this.detachIdentity(accountId, p) };
+	}
+}
+
+/** Dia (UTC-3, horário de Brasília) em AAAA-MM-DD, para agrupar cadastros. */
+function dayKey(ms) {
+	return new Date(Number(ms) - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** Senha temporária legível: 14 caracteres sem símbolos ambíguos. */
+function generatePassword() {
+	const alphabet = "abcdefghijkmnpqrstuvwxyzACDEFGHJKLMNPQRTUVWXYZ2346789";
+	const bytes = crypto.randomBytes(14);
+	let out = "";
+	for (const b of bytes) out += alphabet[b % alphabet.length];
+	return out;
 }
 
 module.exports = {

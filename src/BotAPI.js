@@ -62,7 +62,7 @@ const { registerFeaturesRoutes } = require("./BotAPI/routes/featuresRoutes");
 const { registerGamesRoutes } = require("./BotAPI/routes/gamesRoutes");
 const registerEventsRoutes = require("./BotAPI/routes/eventsRoutes");
 const { registerEconomyRoutes } = require("./BotAPI/routes/economyRoutes");
-const { registerAdminRoutes } = require("./BotAPI/routes/adminRoutes");
+const { registerAdminRoutes, registerAdminHubRoutes } = require("./BotAPI/routes/adminRoutes");
 
 /**
  * Servidor API para o ecossistema do bot WhatsApp Ravena
@@ -412,6 +412,7 @@ class BotAPI {
 		registerEventsRoutes(this);
 		registerEconomyRoutes(this);
 		registerAdminRoutes(this);
+		registerAdminHubRoutes(this);
 		registerAccountRoutes(this);
 		registerHubRoutes(this);
 

@@ -15,9 +15,21 @@
  * - WAIFULETES_ADMIN_URL  admin do Waifuletes (padrão: WAIFULETES_WEB_URL + "/admin")
  * - JARDIM_SUPERADMIN_URL super-admin do Jardim das Sombras (ex. https://jardim.exemplo/super-admin)
  *
+ * Contas do Hub (aba Pessoas → Hub; authenticateBasic + limitadores; escritas só same-origin):
+ * - GET    /api/admin/hub/stats                   números, cadastros por dia (?days=30)
+ * - GET    /api/admin/hub/accounts                lista (?q=&limit=&offset=&sort=created|login)
+ * - GET    /api/admin/hub/accounts/:id            ficha (vínculos, sessões, IPs)
+ * - PATCH  /api/admin/hub/accounts/:id            { username } renomeia
+ * - POST   /api/admin/hub/accounts/:id/password   { password? } define ou gera senha temporária
+ * - POST   /api/admin/hub/accounts/:id/sessions/revoke   encerra as sessões
+ * - DELETE /api/admin/hub/accounts/:id/identities/:platform   desvincula uma plataforma
+ *
  * @param {Object} api - Instância da BotAPI
  */
 "use strict";
+
+const { requireSameOriginJson } = require("../middleware/security");
+const AccountModule = require("../../services/AccountService");
 
 /**
  * Painéis do Grafana conhecidos pelo admin, pelo uid do dashboard.
@@ -112,4 +124,78 @@ function registerAdminRoutes(api) {
 	});
 }
 
-module.exports = { registerAdminRoutes, buildAdminLinks, GRAFANA_DASHBOARDS };
+function registerAdminHubRoutes(api, { service } = {}) {
+	const accounts = () => service || AccountModule.getInstance();
+	const read = [api.authenticateBasic, api.generalLimiter];
+	const write = [api.authenticateBasic, api.strictLimiter, requireSameOriginJson];
+	const base = "/api/admin/hub";
+
+	const fail = (res, err) => {
+		if (err instanceof AccountModule.AccountError)
+			return res.status(err.status).json({ message: err.message, reason: err.reason });
+		api.logger.error("[admin-hub] Erro inesperado:", err);
+		return res.status(500).json({ message: "Erro interno ao consultar as contas do Hub." });
+	};
+	const handle = (fn) => async (req, res) => {
+		res.setHeader("Cache-Control", "no-store");
+		try {
+			res.json(await fn(req));
+		} catch (err) {
+			fail(res, err);
+		}
+	};
+	const found = (value) => {
+		if (!value) throw new AccountModule.AccountError("not_found", "Conta não encontrada.", 404);
+		return value;
+	};
+
+	api.app.get(
+		`${base}/stats`,
+		...read,
+		handle((req) => accounts().adminStats(req.query.days))
+	);
+	api.app.get(
+		`${base}/accounts`,
+		...read,
+		handle((req) =>
+			accounts().adminList({
+				q: String(req.query.q || "").slice(0, 60),
+				limit: req.query.limit,
+				offset: req.query.offset,
+				sort: req.query.sort
+			})
+		)
+	);
+	api.app.get(
+		`${base}/accounts/:id`,
+		...read,
+		handle(async (req) => found(await accounts().adminAccount(req.params.id)))
+	);
+	api.app.patch(
+		`${base}/accounts/:id`,
+		...write,
+		handle((req) => accounts().adminRename(req.params.id, req.body?.username))
+	);
+	api.app.post(
+		`${base}/accounts/:id/password`,
+		...write,
+		handle((req) => accounts().adminSetPassword(req.params.id, req.body?.password))
+	);
+	api.app.post(
+		`${base}/accounts/:id/sessions/revoke`,
+		...write,
+		handle((req) => accounts().adminRevokeSessions(req.params.id))
+	);
+	api.app.delete(
+		`${base}/accounts/:id/identities/:platform`,
+		...write,
+		handle((req) => accounts().adminDetach(req.params.id, req.params.platform))
+	);
+}
+
+module.exports = {
+	registerAdminRoutes,
+	registerAdminHubRoutes,
+	buildAdminLinks,
+	GRAFANA_DASHBOARDS
+};
