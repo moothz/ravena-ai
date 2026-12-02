@@ -4,7 +4,7 @@
   "description": "Bot de zapzap!",
   "main": "index.js",
   "scripts": {
-    "start": "node --dns-result-order=ipv4first --require ./src/telemetry/otel.js index.js",
+    "start": "node --dns-result-order=ipv4first --max-http-header-size=65536 --require ./src/telemetry/otel.js index.js",
     "test": "node --require ./src/testing/guard-unit.js --test --test-concurrency=1 --test-timeout=120000 src/testing/test_*.js",
     "test:ci": "node scripts/test-ci.js",
     "test:integration": "node --test --test-concurrency=1 --test-timeout=120000 src/testing/integration/test_*.js",

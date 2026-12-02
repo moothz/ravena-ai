@@ -48,6 +48,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     fonts-noto-mono
 
 ENV TZ=America/Sao_Paulo
+# YouTube passou a enviar headers >16KB (ex.: connection-allowlist-report-only ~13KB), causando HPE_HEADER_OVERFLOW na busca (!yt)
+ENV NODE_OPTIONS="--max-http-header-size=65536"
 
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
@@ -61,4 +63,4 @@ RUN mkdir -p /app/data /app/public /app/downloads
 EXPOSE 5000
 
 # --require do bootstrap OpenTelemetry: no-op se OTEL_EXPORTER_OTLP_ENDPOINT não estiver definido (ver OBSERVABILITY.md)
-CMD ["node", "--dns-result-order=ipv4first", "--require", "./src/telemetry/otel.js", "index.js"]
+CMD ["node", "--dns-result-order=ipv4first", "--max-http-header-size=65536", "--require", "./src/telemetry/otel.js", "index.js"]

@@ -12,6 +12,7 @@ const { toMp3 } = require("../utils/Conversions");
 const fs = require("fs").promises;
 const fsSync = require("fs");
 const storageService = require("../services/StorageService");
+const telemetry = require("../telemetry");
 
 const logger = new Logger("youtube-downloader");
 const database = Database.getInstance();
@@ -136,7 +137,27 @@ function extractYoutubeVideoId(url) {
 async function searchYoutubeVideo(searchTerm) {
 	try {
 		logger.info(`Buscando vídeo no YouTube: "${searchTerm}"`);
-		const searchResults = await ytSearch.GetListByKeyword(searchTerm, false, 1);
+		const searchResults = await telemetry.withSpan(
+			"youtube search",
+			{
+				attributes: {
+					"ravena.youtube.search.source": "downloader",
+					"ravena.youtube.search.limit": 1
+				}
+			},
+			async (span) => {
+				const res = await ytSearch.GetListByKeyword(searchTerm, false, 1);
+				const count = res?.items?.length || 0;
+				span.setAttribute("ravena.youtube.search.results", count);
+				if (count === 0) {
+					span.setAttributes({
+						"app.outcome": "rejected",
+						"app.reject.reason": "not_found"
+					});
+				}
+				return res;
+			}
+		);
 
 		if (searchResults && searchResults.items && searchResults.items.length > 0) {
 			const videoId = searchResults.items[0].id;
