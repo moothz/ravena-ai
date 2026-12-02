@@ -4,560 +4,417 @@ const ReturnMessage = require("../models/ReturnMessage");
 const Database = require("../utils/Database");
 const axios = require("axios");
 const cron = require("node-cron");
+const telemetry = require("../telemetry");
 
 const logger = new Logger("correios-commands");
 const database = Database.getInstance();
 const DB_NAME = "correios";
+const urlAPI = (process.env.CORREIOS_API || "").replace(/\/$/, "");
+const bots = new Map();
+let ready;
+let scheduledTask;
+let queue = Promise.resolve();
+let polling;
 
-// Early return if CORREIOS_API is not defined
-if (!process.env.CORREIOS_API) {
-	logger.warn("[Correios] CORREIOS_API não definida no .env. Comandos desativados.");
-	const helper = {
-		about: "Rastreamento e monitoramento de encomendas dos Correios",
-		implementation:
-			"Consulta API de rastreamento postal, armazena pacotes em banco SQLite e notifica automaticamente alterações de status",
-		tags: "correios,rastreio,encomenda,pacote,sedex,pac",
-		cmds: [
-			{
-				cmd: "!correios",
-				desc: "Consulta o status de um código de rastreio ou adiciona para monitoramento",
-				usage: ["!correios AA123456789BR", "!correios AA123456789BR Celular novo"],
-				category: "utilidades"
-			},
-			{
-				cmd: "!correios-lista",
-				desc: "Lista todas as encomendas que estão sendo rastreadas no chat",
-				usage: ["!correios-lista"],
-				category: "utilidades"
-			},
-			{
-				cmd: "!correios-del",
-				desc: "Remove um pacote do monitoramento",
-				usage: ["!correios-del AA123456789BR"],
-				category: "utilidades"
-			}
-		]
-	};
-
-	module.exports = {
-		helper,
-		commands: [],
-		inicializarRastreio: async () => {}
-	};
-	return;
+// Serialize manual commands and scheduled checks, including their database writes and sends.
+function exclusive(fn) {
+	const result = queue.then(fn);
+	queue = result.catch(() => {});
+	return result;
 }
 
-const urlAPICorreios = process.env.CORREIOS_API.replace(/\/$/, "");
-
-function getStatusEmoji(status) {
-	const text = (status || "").toLowerCase();
-	if (text.includes("entregue")) return "✅";
-	if (text.includes("saiu para entrega") || text.includes("destinatário")) return "🚚";
-	if (text.includes("transferência") || text.includes("encaminhado")) return "✈️";
-	if (text.includes("postado") || text.includes("recebido")) return "📦";
-	if (text.includes("corretores") || text.includes("fiscalização") || text.includes("tributado"))
-		return "💸";
-	if (text.includes("aguardando retirada") || text.includes("agência")) return "🏪";
-	if (text.includes("não entregue") || text.includes("erro") || text.includes("devolvido"))
-		return "⚠️";
-	return "📌";
-}
-
-function formatEventLocation(unidade) {
-	if (!unidade) return "Não informado";
-	const tipo = unidade.tipo || "";
-	const endereco = unidade.endereco || {};
-	const cidade = endereco.cidade ? endereco.cidade.trim() : "";
-	const uf = endereco.uf ? endereco.uf.trim() : "";
-
-	let loc = "";
-	if (tipo) loc += `*${tipo}*`;
-	if (cidade || uf) {
-		if (loc) loc += " - ";
-		loc += `${cidade}/${uf}`;
-	}
-	return loc || "Não informado";
-}
-
-function formatDate(dateStr) {
-	if (!dateStr) return "-";
-	try {
-		const parts = dateStr.split(" ");
-		const dateParts = parts[0].split("-");
-		if (dateParts.length === 3) {
-			const timeParts = parts[1] ? parts[1].split(":") : [];
-			const formattedDate = `${dateParts[2]}/${dateParts[1]}/${dateParts[0]}`;
-			const formattedTime = timeParts.length >= 2 ? ` às ${timeParts[0]}:${timeParts[1]}` : "";
-			return `${formattedDate}${formattedTime}`;
-		}
-	} catch (e) {}
-	return dateStr;
-}
-
-/**
- * Initializes the Correios tracking database and background task
- */
-async function inicializarRastreio(bot) {
-	try {
-		await database.getSQLiteDb(
-			DB_NAME,
-			`
-			CREATE TABLE IF NOT EXISTS tracks (
-				id INTEGER PRIMARY KEY AUTOINCREMENT,
-				user_id TEXT,
-				chat_id TEXT,
-				code TEXT,
-				description TEXT,
-				last_event_text TEXT,
-				last_event_date TEXT,
-				last_check INTEGER,
+function initialize() {
+	if (!ready) {
+		ready = (async () => {
+			await database.getSQLiteDb(
+				DB_NAME,
+				`CREATE TABLE IF NOT EXISTS tracks (
+				id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, chat_id TEXT, code TEXT,
+				description TEXT, last_event_text TEXT, last_event_date TEXT, last_check INTEGER,
 				UNIQUE(chat_id, code)
+			);`,
+				true
 			);
-			`,
-			true
+			const columns = await database.dbAll(DB_NAME, "PRAGMA table_info(tracks)");
+			const additions = {
+				bot_id: "TEXT",
+				delivered: "INTEGER NOT NULL DEFAULT 0",
+				pending_message: "TEXT",
+				location: "TEXT NOT NULL DEFAULT ''"
+			};
+			for (const [name, type] of Object.entries(additions)) {
+				if (!columns.some((column) => column.name === name)) {
+					await database.dbRun(DB_NAME, `ALTER TABLE tracks ADD COLUMN ${name} ${type}`);
+				}
+			}
+		})().catch((error) => {
+			ready = undefined;
+			throw error;
+		});
+	}
+	return ready;
+}
+
+async function registerBot(bot) {
+	bots.set(String(bot.id), bot);
+	await initialize();
+	// Old subscriptions had no bot owner. Adopt them once; reconnects do not reassign owners.
+	await database.dbRun(DB_NAME, "UPDATE tracks SET bot_id = ? WHERE bot_id IS NULL", [
+		String(bot.id)
+	]);
+}
+
+async function inicializarRastreio(bot) {
+	if (!urlAPI) return;
+	await exclusive(() => registerBot(bot));
+	if (!scheduledTask) {
+		scheduledTask = cron.schedule(
+			"0 9,15 * * *",
+			() =>
+				telemetry
+					.withSpan("correios scheduled_check", { root: true }, () => checkAllPackages())
+					.catch(() => logger.error("Falha na verificação agendada de rastreios.")),
+			{ timezone: "America/Sao_Paulo" }
 		);
-
-		// Start cron job: every 15 minutes (DESATIVADO)
-		// cron.schedule("*/15 * * * *", async () => {
-		// 	logger.info("[CorreiosCron] Iniciando verificação de pacotes...");
-		// 	await checkAllPackages(bot);
-		// });
-
-		logger.info("[Correios] Sistema de rastreio inicializado com sucesso.");
-	} catch (error) {
-		logger.error("[Correios] Erro ao inicializar sistema:", error);
 	}
 }
 
-/**
- * Checks all registered packages for updates
- */
-async function checkAllPackages(bot) {
+function latestEvent(result) {
+	const event = result?.events?.[0];
+	if (
+		typeof event?.descricao !== "string" ||
+		!event.descricao.trim() ||
+		typeof event?.dtHrCriado?.date !== "string" ||
+		!event.dtHrCriado.date
+	)
+		return null;
+	return event;
+}
+
+function isDelivered(event) {
+	// Exact provider status, never a substring: "não entregue" is not delivery.
+	return (
+		event.descricao
+			.normalize("NFD")
+			.replace(/[\u0300-\u036f]/g, "")
+			.trim()
+			.replace(/\.$/, "")
+			.toLowerCase() === "objeto entregue ao destinatario"
+	);
+}
+
+function locationOf(event) {
+	const address = event.unidade?.endereco;
+	return [address?.cidade, address?.uf]
+		.filter((value) => typeof value === "string")
+		.map((value) => value.trim())
+		.filter(Boolean)
+		.join("/");
+}
+
+async function fetchCode(code) {
+	return telemetry.withSpan("correios fetch", {}, async () => {
+		try {
+			const response = await axios.get(`${urlAPI}/fetch/${code}`, { timeout: 10000 });
+			return { event: latestEvent(response.data), unavailable: false };
+		} catch (error) {
+			if (error.response?.status === 404) return { event: null, unavailable: false };
+			telemetry.setAttrs({ "ravena.correios.api_unavailable": true });
+			logger.warn("API de rastreio indisponível; último status preservado.");
+			return { event: null, unavailable: true };
+		}
+	});
+}
+
+async function untrackIfUnused(code) {
+	const active = await database.dbGet(
+		DB_NAME,
+		"SELECT id FROM tracks WHERE code = ? AND delivered = 0",
+		[code]
+	);
+	if (!active) {
+		try {
+			await telemetry.withSpan("correios untrack", {}, () =>
+				axios.post(`${urlAPI}/untrack`, { code }, { timeout: 5000 })
+			);
+		} catch {
+			logger.warn("Não foi possível encerrar rastreio na API; cadastro local já encerrado.");
+		}
+	}
+}
+
+async function sendPending(track) {
+	if (!track.pending_message) return;
+	const bot = bots.get(track.bot_id);
+	if (!bot) return;
 	try {
-		const tracks = await database.dbAll(DB_NAME, "SELECT * FROM tracks");
-		logger.debug(`[CorreiosCron] Verificando ${tracks.length} pacotes.`);
+		await bot.sendMessage(track.chat_id, track.pending_message);
+	} catch {
+		logger.warn("Aviso de rastreio pendente; envio será tentado novamente.");
+		return;
+	}
+	await database.dbRun(DB_NAME, "UPDATE tracks SET pending_message = NULL WHERE id = ?", [
+		track.id
+	]);
+	track.pending_message = null;
+	if (track.delivered) await untrackIfUnused(track.code);
+}
 
-		for (const track of tracks) {
-			try {
-				const result = await trackCode(track.code);
-				if (!result || !result.events || result.events.length === 0) continue;
-
-				const lastEvent = result.events[0];
-				const currentText = lastEvent.descricao;
-				const currentDate = lastEvent.dtHrCriado.date;
-
-				// If status changed
-				if (currentText !== track.last_event_text || currentDate !== track.last_event_date) {
-					logger.info(
-						`[CorreiosCron] Atualização encontrada para ${track.code} (${track.description})`
-					);
-
-					// Notify user
-					const statusEmoji = getStatusEmoji(currentText);
-					const locationText = formatEventLocation(lastEvent.unidade);
-					const formattedDate = formatDate(currentDate);
-
-					const msg =
-						`📦 *ATUALIZAÇÃO DE RASTREIO*\n\n` +
-						`📋 *Pacote:* ${track.description}\n` +
-						`🔢 *Código:* \`${track.code}\`\n\n` +
-						`${statusEmoji} *Status:* ${currentText}\n` +
-						`📍 *Local:* ${locationText}\n` +
-						`📅 *Data:* ${formattedDate}`;
-
-					// Só avança o último evento depois que a notificação foi aceita; se o envio for
-					// bloqueado (PV sem interação prévia) ou falhar, a atualização é tentada de novo.
-					let delivered = false;
-					try {
-						await bot.sendMessage(track.chat_id, msg);
-						delivered = true;
-					} catch (e) {
-						if (e?.code === "PV_COLD_BLOCKED") {
-							logger.warn(
-								`[CorreiosCron] Notificação de ${track.code} bloqueada no PV de ${track.chat_id} (sem interação prévia). Evento mantido pendente.`
-							);
-						} else {
-							logger.error(`Erro ao notificar ${track.chat_id}:`, e);
-						}
-					}
-
-					if (delivered) {
-						await database.dbRun(
-							DB_NAME,
-							"UPDATE tracks SET last_event_text = ?, last_event_date = ?, last_check = ? WHERE id = ?",
-							[currentText, currentDate, Date.now(), track.id]
-						);
-					} else {
-						await database.dbRun(DB_NAME, "UPDATE tracks SET last_check = ? WHERE id = ?", [
-							Date.now(),
-							track.id
-						]);
-					}
-				} else {
-					// Just update last check
-					await database.dbRun(DB_NAME, "UPDATE tracks SET last_check = ? WHERE id = ?", [
+async function refresh(track) {
+	let unavailable = false;
+	if (!track.delivered) {
+		const result = await fetchCode(track.code);
+		unavailable = result.unavailable;
+		if (result.event) {
+			const event = result.event;
+			const delivered = isDelivered(event) ? 1 : 0;
+			const changed =
+				event.descricao !== track.last_event_text ||
+				event.dtHrCriado.date !== track.last_event_date;
+			if (changed || delivered) {
+				const location = locationOf(event);
+				const pending = delivered
+					? `✅ ${track.description} entregue! Removido dos rastreios ativos.\nCódigo: ${track.code}`
+					: `📦 ${track.description} — ${track.code}\n${event.descricao}\n${location}\n${event.dtHrCriado.date}`;
+				// Delivery and its pending notification are committed together before attempting send.
+				await database.dbRun(
+					DB_NAME,
+					`UPDATE tracks SET last_event_text = ?, last_event_date = ?,
+					location = ?, delivered = ?, pending_message = ?, last_check = ? WHERE id = ?`,
+					[
+						event.descricao,
+						event.dtHrCriado.date,
+						location,
+						delivered,
+						pending,
 						Date.now(),
 						track.id
-					]);
-				}
-
-				// Sleep a bit between requests to avoid rate limit
-				await new Promise((r) => setTimeout(r, 1000));
-			} catch (e) {
-				logger.error(`[CorreiosCron] Erro ao verificar código ${track.code}:`, e.message);
-			}
-		}
-	} catch (error) {
-		logger.error("[CorreiosCron] Erro geral na verificação:", error);
-	}
-}
-
-/**
- * Tracks a code using the local tracking API
- */
-async function trackCode(code) {
-	try {
-		const response = await axios.get(`${urlAPICorreios}/fetch/${code}`, { timeout: 10000 });
-		return response.data;
-	} catch (error) {
-		if (error.response && error.response.status === 404) {
-			logger.warn(`[CorreiosAPI] Código ${code} ainda não possui dados no rastreador (404).`);
-			return { events: [] };
-		}
-		logger.error(`[CorreiosAPI] Erro ao consultar ${code}:`, error.message);
-		return null;
-	}
-}
-
-/**
- * Command: !correios [code] [description]
- */
-async function correiosCommand(bot, message, args, group) {
-	const chatId = message.group ?? message.author;
-	const userId = message.author;
-
-	if (args.length === 0) {
-		return new ReturnMessage({
-			chatId,
-			content:
-				"📦 *Rastreio de Objetos (Correios)*\n\nUso: *!correios [CÓDIGO] [DESCRIÇÃO]*\nExemplo: *!correios NA123456789BR Monitor Novo*\n\nComandos extras:\n!correios-lista\n!correios-del [CÓDIGO]",
-			options: { quotedMessageId: message.origin.id._serialized }
-		});
-	}
-
-	const code = args[0].toUpperCase();
-	const description = args.slice(1).join(" ") || "Meu Pacote";
-
-	if (!/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(code)) {
-		return new ReturnMessage({
-			chatId,
-			content: "❌ Formato de código inválido! O padrão dos Correios é tipo *AA123456789BR*.",
-			options: { quotedMessageId: message.origin.id._serialized }
-		});
-	}
-
-	try {
-		// Check if already tracking in this chat
-		const existing = await database.dbGet(
-			DB_NAME,
-			"SELECT * FROM tracks WHERE chat_id = ? AND code = ?",
-			[chatId, code]
-		);
-		if (existing) {
-			const result = await trackCode(existing.code);
-			let lastText = existing.last_event_text;
-			let lastDate = existing.last_event_date;
-			let statusEmoji = getStatusEmoji(lastText);
-			let locationText = "Fila de rastreamento";
-
-			if (result && result.events && result.events.length > 0) {
-				const lastEvent = result.events[0];
-				const currentText = lastEvent.descricao;
-				const currentDate = lastEvent.dtHrCriado.date;
-
-				if (currentText !== existing.last_event_text || currentDate !== existing.last_event_date) {
-					await database.dbRun(
-						DB_NAME,
-						"UPDATE tracks SET last_event_text = ?, last_event_date = ?, last_check = ? WHERE id = ?",
-						[currentText, currentDate, Date.now(), existing.id]
-					);
-					lastText = currentText;
-					lastDate = currentDate;
-				}
-				statusEmoji = getStatusEmoji(lastText);
-				locationText = formatEventLocation(lastEvent.unidade);
-			}
-
-			if (
-				lastDate === "-" ||
-				lastText === "Aguardando Dados" ||
-				lastText === "Aguardando postagem / Sincronização"
-			) {
-				return new ReturnMessage({
-					chatId,
-					content:
-						`📋 *Pacote:* ${existing.description}\n` +
-						`🔢 *Código:* \`${existing.code}\`\n\n` +
-						`⚠️ Ainda não constam dados de rastreamento pra esse pacote nos Correios.`,
-					options: { quotedMessageId: message.origin.id._serialized }
+					]
+				);
+				Object.assign(track, {
+					last_event_text: event.descricao,
+					last_event_date: event.dtHrCriado.date,
+					location,
+					delivered,
+					pending_message: pending
 				});
 			}
-
-			const formattedDate = lastDate !== "-" ? formatDate(lastDate) : "-";
-
-			return new ReturnMessage({
-				chatId,
-				content:
-					`📋 *Pacote:* ${existing.description}\n` +
-					`🔢 *Código:* \`${existing.code}\`\n\n` +
-					`${statusEmoji} *Status Atual:* ${lastText}\n` +
-					`📍 *Local:* ${locationText}\n` +
-					`📅 *Última Atualização:* ${formattedDate}`,
-				options: { quotedMessageId: message.origin.id._serialized }
-			});
 		}
-
-		// Register with API
-		let estMinutes = 15;
-		try {
-			const apiRes = await axios.post(`${urlAPICorreios}/track`, { code }, { timeout: 10000 });
-			estMinutes = apiRes.data.estimated_minutes_until_sync || 15;
-		} catch (apiError) {
-			logger.error(`[CorreiosAPI] Erro ao registrar ${code} via POST:`, apiError.message);
-		}
-
-		// Initial lookup
-		const result = await trackCode(code);
-		let lastText = "Aguardando Dados";
-		let lastDate = "-";
-		let statusEmoji = "⏳";
-		let locationText = "Fila de rastreamento";
-
-		if (result && result.events && result.events.length > 0) {
-			const lastEvent = result.events[0];
-			lastText = lastEvent.descricao;
-			lastDate = lastEvent.dtHrCriado.date;
-			statusEmoji = getStatusEmoji(lastText);
-			locationText = formatEventLocation(lastEvent.unidade);
-		}
-
-		await database.dbRun(
-			DB_NAME,
-			"INSERT INTO tracks (user_id, chat_id, code, description, last_event_text, last_event_date, last_check) VALUES (?, ?, ?, ?, ?, ?, ?)",
-			[userId, chatId, code, description, lastText, lastDate, Date.now()]
-		);
-
-		const formattedDate = lastDate !== "-" ? formatDate(lastDate) : "-";
-		const timeMsg = estMinutes > 0 ? ` (Sincronização estimada em ~${estMinutes} minutos)` : "";
-
-		return new ReturnMessage({
-			chatId,
-			content:
-				`✅ *Rastreio Cadastrado!*\n\n` +
-				`📋 *Pacote:* ${description}\n` +
-				`🔢 *Código:* \`${code}\`\n\n` +
-				`${statusEmoji} *Status Atual:* ${lastText}\n` +
-				`📍 *Local:* ${locationText}\n` +
-				`📅 *Última Atualização:* ${formattedDate}\n\n` +
-				`🔔 Você será notificado neste chat sempre que o status mudar.${timeMsg}`,
-			options: { quotedMessageId: message.origin.id._serialized }
-		});
-	} catch (error) {
-		logger.error("Error in correiosCommand:", error);
-		return new ReturnMessage({
-			chatId,
-			content: "❌ Deu ruim ao cadastrar o rastreio. Tenta de novo!",
-			options: { quotedMessageId: message.origin.id._serialized }
-		});
-	}
-}
-
-/**
- * Command: !correios-lista
- */
-async function correiosListaCommand(bot, message, args, group) {
-	const chatId = message.group ?? message.author;
-
-	try {
-		const tracks = await database.dbAll(DB_NAME, "SELECT * FROM tracks WHERE chat_id = ?", [
-			chatId
+		await database.dbRun(DB_NAME, "UPDATE tracks SET last_check = ? WHERE id = ?", [
+			Date.now(),
+			track.id
 		]);
-
-		if (tracks.length === 0) {
-			return new ReturnMessage({
-				chatId,
-				content: "📭 Nenhum pacote sendo rastreado por aqui no momento.",
-				options: { quotedMessageId: message.origin.id._serialized }
-			});
-		}
-
-		let list = `📦 *PACOTES SENDO RASTREADOS (${tracks.length})*\n\n`;
-		for (const track of tracks) {
-			// Query central API on-demand to show the most recent status
-			const result = await trackCode(track.code);
-			let lastText = track.last_event_text;
-			let lastDate = track.last_event_date;
-
-			if (result && result.events && result.events.length > 0) {
-				const lastEvent = result.events[0];
-				const currentText = lastEvent.descricao;
-				const currentDate = lastEvent.dtHrCriado.date;
-
-				if (currentText !== track.last_event_text || currentDate !== track.last_event_date) {
-					// Update local DB to avoid double alerting later
-					await database.dbRun(
-						DB_NAME,
-						"UPDATE tracks SET last_event_text = ?, last_event_date = ?, last_check = ? WHERE id = ?",
-						[currentText, currentDate, Date.now(), track.id]
-					);
-					lastText = currentText;
-					lastDate = currentDate;
-				}
-			}
-
-			let displayStatus = lastText;
-			let statusEmoji = getStatusEmoji(lastText);
-			if (
-				lastDate === "-" ||
-				lastText === "Aguardando Dados" ||
-				lastText === "Aguardando postagem / Sincronização"
-			) {
-				displayStatus = "Sem dados ainda";
-				statusEmoji = "⏳";
-			}
-
-			let locationStr = "";
-			if (result && result.events && result.events.length > 0) {
-				const lastEvent = result.events[0];
-				if (lastEvent.unidade && lastEvent.unidade.endereco) {
-					const cidade = lastEvent.unidade.endereco.cidade
-						? lastEvent.unidade.endereco.cidade.trim()
-						: "";
-					const uf = lastEvent.unidade.endereco.uf ? lastEvent.unidade.endereco.uf.trim() : "";
-					if (cidade && uf) {
-						locationStr = `[${cidade}/${uf}] `;
-					} else if (cidade || uf) {
-						locationStr = `[${cidade || uf}] `;
-					}
-				}
-			}
-
-			const formattedDate = lastDate !== "-" ? formatDate(lastDate) : "-";
-			list += `• \`${track.code}\` - *${track.description}*\n`;
-			list += `  ${statusEmoji} ${locationStr}_${displayStatus}_ (${formattedDate})\n\n`;
-		}
-
-		return new ReturnMessage({
-			chatId,
-			content: list,
-			options: { quotedMessageId: message.origin.id._serialized }
-		});
-	} catch (error) {
-		logger.error("Error in correiosListaCommand:", error);
-		return new ReturnMessage({
-			chatId,
-			content: "❌ Deu ruim ao listar os pacotes rastreados.",
-			options: { quotedMessageId: message.origin.id._serialized }
-		});
 	}
+	await sendPending(track);
+	return unavailable;
 }
 
-/**
- * Command: !correios-del [code]
- */
-async function correiosDelCommand(bot, message, args, group) {
-	const chatId = message.group ?? message.author;
-
-	if (args.length === 0) {
-		return new ReturnMessage({
-			chatId,
-			content:
-				"❌ Manda o código que você quer parar de rastrear. Ex: *!correios-del NA123456789BR*",
-			options: { quotedMessageId: message.origin.id._serialized }
-		});
-	}
-
-	const code = args[0].toUpperCase();
-
-	try {
-		const result = await database.dbRun(
+function checkAllPackages(bot) {
+	if (!urlAPI) return Promise.resolve();
+	if (polling) return polling;
+	polling = exclusive(async () => {
+		if (bot) await registerBot(bot);
+		else await initialize();
+		const tracks = await database.dbAll(
 			DB_NAME,
-			"DELETE FROM tracks WHERE chat_id = ? AND code = ?",
-			[chatId, code]
+			"SELECT * FROM tracks WHERE delivered = 0 OR pending_message IS NOT NULL"
 		);
-
-		if (result && result.changes > 0) {
-			// Check if any other chat is still tracking this code
-			const others = await database.dbGet(DB_NAME, "SELECT id FROM tracks WHERE code = ?", [code]);
-			if (!others) {
-				// No one else is tracking, we can untrack from our Express API!
-				try {
-					await axios.post(`${urlAPICorreios}/untrack`, { code }, { timeout: 5000 });
-				} catch (err) {
-					logger.error(`[CorreiosAPI] Erro ao untrack ${code} na API:`, err.message);
-				}
+		telemetry.setAttrs({ "ravena.correios.subscriptions": tracks.length });
+		for (const track of tracks) {
+			if (!bots.has(track.bot_id)) continue;
+			try {
+				await refresh(track);
+			} catch {
+				logger.error("Falha ao atualizar rastreio; os demais serão verificados.");
 			}
-			return new ReturnMessage({
-				chatId,
-				content: `✅ Rastreio do pacote \`${code}\` foi removido!`,
-				options: { quotedMessageId: message.origin.id._serialized }
-			});
-		} else {
-			return new ReturnMessage({
-				chatId,
-				content: `⚠️ O código \`${code}\` não tá na lista de rastreios daqui.`,
-				options: { quotedMessageId: message.origin.id._serialized }
-			});
 		}
-	} catch (error) {
-		logger.error("Error in correiosDelCommand:", error);
-		return new ReturnMessage({
-			chatId,
-			content: "❌ Deu ruim ao remover o rastreio. Tenta de novo!",
-			options: { quotedMessageId: message.origin.id._serialized }
-		});
+	}).finally(() => {
+		polling = undefined;
+	});
+	return polling;
+}
+
+function reply(message, content) {
+	return new ReturnMessage({
+		chatId: message.group ?? message.author,
+		content,
+		options: { quotedMessageId: message.origin?.id?._serialized }
+	});
+}
+
+function reject(message, reason, content) {
+	telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": reason });
+	return reply(message, content);
+}
+
+const usage = "Use !rastreio-add AA123456789BR Nome da compra para adicionar uma encomenda.";
+
+async function add(bot, message, args) {
+	const code = (args[0] || "").toUpperCase();
+	if (!/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(code)) {
+		return reject(message, "invalid_code", `Código inválido. ${usage}`);
 	}
+	const chat = message.group ?? message.author;
+	const existing = await database.dbGet(
+		DB_NAME,
+		"SELECT * FROM tracks WHERE chat_id = ? AND code = ?",
+		[chat, code]
+	);
+	if (existing) {
+		await refresh(existing);
+		return reply(
+			message,
+			existing.delivered
+				? `✅ ${existing.description} já foi entregue. Removido dos rastreios ativos.`
+				: `Esse código já está cadastrado como ${existing.description}. Use !rastreio para acompanhar.\nCódigo: ${code}\n${existing.last_event_text}\n${existing.location || ""}\n${existing.last_event_date}`
+		);
+	}
+	try {
+		await telemetry.withSpan("correios register", {}, () =>
+			axios.post(`${urlAPI}/track`, { code }, { timeout: 10000 })
+		);
+	} catch {
+		return reject(
+			message,
+			"api_unavailable",
+			"API de rastreio indisponível. Não foi possível cadastrar; tente novamente."
+		);
+	}
+	const { event } = await fetchCode(code);
+	const description = args.slice(1).join(" ").trim() || code;
+	const delivered = event && isDelivered(event) ? 1 : 0;
+	const pending = delivered
+		? `✅ ${description} entregue! Removido dos rastreios ativos.\nCódigo: ${code}`
+		: null;
+	await database.dbRun(
+		DB_NAME,
+		`INSERT INTO tracks
+		(user_id, chat_id, code, description, last_event_text, last_event_date, last_check,
+		bot_id, delivered, pending_message, location) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		[
+			message.author,
+			chat,
+			code,
+			description,
+			event?.descricao || "Sem dados ainda",
+			event?.dtHrCriado.date || "-",
+			Date.now(),
+			String(bot.id),
+			delivered,
+			pending,
+			event ? locationOf(event) : ""
+		]
+	);
+	if (delivered) {
+		await sendPending(
+			await database.dbGet(DB_NAME, "SELECT * FROM tracks WHERE chat_id = ? AND code = ?", [
+				chat,
+				code
+			])
+		);
+		return reply(message, `✅ ${description} já foi entregue. Removido dos rastreios ativos.`);
+	}
+	return reply(
+		message,
+		`Adicionado! Use !rastreio para acompanhar.\n📦 ${description}\nCódigo: ${code}\n${event?.descricao || "Sem dados ainda"}\nVerificações às 9h e 15h (horário de Brasília).`
+	);
+}
+
+async function list(bot, message) {
+	const chat = message.group ?? message.author;
+	const tracks = await database.dbAll(
+		DB_NAME,
+		"SELECT * FROM tracks WHERE chat_id = ? AND (delivered = 0 OR pending_message IS NOT NULL) ORDER BY id",
+		[chat]
+	);
+	let unavailable = false;
+	for (const track of tracks) unavailable = (await refresh(track)) || unavailable;
+	const active = tracks.filter((track) => !track.delivered);
+	telemetry.setAttrs({ "ravena.correios.active": active.length });
+	const content = active.length
+		? `📦 Rastreios ativos (${active.length})\n\n` +
+			active
+				.map(
+					(track) =>
+						`• ${track.description} — ${track.code}\n  ${track.last_event_text}\n  ${[track.location, track.last_event_date !== "-" ? track.last_event_date : ""].filter(Boolean).join(" · ")}`
+				)
+				.join("\n\n")
+		: `Nenhuma encomenda ativa por aqui.\n${usage}`;
+	return reply(
+		message,
+		content + (unavailable ? "\n\nAPI indisponível. Exibindo o último status conhecido." : "")
+	);
+}
+
+async function remove(bot, message, args) {
+	const code = (args[0] || "").toUpperCase();
+	if (!/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(code)) {
+		return reject(message, "invalid_code", "Código inválido. Use !rastreio-del AA123456789BR.");
+	}
+	const result = await database.dbRun(
+		DB_NAME,
+		"DELETE FROM tracks WHERE chat_id = ? AND code = ?",
+		[message.group ?? message.author, code]
+	);
+	if (!result.changes)
+		return reject(message, "not_found", "Esse código não está cadastrado nesta conversa.");
+	await untrackIfUnused(code);
+	return reply(message, `Rastreio ${code} removido.`);
+}
+
+function command(name, method, aliases = []) {
+	return new Command({
+		name,
+		aliases,
+		cooldown: 20,
+		timeout: 120,
+		category: "utilidades",
+		ignoreInteract: true,
+		description:
+			name === "rastreio"
+				? "Lista encomendas da conversa"
+				: name === "rastreio-add"
+					? "Adiciona encomenda dos Correios"
+					: "Remove encomenda da conversa",
+		method: (bot, message, args = []) =>
+			exclusive(async () => {
+				if (!urlAPI)
+					return reject(
+						message,
+						"api_not_configured",
+						"Rastreio indisponível: configure CORREIOS_API para ativar as consultas dos Correios."
+					);
+				try {
+					await registerBot(bot);
+					return await method(bot, message, args);
+				} catch {
+					logger.error("Falha no comando de rastreio.");
+					return reply(message, "Não foi possível concluir o rastreio. Tente novamente.");
+				}
+			})
+	});
 }
 
 const commands = [
-	new Command({
-		name: "correios",
-		cooldown: 20,
-		description: "Rastreia uma encomenda dos Correios",
-		category: "utilidades",
-		reactions: {
-			before: "📦",
-			after: "✅"
-		},
-		method: correiosCommand
-	}),
-	new Command({
-		name: "correios-lista",
-		cooldown: 20,
-		description: "Lista encomendas sendo rastreadas no chat",
-		category: "utilidades",
-		reactions: {
-			before: "📋"
-		},
-		method: correiosListaCommand
-	}),
-	new Command({
-		name: "correios-del",
-		cooldown: 20,
-		description: "Para de rastrear uma encomenda",
-		category: "utilidades",
-		reactions: {
-			before: "🗑️",
-			after: "✅"
-		},
-		method: correiosDelCommand
-	})
+	command("rastreio-add", add),
+	command("rastreio", list, ["correios-lista"]),
+	command("rastreio-del", remove, ["correios-del"]),
+	command("correios", (bot, message, args) =>
+		args.length
+			? add(bot, message, args)
+			: reply(message, `${usage}\nUse !rastreio para listar e !rastreio-del CÓDIGO para remover.`)
+	)
 ];
-
-// module.exports = { commands, inicializarRastreio };
-module.exports = {
-	commands: [],
-	inicializarRastreio: async () => {},
-	// Exposto para testes (o cron de verificação segue desativado)
-	checkAllPackages
+const helper = {
+	about: "Rastreamento compartilhado de encomendas dos Correios por conversa",
+	implementation:
+		"Persistência SQLite, consulta manual e avisos às 9h e 15h de Brasília; entrega encerra o rastreio com aviso persistente.",
+	tags: "correios,rastreio,encomenda,pacote,sedex,pac",
+	cmds: commands.map((item) => ({
+		cmd: `!${item.name}`,
+		desc: item.description,
+		usage: [item.name === "rastreio-add" ? "!rastreio-add AA123456789BR Teclado" : `!${item.name}`],
+		category: "utilidades"
+	}))
 };
+module.exports = { commands, helper, inicializarRastreio, checkAllPackages };

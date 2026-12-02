@@ -603,7 +603,7 @@ Interações cômicas automáticas do bot.
 | `skip_groups.db` | `skipped_groups` | Grupos ignorados onde o bot não participa ou excluídos de envios |
 | `web_management.db` | `sessions`, `users` | Autenticação do painel web |
 | `anon_msgs.db` | `anonymous_messages` | Histórico de mensagens anônimas |
-| `correios.db` | `tracked_packages` | Rastreamento de encomendas Correios |
+| `correios.db` | `tracks` | Rastreios por conversa; `bot_id` identifica o bot responsável, `delivered` encerra o rastreio ativo e `pending_message` preserva avisos para nova tentativa. Migração aditiva mantém cadastros legados. |
 | `afk.db` | `afk_sessions` | Histórico e gerenciamento de status AFK (Away From Keyboard) por grupo |
 | `food_tracker.db` | `food_logs` | Registro alimentar por usuário |
 

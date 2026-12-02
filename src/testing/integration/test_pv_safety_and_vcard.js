@@ -1236,9 +1236,10 @@ async function runTests() {
 		database.testMode = true;
 	}
 
-	// Correios: last_event_text só avança depois que a notificação foi aceita
+	// Correios: entrega sai da lista ativa, mas aviso bloqueado permanece persistido
 	const axios = require("axios");
 	const originalAxiosGet = axios.get;
+	const originalAxiosPost = axios.post;
 	const originalCorreiosApi = process.env.CORREIOS_API;
 	const correiosPath = require.resolve("../../functions/CorreiosCommands");
 	const cachedCorreios = require.cache[correiosPath];
@@ -1253,6 +1254,7 @@ async function runTests() {
 	});
 	const corTarget = "5511911118888@s.whatsapp.net";
 	const corCode = `QA${Date.now()}BR`;
+	axios.post = async () => ({ data: {} });
 	axios.get = async () => ({
 		data: {
 			events: [
@@ -1287,21 +1289,25 @@ async function runTests() {
 		assert.strictEqual(corBot.calls.length, 0);
 		assert.strictEqual(
 			track.last_event_text,
-			"Objeto postado",
-			"Notificação bloqueada no PV não pode avançar o último evento"
+			"Objeto entregue ao destinatário",
+			"Status recebido deve ser persistido mesmo quando o aviso é bloqueado"
 		);
 		assert.ok(track.last_check > 0, "last_check deve ser atualizado mesmo bloqueado");
+		assert.strictEqual(track.delivered, 1);
+		assert.ok(track.pending_message, "Aviso de entrega bloqueado deve sobreviver para retry");
 
 		await pvSafety.recordPvInteraction(corBot.inst, corTarget);
 		await CorreiosCommands.checkAllPackages(corBot.inst);
 		track = await database.dbGet("correios", "SELECT * FROM tracks WHERE code = ?", [corCode]);
 		assert.strictEqual(corBot.calls.length, 1, "Com PV prévio a notificação é enviada");
 		assert.strictEqual(track.last_event_text, "Objeto entregue ao destinatário");
+		assert.strictEqual(track.pending_message, null, "Aviso aceito não deve ser reenviado");
 	} finally {
 		await database.dbRun("correios", "DELETE FROM tracks WHERE code = ?", [corCode]);
 		await cleanupBotRows(corBot.inst);
 		database.testMode = true;
 		axios.get = originalAxiosGet;
+		axios.post = originalAxiosPost;
 		if (originalCorreiosApi === undefined) delete process.env.CORREIOS_API;
 		else process.env.CORREIOS_API = originalCorreiosApi;
 		if (cachedCorreios) require.cache[correiosPath] = cachedCorreios;

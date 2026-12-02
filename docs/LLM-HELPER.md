@@ -364,22 +364,24 @@ Estes comandos e utilitários são carregados dinamicamente e podem ser usados p
 ---
 
 ### 📁 Módulo: `CorreiosCommands.js`
-**Sobre:** Rastreamento e monitoramento de encomendas dos Correios
+**Sobre:** Lista compartilhada de encomendas dos Correios por conversa.
 
 **Tags:** `correios,rastreio,encomenda,pacote,sedex,pac`
 
-**Detalhes Técnicos:** Consulta API de rastreamento postal, armazena pacotes em banco SQLite e notifica automaticamente alterações de status
+**Detalhes Técnicos:** Requer `CORREIOS_API`. Salva os cadastros em SQLite, consulta às 9h e 15h no fuso `America/Sao_Paulo` e ao usar `!rastreio`. Avisa mudanças de status. Ao confirmar entrega, retira da lista ativa e mantém o aviso pendente até conseguir enviá-lo.
 
 #### Comandos:
-- **`!correios`**: Consulta o status de um código de rastreio ou adiciona para monitoramento
+- **`!rastreio-add CÓDIGO [nome da compra]`**: Adiciona encomenda à conversa. Sem nome, usa o código.
   - *Categoria:* utilidades
-  - *Uso/Exemplos:* `!correios AA123456789BR`, `!correios AA123456789BR Celular novo`
-- **`!correios-lista`**: Lista todas as encomendas que estão sendo rastreadas no chat
+  - *Uso/Exemplos:* `!rastreio-add AA123456789BR Teclado`
+- **`!rastreio`**: Atualiza e lista as encomendas ativas da conversa.
   - *Categoria:* utilidades
-  - *Uso/Exemplos:* `!correios-lista`
-- **`!correios-del`**: Remove um pacote do monitoramento
+  - *Uso/Exemplos:* `!rastreio`
+- **`!rastreio-del CÓDIGO`**: Remove uma encomenda da conversa.
   - *Categoria:* utilidades
-  - *Uso/Exemplos:* `!correios-del AA123456789BR`
+  - *Uso/Exemplos:* `!rastreio-del AA123456789BR`
+
+Compatibilidade: `!correios CÓDIGO [nome]`, `!correios-lista` e `!correios-del CÓDIGO` continuam disponíveis. Qualquer participante pode cadastrar, consultar e remover os rastreios da conversa. Falhas da API e tentativas de entrega não removem encomendas.
 
 ---
 
