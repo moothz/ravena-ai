@@ -10,6 +10,7 @@ const { toMp3 } = require("../utils/Conversions");
 const crypto = require("crypto");
 const yts = require("youtube-search-api");
 const { pipeline } = require("stream/promises");
+const telemetry = require("../telemetry");
 
 // Importa métodos do YoutubeDownloader para roteamento de YouTube
 const YoutubeDownloader = require("./YoutubeDownloader");
@@ -967,11 +968,34 @@ async function downloadHandler(bot, message, args, group) {
 		const query = rawQuery.replace(/\b-?hd\b/gi, "").trim();
 		if (query && query.length > 0) {
 			try {
-				const searchResults = await yts.GetListByKeyword(query, false, 15);
-				const rawVideos = (searchResults?.items || []).filter((item) => item.type === "video");
-				const videos = rawVideos.slice(0, 10);
+				const videos = await telemetry.withSpan(
+					"youtube search",
+					{
+						attributes: {
+							"ravena.youtube.search.source": "smd",
+							"ravena.youtube.search.limit": 15
+						}
+					},
+					async (span) => {
+						const searchResults = await yts.GetListByKeyword(query, false, 15);
+						const rawVideos = (searchResults?.items || []).filter((item) => item.type === "video");
+						const found = rawVideos.slice(0, 10);
+						span.setAttribute("ravena.youtube.search.results", found.length);
+						if (found.length === 0) {
+							span.setAttributes({
+								"app.outcome": "rejected",
+								"app.reject.reason": "not_found"
+							});
+						}
+						return found;
+					}
+				);
 
 				if (videos.length === 0) {
+					telemetry.setAttrs({
+						"app.outcome": "rejected",
+						"app.reject.reason": "not_found"
+					});
 					return new ReturnMessage({
 						chatId,
 						content: `❌ Não achei nenhum vídeo pra "_${query}_" no YouTube.`
