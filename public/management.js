@@ -2745,9 +2745,9 @@ document.addEventListener("DOMContentLoaded", () => {
 			});
 
 			if (cmd.responses && cmd.responses.length > 0) {
-				cmd.responses.forEach((r) => addResponseInput("text", r));
+				cmd.responses.forEach((r) => window.addResponseInput("text", r));
 			} else {
-				addResponseInput("text", "");
+				window.addResponseInput("text", "");
 			}
 
 			els.cmdMetadata.innerHTML = `Criado por: ${escapeHtml(cmd.metadata?.createdBy || "?")} em ${escapeHtml(new Date(cmd.metadata?.createdAt || Date.now()).toLocaleString("pt-BR"))}<br>Usado ${escapeHtml(String(cmd.count || 0))} vezes.`;
@@ -2767,7 +2767,7 @@ document.addEventListener("DOMContentLoaded", () => {
 			els.cmdTimeEnd.value = "";
 			document.querySelectorAll(".btn-day-pill").forEach((btn) => btn.classList.remove("active"));
 			currentCmdMentions = [];
-			addResponseInput("text", "");
+			window.addResponseInput("text", "");
 			els.cmdMetadata.innerHTML = "";
 		}
 
@@ -3151,7 +3151,7 @@ document.addEventListener("DOMContentLoaded", () => {
 					const responseStr = `{${finalType}-${data.fileName}} ${caption}`.trim();
 
 					if (context === "command") {
-						addResponseInput(finalType, responseStr);
+						window.addResponseInput(finalType, responseStr);
 					} else if (context === "greetings" || context === "farewells") {
 						if (!groupData[context]) groupData[context] = {};
 						groupData[context][finalType] = { file: data.fileName, caption };
