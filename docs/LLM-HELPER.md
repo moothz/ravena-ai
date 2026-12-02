@@ -1395,9 +1395,9 @@ Estes comandos e utilitários são carregados dinamicamente e podem ser usados p
 ---
 
 ### 📁 Módulo: `StreamCommands.js`
-**Sobre:** Monitoramento de lives e canais da Twitch, Kick e YouTube
+**Sobre:** Monitoramento de lives e canais da Twitch, Kick, YouTube e TikTok
 
-**Tags:** `stream,twitch,kick,youtube,live,streamers,transmissao`
+**Tags:** `stream,twitch,kick,youtube,tiktok,live,streamers,transmissao`
 
 **Detalhes Técnicos:** Consulta status de canais em tempo real, monitora streamers favoritos e lista canais online no momento
 
@@ -1414,6 +1414,12 @@ Estes comandos e utilitários são carregados dinamicamente e podem ser usados p
 - **`!live-kick`**: Consulta o status e informações de um canal do Kick
   - *Categoria:* streams
   - *Uso/Exemplos:* `!live-kick nome_do_canal`
+- **`!live-youtube`**: Consulta o status e informações de uma live do YouTube (alias: !live-yt)
+  - *Categoria:* streams
+  - *Uso/Exemplos:* `!live-youtube @canal`, `!live-yt nome_do_canal`
+- **`!live-tiktok`**: Consulta o status e informações de uma live do TikTok (alias: !live-tk)
+  - *Categoria:* streams
+  - *Uso/Exemplos:* `!live-tiktok @usuario`, `!live-tk usuario`
 - **`!topstreams`**: Exibe as transmissões com maior audiência no momento
   - *Categoria:* streams
   - *Uso/Exemplos:* `!topstreams`

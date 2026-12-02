@@ -3306,6 +3306,148 @@ class StreamMonitor extends EventEmitter {
 	}
 
 	/**
+	 * Busca o status de live de um ou mais canais do YouTube sem necessidade de monitoramento prévio
+	 * @param {string|Array<string>} channels - Handle, URL, nome ou Channel ID (UC...) do canal
+	 * @returns {Promise<Object|Array<Object>|null>} - Status da stream ou array de status
+	 */
+	async getYoutubeLiveStatus(channels) {
+		try {
+			const isArrayInput = Array.isArray(channels);
+			const channelArray = isArrayInput ? channels : [channels];
+
+			if (channelArray.length === 0) {
+				return isArrayInput ? [] : null;
+			}
+
+			const results = [];
+
+			for (const rawChannel of channelArray) {
+				const cleanName = this.sanitizePlatformChannelName(rawChannel ?? "", "youtube");
+				if (!cleanName) {
+					continue;
+				}
+
+				try {
+					let channelId = cleanName;
+					if (!channelId.startsWith("UC") || channelId.length !== 24) {
+						const resolved = await this.getYtChannelID(channelId);
+						if (!resolved) {
+							continue;
+						}
+						channelId = resolved;
+					}
+
+					const [liveResult, feedResult] = await Promise.allSettled([
+						this._checkYoutubeLiveStatus(channelId, cleanName),
+						this._checkYoutubeFeedVideos(channelId, cleanName)
+					]);
+
+					const liveStatus =
+						liveResult.status === "fulfilled" && liveResult.value
+							? liveResult.value
+							: { isLive: false };
+					const latestVideo =
+						feedResult.status === "fulfilled" && feedResult.value ? feedResult.value : null;
+
+					const status = {
+						platform: "youtube",
+						channelName: cleanName,
+						displayName: cleanName,
+						channelId,
+						isLive: Boolean(liveStatus.isLive),
+						lastChecked: new Date().toISOString()
+					};
+
+					if (liveStatus.isLive) {
+						status.videoId = liveStatus.videoId;
+						status.title = liveStatus.title;
+						status.url =
+							liveStatus.url ||
+							(liveStatus.videoId ? `https://www.youtube.com/watch?v=${liveStatus.videoId}` : null);
+						status.thumbnail = liveStatus.thumbnail || null;
+					}
+
+					if (latestVideo) {
+						status.lastVideo = latestVideo;
+					}
+
+					results.push(status);
+				} catch (error) {
+					this.logger.error(`Erro ao obter status do YouTube para ${rawChannel}:`, error.message);
+				}
+			}
+
+			return isArrayInput ? results : results[0] || null;
+		} catch (error) {
+			this.logger.error("Erro ao obter status do YouTube:", error.message);
+			return Array.isArray(channels) ? [] : null;
+		}
+	}
+
+	/**
+	 * Busca o status de live de um ou mais perfis do TikTok sem necessidade de monitoramento prévio
+	 * @param {string|Array<string>} channels - Username, @handle ou URL do perfil
+	 * @returns {Promise<Object|Array<Object>|null>} - Status da stream ou array de status
+	 */
+	async getTiktokLiveStatus(channels) {
+		try {
+			const isArrayInput = Array.isArray(channels);
+			const channelArray = isArrayInput ? channels : [channels];
+
+			if (channelArray.length === 0) {
+				return isArrayInput ? [] : null;
+			}
+
+			const results = [];
+
+			for (const rawChannel of channelArray) {
+				const username = this.sanitizePlatformChannelName(rawChannel ?? "", "tiktok");
+				if (!username) {
+					continue;
+				}
+
+				const hadCachedConnection = this.tiktokConnections.has(username);
+				try {
+					const liveStatus = await this._checkTiktokLiveStatus(username);
+					const status = {
+						platform: "tiktok",
+						channelName: username,
+						displayName: username,
+						isLive: Boolean(liveStatus?.isLive),
+						lastChecked: new Date().toISOString()
+					};
+
+					if (liveStatus?.isLive) {
+						status.roomId = liveStatus.roomId || null;
+						status.title = liveStatus.title || `Live de ${username}`;
+						status.thumbnail = liveStatus.thumbnail || null;
+						status.viewerCount = liveStatus.viewerCount ?? null;
+						status.startedAt = liveStatus.startedAt || null;
+						status.url = liveStatus.url || `https://www.tiktok.com/@${username}/live`;
+					}
+
+					results.push(status);
+				} catch (error) {
+					if (this._isTiktokUserNotFoundError(error)) {
+						this.logger.debug(`[getTiktokLiveStatus] Usuário não encontrado: ${username}`);
+					} else {
+						this.logger.error(`Erro ao obter status do TikTok para ${rawChannel}:`, error.message);
+					}
+				} finally {
+					if (!hadCachedConnection) {
+						this.tiktokConnections.delete(username);
+					}
+				}
+			}
+
+			return isArrayInput ? results : results[0] || null;
+		} catch (error) {
+			this.logger.error("Erro ao obter status do TikTok:", error.message);
+			return Array.isArray(channels) ? [] : null;
+		}
+	}
+
+	/**
 	 * Busca estatísticas de streams populares em múltiplas plataformas
 	 * @param {Object} options - Opções de busca
 	 * @param {number} options.limit - Número máximo de resultados por plataforma

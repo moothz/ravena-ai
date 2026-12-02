@@ -5,6 +5,7 @@ const Command = require("../models/Command");
 const ReturnMessage = require("../models/ReturnMessage");
 const StreamSystem = require("../StreamSystem");
 const GroupContextHelper = require("../utils/GroupContextHelper");
+const telemetry = require("../telemetry");
 
 const logger = new Logger("stream-commands");
 const database = Database.getInstance();
@@ -709,37 +710,216 @@ async function showLiveKick(bot, message, args, group) {
 	}
 }
 
+const LIVE_PLATFORM_META = {
+	youtube: {
+		label: "YouTube",
+		configCmd: "!g-youtube-canal",
+		cmdName: "!live-youtube"
+	},
+	tiktok: {
+		label: "TikTok",
+		configCmd: "!g-tiktok-canal",
+		cmdName: "!live-tiktok"
+	}
+};
+
+/**
+ * Busca o status de live na plataforma solicitada sem duplicar chamadas HTTP
+ * @param {WhatsAppBot} bot - Instância do bot
+ * @param {string} platform - Plataforma (twitch, kick, youtube, tiktok)
+ * @param {string} channelName - Nome/handle/ID do canal
+ * @returns {Promise<Object|null>}
+ */
+async function fetchLiveStatus(bot, platform, channelName) {
+	if (platform === "twitch") {
+		return await bot.streamMonitor.getTwitchLiveStatus(channelName);
+	}
+	if (platform === "kick") {
+		return await bot.streamMonitor.getKickLiveStatus(channelName);
+	}
+	if (platform === "youtube") {
+		if (typeof bot.streamMonitor.getYoutubeLiveStatus === "function") {
+			return await bot.streamMonitor.getYoutubeLiveStatus(channelName);
+		}
+		const streamStatus = bot.streamMonitor.getStreamStatus?.() || {};
+		return streamStatus[`youtube:${channelName.toLowerCase()}`] || null;
+	}
+	if (platform === "tiktok") {
+		if (typeof bot.streamMonitor.getTiktokLiveStatus === "function") {
+			return await bot.streamMonitor.getTiktokLiveStatus(channelName);
+		}
+		const streamStatus = bot.streamMonitor.getStreamStatus?.() || {};
+		return streamStatus[`tiktok:${channelName.toLowerCase()}`] || null;
+	}
+	return null;
+}
+
+/**
+ * Atualiza o título do grupo se o canal estiver configurado com changeTitleOnEvent
+ * @private
+ */
+async function syncGroupTitleIfConfigured(bot, group, platform, channelName, status) {
+	if (!group || !bot.streamSystem || !Array.isArray(group[platform])) return;
+
+	const channelConfig = group[platform].find(
+		(c) => c.channel?.toLowerCase() === channelName.toLowerCase()
+	);
+	if (!channelConfig || !channelConfig.changeTitleOnEvent) return;
+
+	try {
+		const eventData = {
+			platform,
+			channelName,
+			title: status?.title || "Sem título",
+			game: status?.game || status?.category || "Jogo desconhecido",
+			viewerCount: status?.viewerCount || 0,
+			startedAt: status?.startedAt || new Date().toISOString()
+		};
+
+		await bot.streamSystem.changeGroupTitleForStream(
+			bot,
+			group,
+			channelConfig,
+			eventData,
+			status?.isLive ? "online" : "offline"
+		);
+	} catch (titleError) {
+		logger.error(`Erro ao atualizar título para ${platform}/${channelName}:`, titleError);
+	}
+}
+
+/**
+ * Handler compartilhado para consultar status de live por plataforma (YouTube / TikTok)
+ * @param {WhatsAppBot} bot - Instância do bot
+ * @param {Object} message - Dados da mensagem
+ * @param {Array} args - Argumentos do comando
+ * @param {Object} group - Dados do grupo
+ * @param {"youtube"|"tiktok"} platform - Plataforma alvo
+ * @returns {Promise<ReturnMessage|Array<ReturnMessage>>}
+ */
+async function showLiveForPlatform(bot, message, args, group, platform) {
+	const meta = LIVE_PLATFORM_META[platform];
+	const chatId = message.group ?? message.author;
+
+	telemetry.setAttrs({
+		"ravena.stream.platform": platform,
+		"ravena.stream.mode": args.length === 0 ? "group" : "channel"
+	});
+
+	try {
+		if (group) {
+			await StreamSystem.getInstance().refreshGroup(group);
+		}
+
+		if (!bot.streamMonitor) {
+			return avisoStreamSystem(bot, chatId);
+		}
+
+		// Sem argumentos: consulta os canais da plataforma configurados no grupo
+		if (args.length === 0) {
+			if (!group) {
+				telemetry.setAttrs({
+					"app.outcome": "rejected",
+					"app.reject.reason": "missing_channel"
+				});
+				return new ReturnMessage({
+					chatId,
+					content: `Informe o canal do ${meta.label} que deseja verificar. Exemplo: ${meta.cmdName} nome_do_canal`
+				});
+			}
+
+			const configuredChannels = Array.isArray(group[platform])
+				? group[platform].map((c) => c.channel).filter(Boolean)
+				: [];
+
+			if (configuredChannels.length === 0) {
+				telemetry.setAttrs({
+					"app.outcome": "rejected",
+					"app.reject.reason": "no_channel_configured"
+				});
+				return new ReturnMessage({
+					chatId,
+					content: `Nenhum canal ${meta.label} configurado neste grupo. Use ${meta.configCmd} [nomeCanal] para configurar, ou ${meta.cmdName} [nomeCanal] para verificar um canal específico.`
+				});
+			}
+
+			const returnMessages = [];
+			for (const channelName of configuredChannels) {
+				const status = await fetchLiveStatus(bot, platform, channelName);
+				await syncGroupTitleIfConfigured(bot, group, platform, channelName, status);
+				const streamInfo = await getStreamInformation(bot, chatId, platform, channelName, status);
+				returnMessages.push(streamInfo);
+			}
+
+			return returnMessages;
+		}
+
+		// Com argumento: sanitiza preservando formato da plataforma (ex.: Channel ID UC... no YouTube)
+		const rawArg = args[0];
+		const channelName =
+			typeof bot.streamMonitor.sanitizePlatformChannelName === "function"
+				? bot.streamMonitor.sanitizePlatformChannelName(rawArg, platform) || rawArg.trim()
+				: rawArg.trim();
+
+		const status = await fetchLiveStatus(bot, platform, channelName);
+		await syncGroupTitleIfConfigured(bot, group, platform, channelName, status);
+
+		return await getStreamInformation(bot, chatId, platform, channelName, status);
+	} catch (error) {
+		logger.error(`Erro ao exibir informações de stream ${meta.label}:`, error);
+
+		return new ReturnMessage({
+			chatId,
+			content: "Erro ao obter informações da stream. Por favor, tente novamente."
+		});
+	}
+}
+
+/**
+ * Mostra informações de uma live do YouTube
+ * @param {WhatsAppBot} bot - Instância do bot
+ * @param {Object} message - Dados da mensagem
+ * @param {Array} args - Argumentos do comando
+ * @param {Object} group - Dados do grupo
+ * @returns {Promise<ReturnMessage|Array<ReturnMessage>>}
+ */
+async function showLiveYoutube(bot, message, args, group) {
+	return await showLiveForPlatform(bot, message, args, group, "youtube");
+}
+
+/**
+ * Mostra informações de uma live do TikTok
+ * @param {WhatsAppBot} bot - Instância do bot
+ * @param {Object} message - Dados da mensagem
+ * @param {Array} args - Argumentos do comando
+ * @param {Object} group - Dados do grupo
+ * @returns {Promise<ReturnMessage|Array<ReturnMessage>>}
+ */
+async function showLiveTiktok(bot, message, args, group) {
+	return await showLiveForPlatform(bot, message, args, group, "tiktok");
+}
+
 /**
  * Função auxiliar para obter informações detalhadas de uma stream
  * @param {WhatsAppBot} bot - Instância do bot
  * @param {string} chatId - ID do chat
- * @param {string} platform - Plataforma (twitch, kick, youtube)
+ * @param {string} platform - Plataforma (twitch, kick, youtube, tiktok)
  * @param {string} channelName - Nome do canal
+ * @param {Object|null} [preloadedStatus] - Status já consultado para evitar requisições duplicadas
  * @returns {Promise<ReturnMessage>} - ReturnMessage com informações da stream
  */
-async function getStreamInformation(bot, chatId, platform, channelName) {
+async function getStreamInformation(
+	bot,
+	chatId,
+	platform,
+	channelName,
+	preloadedStatus = undefined
+) {
 	try {
-		let status = null;
-
-		// Usa as novas funções para buscar status sem depender do monitoramento
-		if (platform === "twitch") {
-			status = await bot.streamMonitor.getTwitchLiveStatus(channelName);
-		} else if (platform === "kick") {
-			status = await bot.streamMonitor.getKickLiveStatus(channelName);
-		} else if (platform === "youtube") {
-			// Para YouTube mantemos o comportamento original por enquanto
-			const streamStatus = bot.streamMonitor.getStreamStatus();
-			const channelKey = `${platform}:${channelName.toLowerCase()}`;
-			status = streamStatus[channelKey];
-
-			// Se não estiver monitorando, retorna mensagem informativa
-			if (!status) {
-				return new ReturnMessage({
-					chatId,
-					content: `Para obter informações de canais do YouTube, adicione-o primeiro com o comando !g-youtube-canal ${channelName}`
-				});
-			}
-		}
+		const status =
+			preloadedStatus !== undefined
+				? preloadedStatus
+				: await fetchLiveStatus(bot, platform, channelName);
 
 		// Se não conseguiu obter o status (para qualquer plataforma)
 		if (!status) {
@@ -758,27 +938,52 @@ async function getStreamInformation(bot, chatId, platform, channelName) {
 				const now = new Date();
 				const durationMs = now - startTime;
 
-				// Calcula a duração formatada
-				const hours = Math.floor(durationMs / (1000 * 60 * 60));
-				const minutes = Math.floor((durationMs % (1000 * 60 * 60)) / (1000 * 60));
-				streamDuration = `${hours}h ${minutes}m`;
+				if (!isNaN(durationMs) && durationMs >= 0) {
+					// Calcula a duração formatada
+					const hours = Math.floor(durationMs / (1000 * 60 * 60));
+					const minutes = Math.floor((durationMs % (1000 * 60 * 60)) / (1000 * 60));
+					streamDuration = `${hours}h ${minutes}m`;
+				}
 			}
 
 			// Prepara a mensagem textual
 			let linkSite = `https://twitch.tv/${channelName}`;
 			if (platform === "youtube") {
-				linkSite = `https://youtube.com/watch?v=${status.lastVideo?.id}`;
+				linkSite =
+					status.url ||
+					(status.videoId
+						? `https://youtube.com/watch?v=${status.videoId}`
+						: status.lastVideo?.id
+							? `https://youtube.com/watch?v=${status.lastVideo.id}`
+							: `https://youtube.com/@${channelName}`);
 			} else if (platform === "kick") {
 				linkSite = `https://kick.com/${channelName}`;
+			} else if (platform === "tiktok") {
+				linkSite = status.url || `https://www.tiktok.com/@${channelName}/live`;
 			}
 
-			const content =
-				`🟢 *LIVE: ${status.displayName || channelName}* (${platform})\n\n` +
-				`📝 *Título:* ${status.title || "Sem título"}\n` +
-				`🎮 *Jogo:* ${status.game || status.category || "Não informado"}\n` +
-				`👁️ *Viewers:* ${status.viewerCount || "Não informado"}\n` +
-				`🕐 *Duração:* ${streamDuration || "Não informado"}\n\n` +
-				`🔗 *Link:* ${linkSite}`;
+			const lines = [
+				`🟢 *LIVE: ${status.displayName || channelName}* (${platform})`,
+				"",
+				`📝 *Título:* ${status.title || "Sem título"}`
+			];
+
+			if (status.game || status.category || platform === "twitch" || platform === "kick") {
+				lines.push(`🎮 *Jogo:* ${status.game || status.category || "Não informado"}`);
+			}
+			if (
+				(status.viewerCount !== undefined && status.viewerCount !== null) ||
+				platform === "twitch" ||
+				platform === "kick"
+			) {
+				lines.push(`👁️ *Viewers:* ${status.viewerCount ?? "Não informado"}`);
+			}
+			if (streamDuration || platform === "twitch" || platform === "kick") {
+				lines.push(`🕐 *Duração:* ${streamDuration || "Não informado"}`);
+			}
+
+			lines.push("", `🔗 *Link:* ${linkSite}`);
+			const content = lines.join("\n");
 
 			// Se o canal tem thumbnail, tenta baixá-la e enviar como imagem
 			if (status.thumbnail) {
@@ -812,9 +1017,13 @@ async function getStreamInformation(bot, chatId, platform, channelName) {
 			// Canal está offline
 			let lastVideoInfo = "";
 			if (platform === "youtube" && status.lastVideo) {
+				const lastVideoLink =
+					status.lastVideo.url ||
+					(status.lastVideo.id ? `https://youtube.com/watch?v=${status.lastVideo.id}` : "");
 				lastVideoInfo =
 					`\n\n📹 *Último vídeo:* ${status.lastVideo.title}\n` +
-					`📅 *Publicado:* ${new Date(status.lastVideo.publishedAt).toLocaleString("pt-BR")}`;
+					`📅 *Publicado:* ${new Date(status.lastVideo.publishedAt).toLocaleString("pt-BR")}` +
+					(lastVideoLink ? `\n🔗 *Link:* ${lastVideoLink}` : "");
 			}
 
 			return new ReturnMessage({
@@ -981,6 +1190,32 @@ const commands = [
 	}),
 
 	new Command({
+		name: "live-youtube",
+		aliases: ["live-yt"],
+		cooldown: 20,
+		description: "Mostra informações de uma live do YouTube",
+		category: "streams",
+		reactions: {
+			before: process.env.LOADING_EMOJI ?? "⌛️",
+			after: "❤️"
+		},
+		method: showLiveYoutube
+	}),
+
+	new Command({
+		name: "live-tiktok",
+		aliases: ["live-tk"],
+		cooldown: 20,
+		description: "Mostra informações de uma live do TikTok",
+		category: "streams",
+		reactions: {
+			before: process.env.LOADING_EMOJI ?? "⌛️",
+			after: "🎵"
+		},
+		method: showLiveTiktok
+	}),
+
+	new Command({
 		name: "topstreams",
 		cooldown: 20,
 		aliases: ["popular", "top-streams", "top"],
@@ -998,10 +1233,10 @@ const commands = [
 //logger.debug(`Exportando ${commands.length} comandos:`, commands.map(cmd => cmd.name));
 
 const helper = {
-	about: "Monitoramento de lives e canais da Twitch, Kick e YouTube",
+	about: "Monitoramento de lives e canais da Twitch, Kick, YouTube e TikTok",
 	implementation:
 		"Consulta status de canais em tempo real, monitora streamers favoritos e lista canais online no momento",
-	tags: "stream,twitch,kick,youtube,live,streamers,transmissao",
+	tags: "stream,twitch,kick,youtube,tiktok,live,streamers,transmissao",
 	cmds: [
 		{
 			cmd: "!streams",
@@ -1025,6 +1260,18 @@ const helper = {
 			cmd: "!live-kick",
 			desc: "Consulta o status e informações de um canal do Kick",
 			usage: ["!live-kick nome_do_canal"],
+			category: "streams"
+		},
+		{
+			cmd: "!live-youtube",
+			desc: "Consulta o status e informações de uma live do YouTube (alias: !live-yt)",
+			usage: ["!live-youtube @canal", "!live-yt nome_do_canal"],
+			category: "streams"
+		},
+		{
+			cmd: "!live-tiktok",
+			desc: "Consulta o status e informações de uma live do TikTok (alias: !live-tk)",
+			usage: ["!live-tiktok @usuario", "!live-tk usuario"],
 			category: "streams"
 		},
 		{
