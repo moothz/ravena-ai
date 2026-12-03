@@ -9,6 +9,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const Database = require("./utils/Database");
 const AdminUtils = require("./utils/AdminUtils");
 const storageService = require("./services/StorageService");
+const TelegramNotificationService = require("./services/TelegramNotificationService");
+const { escapeHtml } = require("./utils/TelegramMarkupHelper");
+const telemetry = require("./telemetry");
 
 const PLATFORM_LABELS = {
 	twitch: "Twitch",
@@ -173,15 +176,26 @@ class StreamSystem {
 
 		// Evento de canal não encontrado
 		this.streamMonitor.on("channelNotFound", async (data) => {
-			try {
-				this.logger.info(
-					`Evento de canal não encontrado: ${data.platform}/${data.channelName} (status: ${data.channelStatus ?? "unknown"})`
-				);
+			await telemetry.withSpan(
+				"streams channel_not_found.notify",
+				{
+					root: true,
+					attributes: {
+						"ravena.stream.platform": data.platform || "unknown",
+						"ravena.stream.status": data.channelStatus ?? "unknown",
+						...(data.groupId ? telemetry.chatIdAttr(data.groupId) : {})
+					}
+				},
+				async (span) => {
+					try {
+						this.logger.info(
+							`Evento de canal não encontrado: ${data.platform}/${data.channelName} (status: ${data.channelStatus ?? "unknown"})`
+						);
 
-				// Envia mensagem para o grupo (usando o primeiro bot capaz)
-				if (data.groupId) {
-					const bot = await this.findBotForGroup(data.groupId);
-					if (bot) {
+						if (!data.groupId) {
+							return;
+						}
+
 						const platformName = PLATFORM_LABELS[data.platform] ?? data.platform;
 
 						// Monta o link público do canal
@@ -199,25 +213,38 @@ class StreamSystem {
 						// Personaliza a mensagem com base no status detectado
 						let motivoTexto;
 						if (data.channelStatus === "banned") {
-							motivoTexto = `⛔ O canal parece estar *suspenso/banido* pela plataforma por violação dos Termos de Serviço ou Diretrizes da Comunidade.`;
+							motivoTexto = `⛔ O canal parece estar <b>suspenso/banido</b> pela plataforma por violação dos Termos de Serviço ou Diretrizes da Comunidade.`;
 						} else if (data.channelStatus === "deleted") {
-							motivoTexto = `❌ O canal parece ter sido *deletado ou trocou de nome*.`;
+							motivoTexto = `❌ O canal parece ter sido <b>deletado ou trocou de nome</b>.`;
 						} else {
-							motivoTexto = `⚠️ O canal apresentou erros consecutivos de "não encontrado". *Verifique se o nome está correto.*`;
+							motivoTexto = `⚠️ O canal apresentou erros consecutivos de "não encontrado". <b>Verifique se o nome está correto.</b>`;
 						}
 
-						const linkTexto = channelLink ? `\n🔗 ${channelLink}` : "";
+						const linkTexto = channelLink ? `\n🔗 ${escapeHtml(channelLink)}` : "";
+						const groupLabel = data.groupName
+							? `${escapeHtml(data.groupName)} (<code>${escapeHtml(data.groupId)}</code>)`
+							: `<code>${escapeHtml(data.groupId)}</code>`;
 
-						const msgAviso = `⚠️ *Canal Temporariamente Pausado*\n\nO canal *${data.channelName}* (${platformName}) foi pausado temporariamente.${linkTexto}\n\n${motivoTexto}\n\n> O monitoramento será reativado automaticamente após esse período.\n\n\`${data.groupName || data.groupId}\``;
+						const msgAviso =
+							`⚠️ <b>Canal Temporariamente Pausado</b>\n\n` +
+							`O canal <b>${escapeHtml(data.channelName)}</b> (${escapeHtml(platformName)}) foi pausado temporariamente.${linkTexto}\n\n` +
+							`${motivoTexto}\n\n` +
+							`<i>O monitoramento será reativado automaticamente após esse período.</i>\n\n` +
+							`👥 ${groupLabel}`;
 
-						if (bot.grupoLogs) {
-							bot.sendMessage(bot.grupoLogs, msgAviso);
+						const notifier = TelegramNotificationService.getInstance();
+						const result = await notifier.sendAlert(msgAviso, { parse_mode: "HTML" });
+						if (!result?.success) {
+							this.logger.warn(
+								`[channelNotFound] Falha ao enviar aviso para o Telegram: ${result?.error || "desconhecido"}`
+							);
 						}
+					} catch (error) {
+						telemetry.recordError(span, error);
+						this.logger.error(`Erro ao processar evento de canal não encontrado:`, error);
 					}
 				}
-			} catch (error) {
-				this.logger.error(`Erro ao processar evento de canal não encontrado:`, error);
-			}
+			);
 		});
 	}
 
