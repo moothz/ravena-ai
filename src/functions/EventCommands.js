@@ -1,92 +1,169 @@
 const Command = require("../models/Command");
 const ReturnMessage = require("../models/ReturnMessage");
 const GameEventService = require("../services/GameEventService");
+const ScheduledEventService = require("../services/ScheduledEventService");
+const telemetry = require("../telemetry");
+
+const MAX_UPCOMING_LIST = 10;
+
+function formatShortDateBRT(tsMs) {
+	if (!Number.isFinite(tsMs)) return "-";
+	return new Intl.DateTimeFormat("pt-BR", {
+		timeZone: "America/Sao_Paulo",
+		day: "2-digit",
+		month: "2-digit",
+		year: "numeric"
+	}).format(new Date(tsMs));
+}
+
+function formatNextEventFull(ev) {
+	const lines = [
+		"📅 *PRÓXIMO EVENTO PROGRAMADO*",
+		`🏷️ *${ev.name}*`,
+		`🕒 *Início:* ${ev.startFormatted}`,
+		`⏳ *Duração:* ${ev.durationLabel} _(até ${ev.endFormatted})_`
+	];
+
+	if (Array.isArray(ev.grantsList) && ev.grantsList.length > 0) {
+		lines.push("", "🎁 *Ganho ao iniciar (para todos):*");
+		for (const g of ev.grantsList) {
+			lines.push(
+				`• ${g.emoji} *${g.label} (${g.gameLabel}):* +${Number(g.value).toLocaleString("pt-BR")} ${g.unit}`
+			);
+		}
+	}
+
+	if (Array.isArray(ev.buffsList) && ev.buffsList.length > 0) {
+		lines.push("", "⚡ *Buffs durante o evento:*");
+		for (const b of ev.buffsList) {
+			lines.push(
+				`• ${b.emoji} *${b.label} (${b.gameLabel}):* +${Number(b.value).toLocaleString("pt-BR")}%`
+			);
+		}
+	}
+
+	return lines.join("\n");
+}
+
+function formatUpcomingList(events) {
+	if (!events || events.length === 0) return "";
+	const shown = events.slice(0, MAX_UPCOMING_LIST);
+	const lines = ["🗓️ *Próximos Eventos:*"];
+	for (const ev of shown) {
+		lines.push(`• ${formatShortDateBRT(ev.startTime)} — ${ev.name}`);
+	}
+	if (events.length > MAX_UPCOMING_LIST) {
+		const extra = events.length - MAX_UPCOMING_LIST;
+		lines.push(`_... e mais ${extra} evento${extra === 1 ? "" : "s"} no calendário._`);
+	}
+	return lines.join("\n");
+}
 
 /**
- * Exibe os eventos temporários ativos para os jogadores
+ * Exibe os eventos temporários ativos e os próximos eventos programados
  */
 async function eventosCommand(bot, message) {
 	const chatId = message.group ?? message.author;
-	const events = GameEventService.getActiveEvents();
+	const events = GameEventService.getActiveEvents() || [];
 
-	if (!events || events.length === 0) {
-		return new ReturnMessage({
-			chatId,
-			content:
-				"🎉 *EVENTOS ESPECIAIS NA RAVENA* 🎉\n\n" +
-				"No momento não tem nenhum evento temporário rolando.\n" +
-				"Fica de olho nos avisos do grupo pros próximos eventos com bônus de Pesca, Waifus e Slots!"
-		});
+	let upcomingEvents = [];
+	try {
+		const now = Date.now();
+		const allScheduled = await ScheduledEventService.getInstance().listEvents({}, now);
+		upcomingEvents = (allScheduled || []).filter((ev) => ev.startTime > now);
+	} catch {
+		upcomingEvents = [];
 	}
 
-	const eventsByGame = {
-		pesca: events.filter((e) => e.game === "pesca"),
-		waifu: events.filter((e) => e.game === "waifu"),
-		slots: events.filter((e) => e.game === "slots"),
-		fazenda: events.filter((e) => e.game === "fazenda")
-	};
+	telemetry.setAttrs({
+		"ravena.eventos.active_count": events.length,
+		"ravena.eventos.upcoming_count": upcomingEvents.length
+	});
 
-	let text = "🎉 *EVENTOS ESPECIAIS ATIVOS NA RAVENA* 🎉\n\n";
+	let text = "";
 
-	// Pesca
-	text += "🎣 *Pesca:*\n";
-	if (eventsByGame.pesca.length > 0) {
-		for (const ev of eventsByGame.pesca) {
-			if (ev.type === "peso") {
-				text += `• *+${ev.value}%* no peso de todos os peixes pescados _(${ev.remainingText})_\n`;
-			} else if (ev.type === "lendario") {
-				text += `• *+${ev.value}%* na chance de capturar peixes lendários _(${ev.remainingText})_\n`;
-			}
-		}
+	if (events.length === 0) {
+		text +=
+			"🎉 *EVENTOS ESPECIAIS NA RAVENA* 🎉\n\n" +
+			"No momento não tem nenhum evento temporário rolando.\n" +
+			"Fica de olho nos avisos do grupo pros próximos eventos com bônus de Pesca, Waifus e Slots!";
 	} else {
-		text += "• Nenhum evento ativo no momento.\n";
+		const eventsByGame = {
+			pesca: events.filter((e) => e.game === "pesca"),
+			waifu: events.filter((e) => e.game === "waifu"),
+			slots: events.filter((e) => e.game === "slots"),
+			fazenda: events.filter((e) => e.game === "fazenda")
+		};
+
+		text += "🎉 *EVENTOS ESPECIAIS ATIVOS NA RAVENA* 🎉\n\n";
+
+		// Pesca
+		text += "🎣 *Pesca:*\n";
+		if (eventsByGame.pesca.length > 0) {
+			for (const ev of eventsByGame.pesca) {
+				if (ev.type === "peso") {
+					text += `• *+${ev.value}%* no peso de todos os peixes pescados _(${ev.remainingText})_\n`;
+				} else if (ev.type === "lendario") {
+					text += `• *+${ev.value}%* na chance de capturar peixes lendários _(${ev.remainingText})_\n`;
+				}
+			}
+		} else {
+			text += "• Nenhum evento ativo no momento.\n";
+		}
+		text += "\n";
+
+		// Waifus
+		text += "🌸 *Waifus (Mudae):*\n";
+		if (eventsByGame.waifu.length > 0) {
+			for (const ev of eventsByGame.waifu) {
+				if (ev.type === "raros") {
+					text += `• *+${ev.value}%* de chance para personagens raros, épicos e lendários _(${ev.remainingText})_\n`;
+				} else if (ev.type === "wish") {
+					text += `• *+${ev.value}%* de chance extra para personagens da sua wishlist _(${ev.remainingText})_\n`;
+				}
+			}
+		} else {
+			text += "• Nenhum evento ativo no momento.\n";
+		}
+		text += "\n";
+
+		// Slots
+		text += "🎰 *Caça-Coisas (Slots):*\n";
+		if (eventsByGame.slots.length > 0) {
+			for (const ev of eventsByGame.slots) {
+				if (ev.type === "vitoria") {
+					text += `• *+${ev.value}%* de chance de vitória nos giros _(${ev.remainingText})_\n`;
+				} else if (ev.type === "moedas") {
+					text += `• *+${ev.value}%* de moedas ganhas nos prêmios _(${ev.remainingText})_\n`;
+				} else if (ev.type === "iscas") {
+					text += `• *+${ev.value}%* de iscas de pesca ganhas nos prêmios _(${ev.remainingText})_\n`;
+				}
+			}
+		} else {
+			text += "• Nenhum evento ativo no momento.\n";
+		}
+		text += "\n";
+
+		// Fazenda
+		text += "🌱 *Jardim das Sombras (Fazenda):*\n";
+		if (eventsByGame.fazenda.length > 0) {
+			for (const ev of eventsByGame.fazenda) {
+				if (ev.type === "apodrecer") {
+					text += `• *+${ev.value}%* no tempo que as plantas demoram para apodrecer _(${ev.remainingText})_\n`;
+				} else if (ev.type === "fortuna") {
+					text += `• *+${ev.value}%* no ganho de moedas em todas as fontes da fazenda _(${ev.remainingText})_\n`;
+				}
+			}
+		} else {
+			text += "• Nenhum evento ativo no momento.\n";
+		}
 	}
-	text += "\n";
 
-	// Waifus
-	text += "🌸 *Waifus (Mudae):*\n";
-	if (eventsByGame.waifu.length > 0) {
-		for (const ev of eventsByGame.waifu) {
-			if (ev.type === "raros") {
-				text += `• *+${ev.value}%* de chance para personagens raros, épicos e lendários _(${ev.remainingText})_\n`;
-			} else if (ev.type === "wish") {
-				text += `• *+${ev.value}%* de chance extra para personagens da sua wishlist _(${ev.remainingText})_\n`;
-			}
+	if (upcomingEvents.length > 0) {
+		text = `${text.trim()}\n\n${formatNextEventFull(upcomingEvents[0])}`;
+		if (upcomingEvents.length > 1) {
+			text += `\n\n${formatUpcomingList(upcomingEvents.slice(1))}`;
 		}
-	} else {
-		text += "• Nenhum evento ativo no momento.\n";
-	}
-	text += "\n";
-
-	// Slots
-	text += "🎰 *Caça-Coisas (Slots):*\n";
-	if (eventsByGame.slots.length > 0) {
-		for (const ev of eventsByGame.slots) {
-			if (ev.type === "vitoria") {
-				text += `• *+${ev.value}%* de chance de vitória nos giros _(${ev.remainingText})_\n`;
-			} else if (ev.type === "moedas") {
-				text += `• *+${ev.value}%* de moedas ganhas nos prêmios _(${ev.remainingText})_\n`;
-			} else if (ev.type === "iscas") {
-				text += `• *+${ev.value}%* de iscas de pesca ganhas nos prêmios _(${ev.remainingText})_\n`;
-			}
-		}
-	} else {
-		text += "• Nenhum evento ativo no momento.\n";
-	}
-	text += "\n";
-
-	// Fazenda
-	text += "🌱 *Jardim das Sombras (Fazenda):*\n";
-	if (eventsByGame.fazenda.length > 0) {
-		for (const ev of eventsByGame.fazenda) {
-			if (ev.type === "apodrecer") {
-				text += `• *+${ev.value}%* no tempo que as plantas demoram para apodrecer _(${ev.remainingText})_\n`;
-			} else if (ev.type === "fortuna") {
-				text += `• *+${ev.value}%* no ganho de moedas em todas as fontes da fazenda _(${ev.remainingText})_\n`;
-			}
-		}
-	} else {
-		text += "• Nenhum evento ativo no momento.\n";
 	}
 
 	return new ReturnMessage({
