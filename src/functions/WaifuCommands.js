@@ -1081,7 +1081,11 @@ async function resolveDisplayName(messageOrGroup, targetUserId, fallbackName = n
 }
 
 function getGroupId(message) {
-	return message.group ?? message.author;
+	const raw = message.group ?? message.author;
+	if (typeof raw === "string" && !raw.endsWith("@g.us") && raw.includes("@")) {
+		return raw.split("@")[0];
+	}
+	return raw;
 }
 
 async function getUserName(message, group = null) {
