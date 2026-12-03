@@ -214,6 +214,72 @@ async function main() {
 	);
 	assert.equal(handledOther, false, "Menção a outro usuário NÃO deve ser tratada");
 
+	// 7. Grupo com categoria "ia" mutada -> NÃO deve triggar IA por menção
+	const handledMutedCat = await mentionHandler.processMention(
+		fakeBot,
+		msgLid,
+		{ id: msgLid.group, mutedCategories: ["ia"] },
+		msgLid.content
+	);
+	assert.equal(handledMutedCat, false, "Menção com categoria 'ia' mutada NÃO deve ser tratada");
+
+	// 8. Grupo com comando "!ia" mutado -> NÃO deve triggar IA por menção
+	const handledMutedCmd = await mentionHandler.processMention(
+		fakeBot,
+		msgLid,
+		{ id: msgLid.group, mutedCommands: ["!ia"] },
+		msgLid.content
+	);
+	assert.equal(handledMutedCmd, false, "Menção com comando '!ia' mutado NÃO deve ser tratada");
+
+	// 9. Grupo pausado -> NÃO deve triggar IA por menção
+	const handledPaused = await mentionHandler.processMention(
+		fakeBot,
+		msgLid,
+		{ id: msgLid.group, paused: true },
+		msgLid.content
+	);
+	assert.equal(handledPaused, false, "Menção em grupo pausado NÃO deve ser tratada");
+
+	// 10. Menção em massa (@all / hidetag com vários usuários incluindo o bot) -> NÃO deve ser tratada
+	const msgMassMention = createMessage({
+		group: "120363421278491815@g.us",
+		author: "5524999999999@s.whatsapp.net",
+		content: "@all festa hoje às 21h!",
+		mentions: [
+			"5511999990001@s.whatsapp.net",
+			"253807434973210@lid",
+			"5511999990002@s.whatsapp.net"
+		]
+	});
+	const handledMass = await mentionHandler.processMention(
+		fakeBot,
+		msgMassMention,
+		{ id: msgMassMention.group },
+		msgMassMention.content
+	);
+	assert.equal(handledMass, false, "Menção em massa (@all / hidetag) NÃO deve ser tratada");
+
+	// 11. Menção direta ao bot no início + outra pessoa no texto -> DEVE ser tratada
+	const msgDirectPlusOther = createMessage({
+		group: "120363421278491815@g.us",
+		author: "5524999999999@s.whatsapp.net",
+		content: "@253807434973210 manda oi pro @5511999990001",
+		mentions: ["253807434973210@lid", "5511999990001@s.whatsapp.net"]
+	});
+	msgDirectPlusOther.origin.react = async (emoji) => capturedReactions.push(emoji);
+	const handledDirectPlusOther = await mentionHandler.processMention(
+		fakeBot,
+		msgDirectPlusOther,
+		{ id: msgDirectPlusOther.group },
+		msgDirectPlusOther.content
+	);
+	assert.equal(
+		handledDirectPlusOther,
+		true,
+		"Menção direta ao bot no início com outra menção deve ser tratada"
+	);
+
 	console.log("✓ MentionHandler passou em todos os testes!");
 	process.exit(0);
 }

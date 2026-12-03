@@ -42,6 +42,26 @@ class MentionHandler {
 			// Só pra grupos
 			if (!message.group) return false;
 
+			// Ignora se o grupo estiver pausado
+			if (group?.paused) return false;
+
+			// Ignora se a categoria "ia" ou o comando "ia" estiverem silenciados no grupo
+			if (
+				Array.isArray(group?.mutedCategories) &&
+				group.mutedCategories.some((cat) => String(cat).trim().toLowerCase() === "ia")
+			) {
+				return false;
+			}
+			if (
+				Array.isArray(group?.mutedCommands) &&
+				group.mutedCommands.some((cmd) => {
+					const normalized = String(cmd).trim().toLowerCase().replace(/^!/, "");
+					return normalized === "ia";
+				})
+			) {
+				return false;
+			}
+
 			const textContent =
 				typeof text === "string"
 					? text
@@ -127,7 +147,14 @@ class MentionHandler {
 				botMentionAtStart = mentionRegexStart.test(textContent);
 			}
 
-			const botMencionado = botMentionAtStart || botInMentionsArray;
+			// Em menções em massa (@all / hidetag / anúncios com vários marcados),
+			// o WhatsApp inclui o bot em message.mentions sem mencioná-lo no texto.
+			// Só aceita botInMentionsArray quando é menção única ou o bot foi mencionado explicitamente no texto.
+			const isMassMentionWithoutExplicitBot =
+				hasMentions && message.mentions.length > 1 && !botMentionAtStart;
+
+			const botMencionado =
+				botMentionAtStart || (botInMentionsArray && !isMassMentionWithoutExplicitBot);
 			if (!botMencionado) return false;
 
 			this.logger.info(
