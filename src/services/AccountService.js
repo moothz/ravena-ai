@@ -33,6 +33,11 @@ const FAILS_PER_IP = 20;
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
 const IP_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 const IP_TOUCH_MS = 10 * 60 * 1000;
+const REGISTRATION_BONUS = Object.freeze({
+	runas: 10000,
+	slotsCoins: 50,
+	baits: 50
+});
 
 const SCHEMA = `
 	CREATE TABLE IF NOT EXISTS accounts (
@@ -76,6 +81,15 @@ const SCHEMA = `
 		PRIMARY KEY (account_id, ip)
 	);
 	CREATE INDEX IF NOT EXISTS idx_account_ips_ip ON account_ips(ip);
+	CREATE TABLE IF NOT EXISTS account_registration_bonuses (
+		account_id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		ip TEXT,
+		granted INTEGER NOT NULL,
+		reason TEXT,
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_account_reg_bonus_ip ON account_registration_bonuses(ip);
 `;
 
 class AccountError extends Error {
@@ -168,12 +182,33 @@ async function verifyPassword(password, stored) {
 const DUMMY_HASH =
 	"scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$" + Buffer.alloc(64).toString("base64");
 
+async function defaultBonusGranter({ userId, accountId, username, bonus }) {
+	const BankService = require("./BankService");
+	const SlotsGame = require("../functions/SlotsGame");
+	const FishingGame = require("../functions/FishingGame");
+
+	if (bonus.runas > 0) {
+		await BankService.creditRunas(userId, bonus.runas, {
+			recordTransaction: true,
+			source: "hub_registration_bonus",
+			details: { reason: "hub_registration_bonus", username, accountId }
+		});
+	}
+	if (bonus.slotsCoins > 0) {
+		await SlotsGame.addCoins(userId, bonus.slotsCoins, true);
+	}
+	if (bonus.baits > 0) {
+		await FishingGame.addBaits(userId, bonus.baits);
+	}
+}
+
 class AccountService {
-	constructor({ database, linkService, now = () => Date.now() } = {}) {
+	constructor({ database, linkService, now = () => Date.now(), bonusGranter } = {}) {
 		this.logger = new Logger("account-service");
 		this.database = database || Database.getInstance();
 		this.linkService = linkService || null;
 		this.now = now;
+		this.bonusGranter = bonusGranter || defaultBonusGranter;
 		this.failures = new Map();
 		this.ipTouches = new Map();
 		this.database.getSQLiteDb(DB, SCHEMA);
@@ -264,7 +299,7 @@ class AccountService {
 		return null;
 	}
 
-	async register({ username, password, code }) {
+	async register({ username, password, code, ip = "?" }) {
 		return telemetry.withSpan("account register", {}, async (span) => {
 			const name = checkUsername(username);
 			const pass = checkPassword(password);
@@ -301,10 +336,66 @@ class AccountService {
 					throw new AccountError("username_taken", "Esse nome de usuário já está em uso.", 409);
 				throw err;
 			}
-			await this.attachIdentity(id, await this.consumeCode(code));
+			const consumed = await this.consumeCode(code);
+			await this.attachIdentity(id, consumed);
+			const registrationBonus = await this.maybeGrantRegistrationBonus({
+				accountId: id,
+				username: name,
+				userId: consumed.platformId,
+				ip
+			});
 			telemetry.setAttrs({ "app.outcome": "ok", "ravena.account.platform": claim.platform }, span);
-			return { accountId: id, username: name };
+			return { accountId: id, username: name, registrationBonus };
 		});
+	}
+
+	async maybeGrantRegistrationBonus({ accountId, username, userId, ip }) {
+		const address = String(ip || "").trim();
+		const validIp = address && address !== "?" ? address : null;
+		const now = this.now();
+
+		if (validIp) {
+			const existingIp = await this.get(
+				`SELECT 1 FROM account_ips WHERE ip = ? AND account_id != ?
+				 UNION
+				 SELECT 1 FROM account_registration_bonuses WHERE ip = ? AND account_id != ?
+				 LIMIT 1`,
+				[validIp, accountId, validIp, accountId]
+			);
+			if (existingIp) {
+				await this.run(
+					`INSERT OR IGNORE INTO account_registration_bonuses (account_id, user_id, ip, granted, reason, created_at)
+					 VALUES (?, ?, ?, 0, 'multiaccount_ip', ?)`,
+					[accountId, String(userId), validIp, now]
+				);
+				return { granted: false, reason: "multiaccount_ip" };
+			}
+		}
+
+		try {
+			await this.bonusGranter({
+				userId: String(userId),
+				accountId,
+				username,
+				bonus: REGISTRATION_BONUS
+			});
+			await this.run(
+				`INSERT OR IGNORE INTO account_registration_bonuses (account_id, user_id, ip, granted, reason, created_at)
+				 VALUES (?, ?, ?, 1, 'ok', ?)`,
+				[accountId, String(userId), validIp, now]
+			);
+			return { granted: true, reason: "ok", bonus: REGISTRATION_BONUS };
+		} catch (err) {
+			this.logger.warn(
+				`[account-service] Falha ao conceder bônus de cadastro para @${username} (${userId}): ${err.message}`
+			);
+			await this.run(
+				`INSERT OR IGNORE INTO account_registration_bonuses (account_id, user_id, ip, granted, reason, created_at)
+				 VALUES (?, ?, ?, 0, 'error', ?)`,
+				[accountId, String(userId), validIp, now]
+			);
+			return { granted: false, reason: "error" };
+		}
 	}
 
 	failureKey(kind, value) {

@@ -55,7 +55,16 @@ const memoryDatabase = {
 	dbGet: async (name, sql, params = []) => memory.prepare(sql).get(...params),
 	dbAll: async (name, sql, params = []) => memory.prepare(sql).all(...params)
 };
-const service = new AccountService({ database: memoryDatabase, linkService, now: () => clock });
+const bonusCalls = [];
+const bonusGranter = async (payload) => {
+	bonusCalls.push(payload);
+};
+const service = new AccountService({
+	database: memoryDatabase,
+	linkService,
+	now: () => clock,
+	bonusGranter
+});
 
 const withCode = async (platform, platformId) =>
 	(await service.createCode(platform, platformId)).code;
@@ -464,6 +473,49 @@ async function testLinkServiceRefactor() {
 	console.log("OK: AccountLinkService segue igual no !vincular e grava o linkDirect");
 }
 
+async function testRegistrationBonus() {
+	bonusCalls.length = 0;
+	const ipA = "198.51.100.42";
+	const ipB = "198.51.100.99";
+
+	const first = await service.register({
+		username: "bonus_um",
+		password: "senha-forte-1",
+		code: await withCode("whatsapp", "5511900000001"),
+		ip: ipA
+	});
+	assert.strictEqual(first.registrationBonus.granted, true);
+	assert.deepStrictEqual(first.registrationBonus.bonus, {
+		runas: 10000,
+		slotsCoins: 50,
+		baits: 50
+	});
+	assert.strictEqual(bonusCalls.length, 1);
+	assert.strictEqual(bonusCalls[0].userId, "5511900000001");
+
+	// Segunda conta no mesmo IP não recebe bônus (anti multi-account)
+	const multi = await service.register({
+		username: "bonus_multi",
+		password: "senha-forte-1",
+		code: await withCode("whatsapp", "5511900000002"),
+		ip: ipA
+	});
+	assert.strictEqual(multi.registrationBonus.granted, false);
+	assert.strictEqual(multi.registrationBonus.reason, "multiaccount_ip");
+	assert.strictEqual(bonusCalls.length, 1);
+
+	// Terceira conta em outro IP recebe normalmente
+	const other = await service.register({
+		username: "bonus_outro",
+		password: "senha-forte-1",
+		code: await withCode("whatsapp", "5511900000003"),
+		ip: ipB
+	});
+	assert.strictEqual(other.registrationBonus.granted, true);
+	assert.strictEqual(bonusCalls.length, 2);
+	console.log("OK: bônus de cadastro concedido uma vez e bloqueado por IP em multi-account");
+}
+
 async function main() {
 	await testPasswords();
 	await testRegisterAndLogin();
@@ -473,6 +525,7 @@ async function main() {
 	await testHubCommand();
 	await testAccessIps(await testVincularIsHubLink());
 	await testLinkServiceRefactor();
+	await testRegistrationBonus();
 	console.log("\nTodos os testes de contas passaram.");
 }
 

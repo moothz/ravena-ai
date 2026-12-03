@@ -106,9 +106,18 @@ function registerAccountRoutes(api, { service } = {}) {
 	app.post("/api/account/register", ...write, async (req, res) => {
 		try {
 			const { username, password, code } = req.body || {};
-			const result = await accounts().register({ username, password, code });
+			const result = await accounts().register({
+				username,
+				password,
+				code,
+				ip: clientIp(req)
+			});
 			await startSession(req, res, result.accountId);
-			return res.json({ success: true, username: result.username });
+			return res.json({
+				success: true,
+				username: result.username,
+				registrationBonus: result.registrationBonus
+			});
 		} catch (err) {
 			return fail(res, err);
 		}
