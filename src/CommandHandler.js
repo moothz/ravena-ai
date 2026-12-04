@@ -11,6 +11,7 @@ const ReturnMessage = require("./models/ReturnMessage");
 const AdminUtils = require("./utils/AdminUtils");
 const CacheManager = require("./services/CacheManager");
 const CmdUsage = require("./utils/CmdUsage");
+const AdminAuditService = require("./services/AdminAuditService");
 const ProfilePictureHelper = require("./utils/ProfilePictureHelper");
 const PhoneUtils = require("./utils/PhoneUtils");
 const storageService = require("./services/StorageService");
@@ -35,6 +36,7 @@ class CommandHandler {
 		this.variableProcessor = new CustomVariableProcessor();
 		this.adminUtils = AdminUtils.getInstance();
 		this.cmdUsage = CmdUsage.getInstance();
+		this.adminAudit = AdminAuditService.getInstance();
 		this.commandLimitTracker = CommandLimitTracker.getInstance();
 		this.customCommands = {}; // Agrupados por groupId
 		this.cooldownCache = new Map(); // "botId_groupId|comando" -> timestamp do ultimo uso
@@ -932,6 +934,17 @@ class CommandHandler {
 								: "void"
 						});
 
+						// Auditoria de comandos de admin (fire-and-forget)
+						this.adminAudit.logAdminCommand({
+							botId: bot?.id,
+							groupId: message.group ?? null,
+							command: saCommand,
+							args: args.join(" "),
+							userId: message.author,
+							outcome: "allowed",
+							origin: message.group ? "group" : "pv"
+						});
+
 						if (result) {
 							await bot.sendReturnMessages(result, group);
 						}
@@ -946,6 +959,17 @@ class CommandHandler {
 					return;
 				} else {
 					// Usuário não é super admin
+					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "not_superadmin" });
+					this.adminAudit.logAdminCommand({
+						botId: bot?.id,
+						groupId: message.group ?? null,
+						command: command.substring(3),
+						args: args.join(" "),
+						userId: message.author,
+						outcome: "rejected",
+						rejectReason: "not_superadmin",
+						origin: message.group ? "group" : "pv"
+					});
 					const chatId = message.group ?? message.author;
 					const returnMessage = new ReturnMessage({
 						chatId,
@@ -1045,7 +1069,7 @@ class CommandHandler {
 
 								const returnMessage = new ReturnMessage({
 									chatId: message.author,
-									content: `Você agora está gerenciando o grupo: *${targetGroup.name}*`,
+									content: `Você agora está gerenciando o grupo: *${targetGroup.name}*${this.management.buildPausedNotice(targetGroup)}`,
 									reaction: this.defaultReactions.after
 								});
 								if (!silent) await bot.sendReturnMessages(returnMessage, group);
@@ -1417,6 +1441,18 @@ class CommandHandler {
 					`Usuário ${message.author} tentou usar comando de gerenciamento sem ser admin: ${command}`
 				);
 
+				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "not_admin" });
+				this.adminAudit.logAdminCommand({
+					botId: bot?.id,
+					groupId: group?.id,
+					command,
+					args: args.join(" "),
+					userId: message.author,
+					outcome: "rejected",
+					rejectReason: "not_admin",
+					origin: message.managementResponseChatId ? "pv" : "group"
+				});
+
 				const returnMessage = new ReturnMessage({
 					chatId: responseChatId,
 					content: "⛔ Apenas administradores podem usar comandos de gerenciamento.",
@@ -1471,6 +1507,17 @@ class CommandHandler {
 						: "void"
 				});
 
+				// Auditoria de comandos de admin (fire-and-forget)
+				this.adminAudit.logAdminCommand({
+					botId: bot?.id,
+					groupId: group.id,
+					command,
+					args: args.join(" "),
+					userId: message.author,
+					outcome: "allowed",
+					origin: message.managementResponseChatId ? "pv" : "group"
+				});
+
 				// Se a resposta for ReturnMessage ou array de ReturnMessage, modifica chatId se necessário
 				if (managementResponse) {
 					if (Array.isArray(managementResponse)) {
@@ -1500,6 +1547,18 @@ class CommandHandler {
 				return managementResponse;
 			} else {
 				this.logger.warn(`Comando de gerenciamento desconhecido: ${managementCommand}`);
+
+				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "unknown_command" });
+				this.adminAudit.logAdminCommand({
+					botId: bot?.id,
+					groupId: group?.id,
+					command,
+					args: args.join(" "),
+					userId: message.author,
+					outcome: "rejected",
+					rejectReason: "unknown_command",
+					origin: message.managementResponseChatId ? "pv" : "group"
+				});
 
 				const returnMessage = new ReturnMessage({
 					chatId: responseChatId,

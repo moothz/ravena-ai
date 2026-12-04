@@ -143,9 +143,9 @@ Versões: o SDK está fixado na linha `@opentelemetry/sdk-node@0.223.x`, a últi
 
 | Span | Kind | Atributos principais |
 |---|---|---|
-| `chat.message process` | CONSUMER (raiz por mensagem) | `messaging.system` (telegram/whatsapp/discord), `ravena.chat.type`, `ravena.message.type`, `ravena.message.lag_ms` (atraso entre o envio e o processamento), `ravena.chat.id`, `ravena.user.id`, `ravena.user.alt_id` (LID/telefone alternativo), `app.outcome`/`app.reject.reason` (spam, blocked_user, debounce, spam_ban, filtered_nsfw, filtered_words, filtered_links, filtered_person, filtered_regex) |
+| `chat.message process` | CONSUMER (raiz por mensagem) | `messaging.system` (telegram/whatsapp/discord), `ravena.chat.type`, `ravena.message.type`, `ravena.message.lag_ms` (atraso entre o envio e o processamento), `ravena.chat.id`, `ravena.user.id`, `ravena.user.alt_id` (LID/telefone alternativo), `app.outcome`/`app.reject.reason` (spam, blocked_user, debounce, spam_ban, filtered_nsfw, filtered_words, filtered_links, filtered_person, filtered_regex, group_paused) |
 | `nsfw detect` | INTERNAL | `ravena.chat.id`, `ravena.user.id`, `ravena.nsfw.media_type`, `ravena.nsfw.is_group_filter`, `ravena.nsfw.detect_all`, `ravena.nsfw.is_nsfw`, `ravena.nsfw.reason`, `ravena.nsfw.category`, `app.outcome`/`app.reject.reason` (filtered_nsfw se o filtro do grupo atuar) |
-| `command <nome>` / `command custom` | INTERNAL | `app.command.name`, `app.command.category`, `app.command.type` (fixed/custom/auto), `app.outcome` (ok/rejected/error), `app.reject.reason` (cooldown, rate_limit, muted, time_window, `downstream_<status>`), `ravena.downstream.*` (chamadas, falhas, último status/serviço), eventos `command.checks_passed` e `command.method_done` |
+| `command <nome>` / `command custom` | INTERNAL | `app.command.name`, `app.command.category`, `app.command.type` (fixed/custom/auto), `app.outcome` (ok/rejected/error), `app.reject.reason` (cooldown, rate_limit, muted, time_window, `downstream_<status>`, not_admin, not_superadmin, unknown_command), `ravena.downstream.*` (chamadas, falhas, último status/serviço), eventos `command.checks_passed` e `command.method_done` |
 | `command custom` (atributos extras) | INTERNAL | comando personalizado com `argPick` ligado e número válido (`!comando 3`): `ravena.custom.arg_pick=true`, `ravena.custom.response_index` (posição escolhida, começando em 1) e `ravena.custom.response_count` (total de respostas). Sem número válido, nenhum desses atributos é gravado (a resposta é sorteada) |
 | `llm.request` | INTERNAL | fila: `ravena.llm.queue_wait_ms`, `ravena.llm.priority`, `ravena.llm.tool_calling`, `ravena.llm.has_image`, `ravena.llm.humanize`; desfecho: `ravena.llm.outcome` (`success`/`recovered`/`failed`), `ravena.llm.provider_failures`, `ravena.llm.recovered`, `app.outcome=error` (em falha definitiva); evento `llm.format_error` (`ravena.llm.provider`) quando um provedor devolve JSON inválido antes do fallback |
 | `chat <modelo>` | CLIENT (GenAI semconv) | `gen_ai.operation.name=chat`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`/`output_tokens` (somados entre rodadas de tool), `ravena.llm.rounds`, `ravena.llm.provider` |
@@ -226,6 +226,8 @@ Assim, uma pré-checagem recusada seguida da ação OK não marca o comando (ex.
 - texto de mensagem ou argumentos de comando;
 - prompt ou resposta de LLM (o conteúdo GenAI é opt-in e fica desligado);
 - tokens, chaves, segredos ou headers de autenticação.
+
+A auditoria de comandos de admin (`g-*` e `sa-*`, permitidos ou bloqueados) **não entra na telemetria**: o `AdminAuditService` (`src/services/AdminAuditService.js`) guarda em `admin_audit.db` com retenção de 60 dias, e admins consultam com `!g-audit` no grupo.
 
 Regras que valem para os spans:
 - **IDs só em atributos próprios**, via `userIdAttr()`/`chatIdAttr()` de `src/telemetry/index.js`, nunca no nome do span (o nome vira dimensão de métrica).

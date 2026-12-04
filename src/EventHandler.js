@@ -727,6 +727,10 @@ class EventHandler extends EventEmitter {
 
 					// Só continua o processamento se for o comando g-pausar
 					if (!isPauseCommand) {
+						this.logger.debug(
+							`[processMessage] Mensagem de ${message.author} ignorada: grupo ${message.group} está pausado.`
+						);
+						telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "group_paused" });
 						return;
 					}
 				}
