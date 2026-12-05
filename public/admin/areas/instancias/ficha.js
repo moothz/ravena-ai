@@ -700,6 +700,14 @@ function renderConfig(root, ctx, draft) {
 					hint: "Texto de contato com o administrador."
 				}),
 				f({
+					name: "sobre",
+					label: "Sobre (sobre)",
+					type: "text",
+					wide: true,
+					placeholder: "ex: instância dedicada a X, roda desde Y…",
+					hint: "Detalhes desta instância. Se definido, aparece na página pública (Detalhes da Ravena), entre a última atividade e o rate limit."
+				}),
+				f({
 					name: "numeroResponsavel",
 					label: "Número do responsável (numeroResponsavel)",
 					placeholder: "ex: 5511999998888",

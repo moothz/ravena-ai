@@ -243,6 +243,7 @@ async function main() {
 					numeroResponsavel: rBot.numeroResponsavel ?? false,
 					phoneNumber: rBot.numero, // Número de telefone para solicitar código de pareamento
 					supportMsg: rBot.msgSuporte ?? false,
+					sobre: rBot.sobre ?? null,
 					privado: rBot.privado, // Número de telefone para solicitar código de pareamento
 					blockRemovedores: rBot.blockRemovedores,
 					eventHandler,

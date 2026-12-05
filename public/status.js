@@ -776,6 +776,16 @@ document.addEventListener("DOMContentLoaded", () => {
                         <div class="detail-card-label">Última Atividade</div>
                         <div class="detail-card-value" style="font-size: 11px;">${escapeHtml(lastSeenText)}</div>
                     </div>
+                    ${
+										bot.sobre
+											? `
+                    <div class="detail-card" style="grid-column: span 2;">
+                        <div class="detail-card-label">Sobre</div>
+                        <div class="detail-card-value" style="font-size: 11px;">${escapeHtml(bot.sobre)}</div>
+                    </div>
+                    `
+											: ""
+									}
                     <div class="detail-card" style="grid-column: span 2;">
                         <div class="detail-card-label">Rate Limit & Throttling</div>
                         <div class="detail-card-value" style="font-size: 11px;">

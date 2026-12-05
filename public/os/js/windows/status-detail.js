@@ -106,6 +106,12 @@ WindowManager.register('status-detail', {
                         <div class="detail-card-label">Última Atividade</div>
                         <div class="detail-card-value" style="font-size: 11px;">${esc(lastSeenText)}</div>
                     </div>
+                    ${bot.sobre ? `
+                    <div class="detail-card" style="grid-column: span 2;">
+                        <div class="detail-card-label">Sobre</div>
+                        <div class="detail-card-value" style="font-size: 11px;">${esc(bot.sobre)}</div>
+                    </div>
+                    ` : ''}
                     <div class="detail-card" style="grid-column: span 2;">
                         <div class="detail-card-label">Rate Limit & Throttling</div>
                         <div class="detail-card-value" style="font-size: 11px;">

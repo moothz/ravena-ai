@@ -406,8 +406,9 @@ function registerIndexRoutes(api) {
 							ignoreInvites: bot.ignoreInvites ?? false,
 							banido: bot.banido ?? false,
 							comunitario: bot.comunitario ?? false,
-							numeroResponsavel: bot.numeroResponsavel ?? false,
+							numberoResponsavel: bot.numeroResponsavel ?? false,
 							supportMsg: bot.supportMsg ?? false,
+							sobre: bot.sobre ?? "",
 							vip: bot.vip ?? false,
 							privado: bot.privado ?? false,
 							throttle: bot.throttler

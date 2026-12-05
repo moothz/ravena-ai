@@ -113,6 +113,7 @@ class WhatsAppBotGo {
 		this.comunitario = options.comunitario;
 		this.numeroResponsavel = options.numeroResponsavel;
 		this.supportMsg = options.supportMsg;
+		this.sobre = options.sobre;
 		this.phoneNumber = options.phoneNumber;
 		this.eventHandler = options.eventHandler;
 		this.prefix = options.prefix ?? process.env.DEFAULT_PREFIX ?? "!";
