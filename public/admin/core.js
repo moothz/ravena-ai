@@ -158,13 +158,14 @@ const ICONS = {
 	moeda: [
 		["circle", { cx: 8, cy: 8, r: 5.5 }],
 		P("M8 5v6M6.5 6.5h2.25a1.25 1.25 0 0 1 0 2.5h-1.5a1.25 1.25 0 0 0 0 2.5H9.5")
-	]
+	],
+	avisos: [P("M2 6v4h2.5L9 13V3L4.5 6H2z"), P("M11.5 5.5a3.5 3.5 0 0 1 0 5")]
 };
 
 /**
  * Ícone de traço. Nomes: geral, instancias, provedores, logs, banco, eventos, carga, pessoas,
  * mais, externo, recarregar, foto, grafico, tema, sair, busca, novo, fechar, ok, alerta, seta,
- * voltar, moeda. Desconhecido → geral.
+ * voltar, moeda, avisos. Desconhecido → geral.
  * @param {string} name
  * @returns {SVGSVGElement}
  */

@@ -1,0 +1,28 @@
+/*
+ * Estilos da área Avisos & Textos (#/textos): editor dos arquivos de data/textos.
+ * Complementa o instancias.css (classes inst-aviso*, inst-markup etc.), que a área
+ * também carrega para o editor de avisos e de novidades.
+ */
+
+.ta-texto {
+	font-family: var(--font-mono);
+	font-size: var(--text-sm, 0.8125rem);
+	line-height: 1.5;
+	color: var(--fg);
+	background: var(--work);
+	border: 1px solid var(--control-border);
+	border-radius: var(--radius-control);
+	padding: 0.5rem 0.625rem;
+	width: 100%;
+	resize: vertical;
+	tab-size: 4;
+}
+
+.pre-exemplo {
+	margin: 0;
+	max-height: 22rem;
+	overflow: auto;
+	white-space: pre-wrap;
+	background: var(--bg, var(--work));
+	border: 1px dashed var(--hairline-strong, var(--control-border));
+}

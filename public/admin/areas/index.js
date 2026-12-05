@@ -6,6 +6,7 @@
 
 import geral from "./geral.js";
 import instancias from "./instancias.js";
+import textos from "./textos.js";
 import provedores from "./provedores.js";
 import logs from "./logs.js";
 import banco from "./banco.js";
@@ -19,6 +20,7 @@ import mais from "./mais.js";
 export const AREAS = [
 	geral,
 	instancias,
+	textos,
 	provedores,
 	logs,
 	banco,
@@ -51,5 +53,6 @@ export const HASH_ALIASES = {
 	"#/dossies/painel": "#/pessoas",
 	"#/dossies/grupos": "#/pessoas/grupos",
 	"#/geral/resumo": "#/geral",
-	"#/logs/ao-vivo": "#/logs"
+	"#/logs/ao-vivo": "#/logs",
+	"#/instancias/avisos": "#/textos/avisos"
 };

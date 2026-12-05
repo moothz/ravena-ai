@@ -1,7 +1,8 @@
 /*
- * Instâncias › Avisos de status (#/instancias/avisos e #/instancias/avisos/<id> para editar):
- * o antigo modal "Publicar Status". Texto com markup do WhatsApp e prévia, expiração com atalhos,
- * publicar/editar/reutilizar/remover. O texto em andamento fica guardado ao trocar de tela.
+ * Avisos & Textos › Novidades (#/textos/novidades e #/textos/novidades/<id> para editar):
+ * textos curtos que aparecem no menu (!cmd e derivados) logo abaixo do cmd_header.txt,
+ * até a expiração (padrão: 7 dias). Guardados em data/novidades.json via
+ * /api/admin/novidades. O texto em andamento fica guardado ao trocar de tela.
  */
 
 import {
@@ -19,22 +20,13 @@ import {
 	buildHash,
 	plural
 } from "../../core.js";
-import {
-	toDatetimeLocal,
-	EXPIRY_PRESETS,
-	QUICK_EMOJIS,
-	validateAnnouncement,
-	insertAround
-} from "./modelo.js";
-import { explain, waMarkup } from "./comum.js";
+import { toDatetimeLocal, insertAround } from "../instancias/modelo.js";
+import { NOVIDADE_PRESETS, validateNovidade } from "./modelo.js";
+import { explain, waMarkup } from "../instancias/comum.js";
 
-const BASE = buildHash("instancias", ["avisos"]);
-const editHref = (id) => buildHash("instancias", ["avisos", String(id)]);
+const BASE = buildHash("textos", ["novidades"]);
+const editHref = (id) => buildHash("textos", ["novidades", String(id)]);
 const H = 3600 * 1000;
-
-/** Formulário em andamento (sobrevive ao redesenho). editing: id do aviso em edição. */
-const draft = { message: "", expires: "", editing: null };
-
 const later = (hours) => toDatetimeLocal(Date.now() + hours * H);
 
 const FORMAT = [
@@ -48,37 +40,39 @@ const FORMAT = [
 		before: "```",
 		after: "```",
 		hint: "```texto```"
-	},
-	{ tag: "quote", label: "Citação", show: ">", before: "> ", after: "", hint: "> texto" }
+	}
 ];
 
-export async function renderAvisos(root, ctx) {
+/** Formulário em andamento (sobrevive ao redesenho). editing: id da novidade em edição. */
+const draft = { text: "", expires: "", editing: null };
+
+export async function renderNovidades(root, ctx) {
 	const editId = ctx.segs[1] ? Number(ctx.segs[1]) : null;
 	let list = [];
 	let loadErr = null;
 	try {
-		const d = await api("/api/status-announcements", { fresh: true });
-		list = Array.isArray(d && d.announcements) ? d.announcements : [];
+		const d = await api("/api/admin/novidades", { fresh: true });
+		list = Array.isArray(d && d.novidades) ? d.novidades : [];
 	} catch (err) {
 		loadErr = err;
 	}
 
 	// Entrar em edição pelo endereço.
 	if (editId !== null && draft.editing !== editId) {
-		const item = list.find((a) => Number(a.id) === editId);
+		const item = list.find((n) => Number(n.id) === editId);
 		if (item) {
 			draft.editing = editId;
-			draft.message = item.message || "";
-			const exp = Number(item.expires_at);
-			draft.expires = exp <= Date.now() + 600000 ? later(24) : toDatetimeLocal(exp);
-			toast(`Aviso #${editId} carregado para edição`);
+			draft.text = item.text || "";
+			const exp = Number(item.expiresAt);
+			draft.expires = exp <= Date.now() + 10 * 60000 ? later(168) : toDatetimeLocal(exp);
+			toast(`Novidade #${editId} carregada para edição`);
 		} else if (!loadErr) {
 			root.append(
 				h(
 					"div",
 					{ class: "notice error", role: "alert" },
 					h("span", {
-						text: `O aviso #${editId} não está entre os ativos (pode ter expirado ou sido removido).`
+						text: `A novidade #${editId} não existe (pode ter sido removida em outra aba).`
 					})
 				)
 			);
@@ -86,30 +80,28 @@ export async function renderAvisos(root, ctx) {
 	}
 	if (editId === null && draft.editing !== null) {
 		draft.editing = null;
-		draft.message = "";
+		draft.text = "";
 		draft.expires = "";
 	}
-	if (!draft.expires) draft.expires = later(24);
+	if (!draft.expires) draft.expires = later(168); // padrão: 7 dias
 	const editing =
-		draft.editing !== null && list.some((a) => Number(a.id) === draft.editing)
+		draft.editing !== null && list.some((n) => Number(n.id) === draft.editing)
 			? draft.editing
 			: null;
-	// O aviso em edição sumiu (expirou ou foi removido em outro lugar): conflito à vista. O texto
-	// fica, mas salvar não vira publicação nova calada — o botão diz que será um aviso novo.
 	const orphan = !loadErr && draft.editing !== null && editing === null ? draft.editing : null;
 
 	/* Formulário */
-	const msgId = "aviso-texto";
-	const expId = "aviso-expira";
+	const msgId = "novidade-texto";
+	const expId = "novidade-expira";
 	const ta = h("textarea", {
 		id: msgId,
-		rows: 5,
-		"data-key": "aviso-texto",
+		rows: 4,
+		"data-key": "novidade-texto",
 		placeholder:
-			"ex.: *Manutenção programada*: o bot fica instável das 14h às 16h. _Obrigado pela paciência!_",
-		"aria-describedby": "aviso-texto-hint"
+			"ex.: 🔥 *Novos*:\n- _!bicho_: Jogo do *bixo*, aposte e ganhe\n- _!sugestao_: Envie uma sugestão",
+		"aria-describedby": "novidade-texto-hint"
 	});
-	ta.value = draft.message;
+	ta.value = draft.text;
 	const preview = h("div", { class: "inst-preview", "aria-live": "polite" });
 	const drawPreview = () =>
 		preview.replaceChildren(
@@ -117,17 +109,17 @@ export async function renderAvisos(root, ctx) {
 				? waMarkup(ta.value)
 				: h("span", {
 						class: "faint",
-						text: "A prévia da formatação aparece aqui enquanto você digita."
+						text: "A prévia aparece no menu, logo abaixo do cabeçalho."
 					})
 		);
 	ta.addEventListener("input", () => {
-		draft.message = ta.value;
+		draft.text = ta.value;
 		drawPreview();
 	});
 	const insert = (before, after = "") => {
 		const r = insertAround(ta.value, ta.selectionStart, ta.selectionEnd, before, after);
 		ta.value = r.value;
-		draft.message = r.value;
+		draft.text = r.value;
 		ta.focus();
 		ta.setSelectionRange(r.cursor, r.cursor);
 		drawPreview();
@@ -146,16 +138,6 @@ export async function renderAvisos(root, ctx) {
 				text: f.show,
 				onclick: () => insert(f.before, f.after)
 			})
-		),
-		h("span", { class: "label", text: "Emojis" }),
-		QUICK_EMOJIS.map((e) =>
-			h("button", {
-				type: "button",
-				class: "btn btn-quiet inst-emoji",
-				"aria-label": `Inserir ${e}`,
-				text: e,
-				onclick: () => insert(e)
-			})
 		)
 	);
 
@@ -163,7 +145,7 @@ export async function renderAvisos(root, ctx) {
 		id: expId,
 		type: "datetime-local",
 		required: true,
-		"data-key": "aviso-expira"
+		"data-key": "novidade-expira"
 	});
 	exp.value = draft.expires;
 	exp.addEventListener("input", () => {
@@ -172,7 +154,7 @@ export async function renderAvisos(root, ctx) {
 	const presets = h(
 		"div",
 		{ class: "inst-presets", role: "group", "aria-label": "Atalhos de expiração" },
-		EXPIRY_PRESETS.map((p) =>
+		NOVIDADE_PRESETS.map((p) =>
 			h("button", {
 				type: "button",
 				class: "btn btn-quiet",
@@ -189,22 +171,18 @@ export async function renderAvisos(root, ctx) {
 	const submit = h("button", {
 		type: "submit",
 		class: "btn btn-primary",
-		"data-key": "aviso-enviar",
-		text: editing
-			? "Salvar alterações"
-			: orphan !== null
-				? "Publicar como aviso novo"
-				: "Publicar aviso"
+		"data-key": "novidade-enviar",
+		text: editing ? "Salvar alterações" : "Publicar novidade"
 	});
 	const discard =
 		orphan !== null
 			? h("button", {
 					type: "button",
 					class: "btn btn-quiet",
-					"data-key": "aviso-descartar",
+					"data-key": "novidade-descartar",
 					text: "Descartar o texto",
 					onclick: () => {
-						draft.message = "";
+						draft.text = "";
 						draft.expires = "";
 						draft.editing = null;
 						if (location.hash !== BASE) ctx.navigate(BASE, { replace: true });
@@ -216,7 +194,7 @@ export async function renderAvisos(root, ctx) {
 		? h("a", {
 				class: "btn btn-quiet",
 				href: BASE,
-				"data-key": "aviso-cancelar",
+				"data-key": "novidade-cancelar",
 				text: "Cancelar edição"
 			})
 		: null;
@@ -231,7 +209,7 @@ export async function renderAvisos(root, ctx) {
 					h(
 						"span",
 						null,
-						"Editando o aviso ",
+						"Editando a novidade ",
 						h("b", { text: `#${editing}` }),
 						": altere o texto ou o prazo e salve."
 					)
@@ -243,9 +221,9 @@ export async function renderAvisos(root, ctx) {
 						h(
 							"span",
 							null,
-							"O aviso ",
+							"A novidade ",
 							h("b", { text: `#${orphan}` }),
-							" que você editava não está mais ativo (expirou ou foi removido em outro lugar). Nada foi salvo nele. O texto ficou aqui: publique como aviso novo ou descarte."
+							" que você editava não existe mais (removida em outro lugar). Nada foi salvo nela. O texto ficou aqui: publique como novidade nova ou descarte."
 						)
 					)
 				: null,
@@ -253,20 +231,15 @@ export async function renderAvisos(root, ctx) {
 		h(
 			"label",
 			{ class: "fld", for: msgId },
-			h("span", { class: "fld-label", text: "Texto do aviso" }),
+			h("span", { class: "fld-label", text: "Texto da novidade" }),
 			ta,
 			h("span", {
 				class: "fld-hint",
-				id: "aviso-texto-hint",
-				text: "Use *negrito*, _itálico_, ~tachado~, ```código``` ou > citação. Enter quebra a linha."
+				id: "novidade-texto-hint",
+				text: "Aparece no menu logo abaixo do cabeçalho (cmd_header). Use *negrito*, _itálico_ e quebras de linha à vontade."
 			})
 		),
-		h(
-			"div",
-			{ class: "fld" },
-			h("span", { class: "fld-label", text: "Prévia no /status" }),
-			preview
-		),
+		h("div", { class: "fld" }, h("span", { class: "fld-label", text: "Prévia" }), preview),
 		h(
 			"div",
 			{ class: "fld" },
@@ -274,7 +247,7 @@ export async function renderAvisos(root, ctx) {
 			h("div", { class: "inst-expiry" }, exp, presets),
 			h("span", {
 				class: "fld-hint",
-				text: "Depois disso o aviso some do /status e do !status sozinho."
+				text: "Depois disso a novidade sai do menu sozinha. Padrão: 7 dias."
 			})
 		),
 		err,
@@ -283,24 +256,24 @@ export async function renderAvisos(root, ctx) {
 	formEl.addEventListener("submit", async (ev) => {
 		ev.preventDefault();
 		err.textContent = "";
-		const v = validateAnnouncement(ta.value, exp.value);
+		const v = validateNovidade(ta.value, exp.value);
 		if (v.error) {
 			err.textContent = v.error;
-			(v.field === "message" ? ta : exp).focus();
+			(v.field === "text" ? ta : exp).focus();
 			return;
 		}
 		const label = submit.textContent;
 		submit.disabled = true;
 		submit.textContent = editing ? "Salvando…" : "Publicando…";
 		try {
-			const body = { message: ta.value.trim(), expiresAt: v.expiresAt };
+			const body = { text: ta.value.trim(), expiresAt: v.expiresAt };
 			const res = editing
-				? await send("PUT", `/api/status-announcements/${editing}`, body)
-				: await send("POST", "/api/status-announcements", body);
+				? await send("PUT", `/api/admin/novidades/${editing}`, body)
+				: await send("POST", "/api/admin/novidades", body);
 			if (res && res.status && res.status !== "ok")
 				throw new Error(res.message || "o servidor recusou");
-			toast(editing ? "Aviso atualizado" : "Aviso publicado", { kind: "ok" });
-			draft.message = "";
+			toast(editing ? "Novidade atualizada" : "Novidade publicada", { kind: "ok" });
+			draft.text = "";
 			draft.expires = "";
 			draft.editing = null;
 			if ((editing || orphan !== null) && location.hash !== BASE)
@@ -308,14 +281,13 @@ export async function renderAvisos(root, ctx) {
 			else ctx.refresh();
 		} catch (e) {
 			if (editing && e.status === 404) {
-				// Sumiu entre a leitura e o salvar: redesenha já com o conflito (o texto fica).
-				toast(`O aviso #${editing} não existe mais; nada foi salvo`, { kind: "error" });
+				toast(`A novidade #${editing} não existe mais; nada foi salvo`, { kind: "error" });
 				ctx.refresh();
 				return;
 			}
 			err.textContent =
 				e.status !== undefined
-					? explain(e, editing ? "salvar o aviso" : "publicar o aviso")
+					? explain(e, editing ? "salvar a novidade" : "publicar a novidade")
 					: e.message;
 			submit.disabled = false;
 			submit.textContent = label;
@@ -323,25 +295,29 @@ export async function renderAvisos(root, ctx) {
 	});
 	drawPreview();
 
-	/* Ativos */
-	let activeBody;
-	if (loadErr) activeBody = errorNotice(loadErr, "os avisos ativos");
-	else if (!list.length) activeBody = empty("Nenhum aviso ativo agora.");
+	/* Lista */
+	let listBody;
+	if (loadErr) listBody = errorNotice(loadErr, "as novidades");
+	else if (!list.length)
+		listBody = empty(
+			"Nenhuma novidade publicada.",
+			"Crie comandos novos? Divulgue aqui: o texto aparece no menu por alguns dias e some sozinho."
+		);
 	else
-		activeBody = h(
+		listBody = h(
 			"div",
 			{ class: "inst-avisos" },
-			list.map((a) => {
-				const expired = Date.now() > Number(a.expires_at);
-				const isEd = editing === Number(a.id);
+			list.map((n) => {
+				const expired = Date.now() > Number(n.expiresAt);
+				const isEd = editing === Number(n.id);
 				const reuse = h("button", {
 					type: "button",
 					class: "btn btn-quiet",
 					text: "Reutilizar",
 					onclick: () => {
 						draft.editing = null;
-						draft.message = a.message || "";
-						draft.expires = later(24);
+						draft.text = n.text || "";
+						draft.expires = later(168);
 						toast("Texto copiado para o formulário: ajuste e publique");
 						if (ctx.segs[1]) ctx.navigate(BASE, { replace: true });
 						else ctx.refresh();
@@ -353,49 +329,49 @@ export async function renderAvisos(root, ctx) {
 					text: "Remover"
 				});
 				confirmInline(del, {
-					question: `Remover o aviso #${a.id} do /status agora?`,
+					question: `Remover a novidade #${n.id} do menu agora?`,
 					confirmLabel: "Remover",
 					onConfirm: async () => {
 						try {
-							await send("DELETE", `/api/status-announcements/${a.id}`);
+							await send("DELETE", `/api/admin/novidades/${n.id}`);
 						} catch (e) {
-							throw new Error(explain(e, `remover o aviso #${a.id}`));
+							throw new Error(explain(e, `remover a novidade #${n.id}`));
 						}
-						const refill = !draft.message.trim() || draft.editing === Number(a.id);
-						if (draft.editing === Number(a.id)) draft.editing = null;
+						const refill = !draft.text.trim() || draft.editing === Number(n.id);
+						if (draft.editing === Number(n.id)) draft.editing = null;
 						if (refill) {
-							draft.message = a.message || "";
-							draft.expires = later(24);
-							toast("Aviso removido. O texto voltou ao formulário, se quiser recadastrar.", {
+							draft.text = n.text || "";
+							draft.expires = later(168);
+							toast("Novidade removida. O texto voltou ao formulário, se quiser recadastrar.", {
 								kind: "ok"
 							});
-						} else toast("Aviso removido", { kind: "ok" });
+						} else toast("Novidade removida", { kind: "ok" });
 						if (ctx.segs[1]) ctx.navigate(BASE, { replace: true });
 						else ctx.refresh();
 					}
 				});
 				return h(
 					"article",
-					{ class: `inst-aviso${isEd ? " is-editing" : ""}`, "aria-label": `Aviso #${a.id}` },
+					{ class: `inst-aviso${isEd ? " is-editing" : ""}`, "aria-label": `Novidade #${n.id}` },
 					h(
 						"div",
 						{ class: "inst-aviso-meta" },
-						h("b", { class: "mono", text: `#${a.id}` }),
+						h("b", { class: "mono", text: `#${n.id}` }),
 						pill(
-							`${expired ? "expirado" : "expira"} ${dateFmt(Number(a.expires_at))}`,
-							expired ? "bad" : ""
+							`${expired ? "expirada" : "expira"} ${dateFmt(Number(n.expiresAt))}`,
+							expired ? "bad" : "ok"
 						),
 						h("span", {
 							class: "faint",
-							text: `criado em ${dateFmt(Number(a.created_at)).split(",")[0]}`
+							text: `publicada em ${dateFmt(Number(n.publishedAt)).split(",")[0]}`
 						}),
 						isEd ? pill("em edição", "att") : null
 					),
-					waMarkup(a.message),
+					waMarkup(n.text),
 					h(
 						"div",
 						{ class: "inst-actions" },
-						h("a", { class: "btn btn-quiet", href: editHref(a.id), text: "Editar" }),
+						h("a", { class: "btn btn-quiet", href: editHref(n.id), text: "Editar" }),
 						reuse,
 						h("span", { class: "spacer" }),
 						del
@@ -405,12 +381,16 @@ export async function renderAvisos(root, ctx) {
 		);
 
 	root.append(
-		card({ title: editing ? `Editando aviso #${editing}` : "Novo aviso", body: formEl }),
+		card({ title: editing ? `Editando novidade #${editing}` : "Nova novidade", body: formEl }),
 		card({
-			title: "Avisos ativos",
-			pill: pill(loadErr ? "—" : plural(list.length, "ativo", "ativos")),
-			body: activeBody
+			title: "Publicadas",
+			pill: pill(loadErr ? "—" : plural(list.length, "novidade", "novidades")),
+			body: listBody
 		}),
-		note("Os avisos aparecem na página /status e no comando !status até expirar.")
+		note(
+			"As novidades saem no menu (!cmd e derivados) logo abaixo do cabeçalho, em um bloco ",
+			h("b", { text: "🆕 Novidades" }),
+			", e somem sozinha quando expiram."
+		)
 	);
 }
