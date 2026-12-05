@@ -331,9 +331,17 @@ const CATEGORY_NAMES = {
 };
 
 /**
- * Comandos em destaque exibidos no topo do envio inicial do !cmd
+ * Comandos em destaque exibidos no topo do envio inicial do !cmd, nesta ordem
  */
-const MENU_INITIAL_COMMANDS = ["comunidade", "doar", "ajuda", "convite", "g-painel"];
+const MENU_INITIAL_COMMANDS = ["hub", "comunidade", "doar", "ajuda", "convite", "g-painel"];
+
+/**
+ * Descrições próprias da seção de destaques, quando o texto de divulgação difere da
+ * descrição técnica registrada no comando (usada também na listagem de categorias).
+ */
+const MENU_INITIAL_DESCRIPTIONS = {
+	hub: "Gerencie seus grupos e jogos num link só!"
+};
 
 /**
  * Comandos excluídos da seção "Conheça também" (para evitar comandos internos, de navegação ou irrelevantes)
@@ -357,5 +365,6 @@ module.exports = {
 	CATEGORY_DESCRIPTIONS,
 	CATEGORY_NAMES,
 	MENU_INITIAL_COMMANDS,
+	MENU_INITIAL_DESCRIPTIONS,
 	MENU_EXCLUDE_FROM_GETTOKNOW
 };

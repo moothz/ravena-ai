@@ -78,6 +78,15 @@ async function runTests() {
 			`Destaques devem conter !${cmdName}`
 		);
 	}
+	// !hub é o primeiro destaque e leva o texto de divulgação próprio (MENU_INITIAL_DESCRIPTIONS)
+	assert.ok(
+		menuText.includes("• *!hub*: Gerencie seus grupos e jogos num link só!"),
+		"!hub deve ser destaque com o texto de divulgação"
+	);
+	assert.ok(
+		menuText.indexOf("!hub") < menuText.indexOf("!comunidade"),
+		"!hub vem antes dos demais destaques"
+	);
 	console.log("✓ Seção de destaques (MENU_INITIAL_COMMANDS) validada.");
 
 	// 1.3 Conheça também

@@ -18,6 +18,7 @@ const {
 	CATEGORY_DESCRIPTIONS,
 	CATEGORY_NAMES,
 	MENU_INITIAL_COMMANDS,
+	MENU_INITIAL_DESCRIPTIONS,
 	MENU_EXCLUDE_FROM_GETTOKNOW
 } = require("./MenuOrder");
 const logger = new Logger("menu-commands");
@@ -203,6 +204,9 @@ function getInitialHighlightsText(bot, prefix) {
 				desc = found.description || "";
 			}
 		}
+		// Texto de divulgação próprio da seção de destaques, quando definido.
+		const override = MENU_INITIAL_DESCRIPTIONS[name.toLowerCase()];
+		if (override) desc = override;
 
 		const displayTrigger = isMgmt
 			? name.startsWith("g-")
