@@ -92,7 +92,7 @@ async function runTests() {
 
 	// 1.4 Frase de instrução
 	assert.ok(
-		menuText.includes("> Reagir à esta mensagem com o emoji da categoria pra listar os comandos"),
+		menuText.includes("> Você pode reagir nesta mensagem com o emoji da categoria!"),
 		"Deve conter frase de instrução de reação"
 	);
 
@@ -102,7 +102,7 @@ async function runTests() {
 		"Primeira categoria deve ser Geral com sua descrição"
 	);
 	assert.ok(
-		menuText.includes("!cmd-geral para ver todos"),
+		menuText.includes("*!cmd-geral* para ver todos"),
 		"Deve conter linha !cmd-geral para ver todos"
 	);
 
@@ -383,7 +383,7 @@ async function runTests() {
 		"Menu inicial deve listar a categoria 🏦 RavenaBank"
 	);
 	assert.ok(
-		menuText.includes("!cmd-ravenabank para ver todos"),
+		menuText.includes("*!cmd-ravenabank* para ver todos"),
 		"Menu inicial deve conter instrução !cmd-ravenabank"
 	);
 
