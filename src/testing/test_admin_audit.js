@@ -28,7 +28,7 @@ const BOB = "5511888888888@s.whatsapp.net";
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 function makeFakeDb() {
-	const state = { inserts: [], deletes: [] };
+	const state = { inserts: [], deletes: [], queries: [] };
 	return {
 		state,
 		getSQLiteDb() {},
@@ -40,7 +40,10 @@ function makeFakeDb() {
 			}
 			return { lastID: 0, changes: 0 };
 		},
-		dbAll: async () => []
+		dbAll: async (dbName, sql, params) => {
+			state.queries.push({ dbName, sql, params });
+			return [];
+		}
 	};
 }
 
@@ -241,6 +244,23 @@ async function testBuildPausedNotice() {
 	assert.strictEqual(semGrupo, "", "grupo ausente não recebe aviso");
 }
 
+async function testGetRecentLogsPassaDbNameEFiltros() {
+	const fake = makeFakeDb();
+	const service = new AdminAuditService(fake);
+
+	await service.getRecentLogs({ groupId: GROUP_ID, command: "pausar", limit: 10 });
+
+	assert.strictEqual(fake.state.queries.length, 1, "deve executar uma consulta dbAll");
+	const query = fake.state.queries[0];
+	assert.strictEqual(
+		query.dbName,
+		"admin_audit",
+		"dbAll deve receber dbName como primeiro argumento"
+	);
+	assert.match(query.sql, /FROM admin_audit_log WHERE group_id = \? AND command = \?/);
+	assert.deepStrictEqual(query.params, [GROUP_ID, "pausar", 10]);
+}
+
 // ─── Runner ─────────────────────────────────────────────────────────────────
 
 async function main() {
@@ -250,6 +270,7 @@ async function main() {
 	await testLogAdminCommandNuncaLanca();
 	await testLogAdminCommandIgnoraDadosInvalidos();
 	await testPruneExpiredUsaCorteDe60Dias();
+	await testGetRecentLogsPassaDbNameEFiltros();
 	await testTentativaDeNaoAdminERegistrada();
 	await testComandoDeAdminPermitidoERegistrado();
 	await testComandoDesconhecidoERegistrado();

@@ -145,7 +145,7 @@ class AdminAuditService {
 			sql += " ORDER BY timestamp DESC LIMIT ?";
 			params.push(Math.min(Math.max(parseInt(filters.limit, 10) || 20, 1), 100));
 
-			return await this.database.dbAll(sql, params);
+			return await this.database.dbAll(this.dbName, sql, params);
 		} catch (error) {
 			this.logger.error("Erro ao consultar auditoria de comandos admin:", error?.message ?? error);
 			return [];
