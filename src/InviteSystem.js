@@ -4,6 +4,7 @@ const LLMService = require("./services/LLMService");
 const path = require("path");
 const fs = require("fs").promises;
 const { readTexto } = require("./utils/TextoFile");
+const telemetry = require("./telemetry");
 
 const MIN_REASON_LENGTH = 15;
 const frasesNaoSabeLer = ["tenho permissão", "tenho permissao"];
@@ -1923,16 +1924,18 @@ Decida se este grupo deve ser aceito automaticamente.`;
 				`Processando solicitação de convite de ${authorId} para o código ${inviteCode}`
 			);
 
-			if (!reason || reason === "Nenhum motivo fornecido") {
-				await this.bot.sendMessage(
-					authorId,
-					"Seu convite não foi processado, pois não recebi sua mensagem."
+			// Convite sem motivo (usuário não respondeu ao pedido): não descarta mais.
+			// Segue o fluxo normal e é repassado ao grupo de convites marcado como
+			// "sem motivo", para o admin decidir manualmente.
+			const semMotivo = !reason || reason === "Nenhum motivo fornecido";
+			if (semMotivo) {
+				this.logger.info(
+					`Convite ${inviteCode} de ${authorId} sem motivo informado: repassando ao grupo de convites como "sem motivo".`
 				);
-				return;
 			}
 
 			// Verifica preguiça (copiou parte do preConvite)
-			if (preConviteContent) {
+			if (!semMotivo && preConviteContent) {
 				// Remove linhas comuns e compara
 				const cleanReason = reason.trim().toLowerCase();
 				// Pega trechos significantes do preConvite
@@ -2344,6 +2347,13 @@ Decida se este grupo deve ser aceito automaticamente.`;
 				this.logger.info(
 					`[AutoAccept] Convite ${inviteCode} ignorando auto-accept (desativado via .env)`
 				);
+			} else if (semMotivo) {
+				// Sem justificativa do usuário, não há base para auto-accept:
+				// o convite segue para decisão manual no grupo de convites.
+				llmReason = "Motivo não informado pelo usuário (sem justificativa para auto-accept)";
+				this.logger.info(
+					`[AutoAccept] Convite ${inviteCode} NÃO aceito automaticamente: ${llmReason}`
+				);
 			} else if (wasInGroupBefore && !isDonator && !isRecentlyBanned) {
 				if (manualLeaveInfo) {
 					llmReason = `Bot já foi removido manualmente deste grupo anteriormente (${manualLeaveInfo.group_name || "Desconhecido"})`;
@@ -2693,7 +2703,7 @@ Decida se este grupo deve ser aceito automaticamente.`;
 						`- 📊 *Vezes que este grupo foi indicado*: ${groupInvitesCount}\n` +
 						otherInvitersText +
 						membershipHistoryText +
-						`\n💬 *Motivo:*\n${reason}\n` +
+						`\n💬 *Motivo:*\n${semMotivo ? "(sem motivo — usuário não respondeu ao pedido)" : reason}\n` +
 						userDossierText +
 						groupDossierText +
 						botWarning +
@@ -2744,12 +2754,28 @@ Decida se este grupo deve ser aceito automaticamente.`;
 								"Erro ao enviar notificação de convite para grupoInvites (WhatsApp):",
 								whatsappErr
 							);
+							await this._alertTelegramFalhaNotificacaoConvite({
+								inviteCode,
+								inviteInfoData,
+								userName,
+								authorId,
+								semMotivo,
+								error: whatsappErr
+							});
 						}
 					} else {
 						this.logger.warn("Nenhum grupoInvites do WhatsApp configurado.");
 					}
 				} catch (error) {
 					this.logger.error("Erro ao processar envio de notificações de convite:", error);
+					await this._alertTelegramFalhaNotificacaoConvite({
+						inviteCode,
+						inviteInfoData,
+						userName: message?.name ?? message?.pushName ?? message?.authorName ?? "Pessoa",
+						authorId,
+						semMotivo,
+						error
+					});
 				}
 			} else {
 				this.logger.warn(
@@ -2758,6 +2784,67 @@ Decida se este grupo deve ser aceito automaticamente.`;
 			}
 		} catch (error) {
 			this.logger.error("Erro ao tratar solicitação de convite:", error);
+		}
+	}
+
+	/**
+	 * Alerta o grupo de convites do Telegram (o mesmo que recebe os convites do site
+	 * via BotAPI) quando a notificação de convite falha no WhatsApp — por exemplo,
+	 * quando o bot não é membro do grupoInvites configurado. Evita que a falha fique
+	 * silenciosa apenas no log.
+	 * @param {Object} params
+	 * @returns {Promise<void>}
+	 */
+	async _alertTelegramFalhaNotificacaoConvite({
+		inviteCode,
+		inviteInfoData = null,
+		userName = "?",
+		authorId = "?",
+		semMotivo = false,
+		error = null
+	} = {}) {
+		try {
+			const TelegramNotificationService = require("./services/TelegramNotificationService");
+			const { escapeHtml } = require("./utils/TelegramMarkupHelper");
+			const tns = TelegramNotificationService.getInstance();
+			const target = process.env.GRUPO_INVITES_TELEGRAM || tns.inviteChatId || tns.chatId;
+			if (!target) {
+				this.logger.warn(
+					"[invite-telegram-alert] GRUPO_INVITES_TELEGRAM não configurado; alerta de falha de notificação não enviado."
+				);
+				return;
+			}
+
+			const errText = String(error?.message || error || "erro desconhecido").slice(0, 500);
+			const botNome = this.bot?.nomeExibir || this.bot?.nome || this.bot?.id || "?";
+			const text =
+				"⚠️ <b>Falha ao notificar convite no grupo do WhatsApp</b>\n\n" +
+				`🤖 <b>Bot:</b> ${escapeHtml(botNome)}\n` +
+				(inviteCode
+					? `🔗 <b>Link:</b> https://chat.whatsapp.com/${escapeHtml(inviteCode)}\n`
+					: "") +
+				(inviteInfoData?.Name ? `🏷️ <b>Grupo:</b> ${escapeHtml(inviteInfoData.Name)}\n` : "") +
+				(inviteInfoData?.JID
+					? `🫆 <b>ID:</b> <code>${escapeHtml(inviteInfoData.JID)}</code>\n`
+					: "") +
+				`👤 <b>De:</b> ${escapeHtml(userName || "?")} (${escapeHtml(String(authorId || "?").split("@")[0])})\n` +
+				(semMotivo ? "💬 <b>Motivo:</b> <i>sem motivo (usuário não respondeu)</i>\n" : "") +
+				`🚨 <b>Erro:</b> <code>${escapeHtml(errText)}</code>`;
+
+			await telemetry.withSpan(
+				"invite telegram.alert",
+				{ attributes: { "ravena.invite.sem_motivo": semMotivo } },
+				async () => {
+					const res = await tns.sendNotification(target, text, { parse_mode: "HTML" });
+					if (!res?.success) {
+						this.logger.error(
+							`[invite-telegram-alert] Falha ao enviar alerta para o Telegram: ${res?.error || "?"}`
+						);
+					}
+				}
+			);
+		} catch (alertErr) {
+			this.logger.error("[invite-telegram-alert] Erro ao enviar alerta de falha:", alertErr);
 		}
 	}
 
