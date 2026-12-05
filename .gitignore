@@ -157,6 +157,7 @@ nssm-service.bat
 !/scripts/set-placa.js
 data/textos/*.txt
 !data/textos/*.example.txt
+data/novidades.json
 /src/scripts
 /old
 /.Trash-1000
