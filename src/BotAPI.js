@@ -64,6 +64,7 @@ const { registerGamesRoutes } = require("./BotAPI/routes/gamesRoutes");
 const registerEventsRoutes = require("./BotAPI/routes/eventsRoutes");
 const { registerEconomyRoutes } = require("./BotAPI/routes/economyRoutes");
 const { registerAdminRoutes, registerAdminHubRoutes } = require("./BotAPI/routes/adminRoutes");
+const { registerTextosRoutes } = require("./BotAPI/routes/textosRoutes");
 
 /**
  * Servidor API para o ecossistema do bot WhatsApp Ravena
@@ -84,6 +85,8 @@ const { registerAdminRoutes, registerAdminHubRoutes } = require("./BotAPI/routes
  * - src/BotAPI/routes/gamesRoutes.js: Integração de minigames com serviços externos (webhook de colheita do Jardim)
  * - src/BotAPI/routes/economyRoutes.js: Admin da carga do painel da economia (estado, agendamento, anotações)
  * - src/BotAPI/routes/adminRoutes.js: Apoio do painel /admin (links dos outros painéis)
+ * - src/BotAPI/routes/textosRoutes.js: Painel /admin → Avisos & Textos (textos de data/textos
+ *   e novidades do menu, exibidas no !cmd logo após o cmd_header)
  */
 class BotAPI {
 	static instance = null;
@@ -414,6 +417,7 @@ class BotAPI {
 		registerEconomyRoutes(this);
 		registerAdminRoutes(this);
 		registerAdminHubRoutes(this);
+		registerTextosRoutes(this);
 		registerAccountRoutes(this);
 		registerHubRoutes(this);
 

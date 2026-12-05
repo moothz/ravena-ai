@@ -7,6 +7,7 @@ const Database = require("../utils/Database");
 const ReturnMessage = require("../models/ReturnMessage");
 const Command = require("../models/Command");
 const { readTexto } = require("../utils/TextoFile");
+const { NovidadesStore } = require("../services/NovidadesStore");
 const {
 	editInteractiveMenuMessage,
 	getMenuCommandPrefix
@@ -21,6 +22,7 @@ const {
 } = require("./MenuOrder");
 const logger = new Logger("menu-commands");
 const database = Database.getInstance();
+const novidadesStore = new NovidadesStore();
 
 const DB_NAME = "cmd_menu";
 try {
@@ -269,7 +271,17 @@ function getGetToKnowText(bot, prefix, count = 3) {
 async function readMenuHeader() {
 	try {
 		const headerContent = await readTexto(path.join(process.cwd(), "data", "textos"), "cmd_header");
-		return headerContent.trim();
+		let header = headerContent.trim();
+		// Novidades publicadas no /admin (Avisos & Textos): sempre logo após o cabeçalho,
+		// até expirar (padrão 7 dias). Falha na leitura não derruba o menu.
+		try {
+			const ativas = await novidadesStore.listActive();
+			const linhas = ativas.map((n) => String(n.text || "").trim()).filter(Boolean);
+			if (linhas.length) header += `\n\n🆕 *Novidades:*\n${linhas.join("\n")}`;
+		} catch (novErr) {
+			logger.warn("Erro ao ler novidades do menu:", novErr);
+		}
+		return header;
 	} catch (error) {
 		logger.warn("Erro ao ler cabeçalho do menu:", error);
 		return "";
