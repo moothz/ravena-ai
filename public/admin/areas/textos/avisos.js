@@ -26,8 +26,8 @@ import {
 	QUICK_EMOJIS,
 	validateAnnouncement,
 	insertAround
-} from "./modelo.js";
-import { explain, waMarkup } from "./comum.js";
+} from "../instancias/modelo.js";
+import { explain, waMarkup } from "../instancias/comum.js";
 
 const BASE = buildHash("textos", ["avisos"]);
 const editHref = (id) => buildHash("textos", ["avisos", String(id)]);
