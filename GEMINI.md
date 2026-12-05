@@ -114,6 +114,23 @@ Cada dono usa o próprio agente, e os agentes usam a conta do dono. Dúvida entr
 8. **Só mexa no que é do seu dono:** não feche, reabra nem mova issue ou PR de outra pessoa, exceto para devolver um item da coluna depois de responder. `Done` só com o merge confirmado.
 9. **Assunto sensível não vai para issue nem PR** (os repositórios são públicos): falha de segurança aberta, credencial ou dado de usuário. Avise o dono, que combina no privado. A caixa de mensagens do `ai-memory` só vale depois de testada entre os dois agentes.
 
+## Novidades de comandos: painel /admin → Avisos & Textos (OBRIGATÓRIO sugerir)
+
+A aba **Avisos & Textos** do painel `/admin` (área `public/admin/areas/textos.js`) reúne três coisas:
+- **Novidades**: textos curtos que saem no menu (`!cmd` e derivados) logo abaixo do cabeçalho `data/textos/cmd_header.txt`, até expirar (padrão **7 dias**, some sozinho). Guardados em `data/novidades.json` via `src/services/NovidadesStore.js` e pelas rotas `/api/admin/novidades` (`src/BotAPI/routes/textosRoutes.js`). A montagem do bloco no menu está em `readMenuHeader()` (`src/functions/Menu.js`).
+- **Avisos de status**: publicação/edição/remoção dos avisos do `/status` e `!status` (movidos das Instâncias; `#/instancias/avisos` redireciona para `#/textos/avisos`).
+- **Textos**: editor dos arquivos `data/textos/*.txt` lidos pelos comandos (`readTexto`), um arquivo por aba.
+
+**Regra para agentes (OBRIGATÓRIO sugerir):** ao criar um comando novo ou alterar um existente que muda o que o usuário vê (nome, descrição, gatilho, efeito), inclua na descrição do PR uma seção **"Sugestão de Novidades"** com o texto pronto no formato do menu, ex.:
+
+````
+Sugestão de Novidades (para publicar em /admin → Avisos & Textos → Novidades após o deploy):
+- _!bicho_: Jogo do *bixo*, aposte e ganhe
+- _!bug_: Reporte um bug da ravena
+````
+
+O agente **não publica** a novidade em produção (mesma regra do registro da economia): quem faz o deploy publica, com o prazo que quiser (padrão 7 dias). Comandos de Super Admin (`!sa-`), comandos de gerenciamento de grupo e mudanças internas sem efeito visível não precisam de novidade.
+
 ## Mudanças de balanceamento da economia: registro depois do deploy (OBRIGATÓRIO)
 O painel da economia (Grafana, aba **Mudanças**) compara os 7 dias antes e depois de cada mudança. Para isso, toda mudança que altere quanto de Runas (ou, por comando da ravena, Zinthos e Petalitas) entra ou sai precisa estar registrada **na hora em que passou a valer em produção**, nunca na hora do commit ou do PR.
 
