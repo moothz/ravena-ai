@@ -140,6 +140,11 @@ const ICONS = {
 	],
 	externo: [P("M6.5 3H3v10h10V9.5M9 3h4v4M13 3 7.5 8.5")],
 	recarregar: [P("M13 8a5 5 0 1 1-1.5-3.5M13 3v2.5h-2.5")],
+	foto: [
+		["rect", { x: 1.5, y: 4, width: 13, height: 9.5, rx: 1.5 }],
+		["circle", { cx: 8, cy: 8.75, r: 2.5 }],
+		P("M5.5 4 6.5 2.25h3L10.5 4")
+	],
 	grafico: [P("M2.5 13V9M6 13V6M9.5 13V8M13 13V3")],
 	tema: [["circle", { cx: 8, cy: 8, r: 5.5 }], P("M8 2.5v11a5.5 5.5 0 0 0 0-11z")],
 	sair: [P("M9.5 3H13v10H9.5M6.5 5 3.5 8l3 3M3.5 8h7")],
@@ -158,7 +163,7 @@ const ICONS = {
 
 /**
  * Ícone de traço. Nomes: geral, instancias, provedores, logs, banco, eventos, carga, pessoas,
- * mais, externo, recarregar, grafico, tema, sair, busca, novo, fechar, ok, alerta, seta,
+ * mais, externo, recarregar, foto, grafico, tema, sair, busca, novo, fechar, ok, alerta, seta,
  * voltar, moeda. Desconhecido → geral.
  * @param {string} name
  * @returns {SVGSVGElement}

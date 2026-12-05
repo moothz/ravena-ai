@@ -51,6 +51,7 @@ import {
 	listHref,
 	botAction,
 	saveAll,
+	refreshInstancePhoto,
 	getDraft,
 	addNewDraft,
 	peekDraft,
@@ -277,7 +278,29 @@ function renderResumo(root, ctx, bot, draft, isNew) {
 				href: botHref(bot.nome, "pareamento"),
 				"data-key": "pareamento",
 				text: "QR code e reconexão"
-			})
+			}),
+			(() => {
+				const fotos = h("button", {
+					type: "button",
+					class: "btn",
+					"data-key": "atualizar-fotos",
+					title: "Baixa a foto de perfil no WhatsApp e salva no site",
+					onclick: async () => {
+						fotos.disabled = true;
+						try {
+							const msg = await refreshInstancePhoto(bot);
+							out.set("ok", `Foto de ${name}: ${msg || "atualizada"}.`);
+							toast(`Foto de ${name} atualizada`, { kind: "ok" });
+						} catch (err) {
+							out.set("error", err.message);
+						} finally {
+							fotos.disabled = false;
+						}
+					}
+				});
+				fotos.append(icon("foto"), h("span", { text: "Atualizar fotos" }));
+				return fotos;
+			})()
 		);
 	}
 	acts.append(
