@@ -163,6 +163,7 @@ export function formValues(bot) {
 		dataMorte: str(b.dataMorte),
 		aiPersonality: str(b.aiPersonality),
 		msgSuporte: str(b.msgSuporte || b.supportMsg),
+		sobre: str(b.sobre),
 		numeroResponsavel: str(b.numeroResponsavel),
 		grupoLogs: str(b.grupoLogs),
 		grupoAvisos: str(b.grupoAvisos),
@@ -221,6 +222,7 @@ export function applyConfig(bot, values, extras) {
 
 	out.aiPersonality = t("aiPersonality");
 	out.msgSuporte = t("msgSuporte");
+	out.sobre = t("sobre");
 	out.numeroResponsavel = t("numeroResponsavel");
 
 	// A tela antiga só lia o cemitério quando a seção existia no DOM (sempre): vazio → some.

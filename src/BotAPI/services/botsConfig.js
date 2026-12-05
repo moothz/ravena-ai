@@ -87,6 +87,7 @@ function syncLiveBot(liveBot, botConfig) {
 		botConfig.sendJoinInfo !== undefined ? Boolean(botConfig.sendJoinInfo) : true;
 	liveBot.aiPersonality = botConfig.aiPersonality || "";
 	liveBot.supportMsg = botConfig.msgSuporte || botConfig.supportMsg || null;
+	liveBot.sobre = botConfig.sobre || null;
 	liveBot.numeroResponsavel = botConfig.numeroResponsavel || null;
 	if (botConfig.dataNascimento !== undefined) liveBot.dataNascimento = botConfig.dataNascimento;
 	if (botConfig.dataMorte !== undefined) liveBot.dataMorte = botConfig.dataMorte;

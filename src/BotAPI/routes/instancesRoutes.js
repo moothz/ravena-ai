@@ -1,6 +1,7 @@
 const path = require("path");
 const fs = require("fs").promises;
 const { spawn } = require("child_process");
+const axios = require("axios");
 const telemetry = require("../../telemetry");
 const {
 	readBotsConfig,
@@ -65,6 +66,65 @@ function postponePendingCleanup(bot) {
 	if (bot._disconnectTimer) bot._renewInstanceCleanup();
 }
 
+/** Pasta das fotos de perfil servidas pelo Desktop OS (./public é volume vivo: sobrevive a rebuilds). */
+const PROFILE_DIR = path.join(__dirname, "../../../public/os/img/profiles");
+
+/**
+ * Atualiza a foto de perfil de uma instância no site: pede a URL da foto ao whatsgoapi
+ * (via bot.getProfilePictureUrl), baixa os bytes e grava public/os/img/profiles/<botId>.jpg.
+ * Escrita atômica (.tmp + rename) para não servir foto pela metade.
+ */
+async function refreshInstancePhoto(bot) {
+	const getPhotoUrl =
+		typeof bot.getProfilePictureUrl === "function"
+			? bot.getProfilePictureUrl.bind(bot)
+			: bot.client && typeof bot.client.getProfilePictureUrl === "function"
+				? bot.client.getProfilePictureUrl.bind(bot.client)
+				: null;
+	if (!getPhotoUrl) {
+		const err = new Error("O bot não expõe busca de foto de perfil.");
+		err.httpStatus = 400;
+		throw err;
+	}
+
+	const jid = bot.info?.wid?._serialized || bot.phoneNumber;
+	const url = await getPhotoUrl(jid);
+	if (!url) {
+		const err = new Error(
+			"A instância não tem foto de perfil no WhatsApp (ou a privacidade bloqueia)."
+		);
+		err.httpStatus = 409;
+		err.rejectReason = "no_photo";
+		throw err;
+	}
+
+	const photo = await axios.get(url, {
+		responseType: "arraybuffer",
+		timeout: 20000,
+		maxRedirects: 3
+	});
+	const bytes = Buffer.from(photo.data);
+	if (!bytes.length) {
+		const err = new Error("Download da foto terminou vazio.");
+		err.httpStatus = 502;
+		throw err;
+	}
+
+	const safeId = String(bot.id).replace(/[^A-Za-z0-9_-]/g, "");
+	if (!safeId) {
+		const err = new Error("ID da instância não permite um nome de arquivo seguro.");
+		err.httpStatus = 400;
+		throw err;
+	}
+
+	await fs.mkdir(PROFILE_DIR, { recursive: true });
+	const finalPath = path.join(PROFILE_DIR, `${safeId}.jpg`);
+	const tmpPath = `${finalPath}.tmp`;
+	await fs.writeFile(tmpPath, bytes);
+	await fs.rename(tmpPath, finalPath);
+	return bytes.length;
+}
+
 /** Renova o token da página /qrcode (cai junto com a credencial de gerente da instância). */
 function pageTokenFor(api, bot) {
 	return hasManagerCredentials(bot) ? { pageToken: createInstancePageToken(api, bot) } : {};
@@ -121,6 +181,7 @@ function noManagerPage(botId) {
  * - POST /qrcode-config/:botId       - Salva a configuração allowlisted e sincroniza ao vivo
  * - GET  /api/bots                   - Lista instâncias do bots.json enriquecidas com runtime
  * - POST /api/bots                   - Atualiza e persiste bots.json com sincronização ao vivo
+ * - POST /api/bots/:botId/avatar     - Baixa a foto de perfil da instância e salva em public/os/img/profiles
  * - GET  /api/logs                   - Stream SSE de logs do processo do bot (PM2)
  * - GET  /api/stream                 - Stream SSE de eventos gerais e status de serviços
  *
@@ -294,6 +355,52 @@ function registerInstancesRoutes(api) {
 		} catch (e) {
 			api.logger.error(`[API] Error during tryReconnect for bot '${botId}':`, e);
 			res.status(500).json({ status: "error", message: e.message, details: e.stack });
+		}
+	});
+
+	// Atualiza a foto de perfil da instância no site (public/os/img/profiles/<botId>.jpg)
+	app.post("/api/bots/:botId/avatar", ...stateChange, async (req, res) => {
+		const { botId } = req.params;
+		const bot = api.bots.find((b) => b.id === botId);
+		if (!bot) {
+			return res
+				.status(404)
+				.json({ status: "error", message: `Bot com ID '${botId}' não encontrado` });
+		}
+		if (bot.useTelegram || bot.useDiscord) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "non_whatsapp" });
+			return res.status(409).json({
+				status: "error",
+				message: "Só instâncias de WhatsApp têm foto de perfil no WhatsApp."
+			});
+		}
+		if (!bot.isConnected) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "not_connected" });
+			return res.status(409).json({
+				status: "error",
+				message: "A instância precisa estar conectada para buscar a foto."
+			});
+		}
+		try {
+			const bytes = await telemetry.withSpan("instancias avatar.refresh", {}, () =>
+				refreshInstancePhoto(bot)
+			);
+			res.json({
+				status: "ok",
+				message: `Foto de ${bot.id} atualizada (${Math.max(1, Math.round(bytes / 1024))} KB).`,
+				bytes,
+				timestamp: Date.now()
+			});
+		} catch (error) {
+			api.logger.error(`Erro ao atualizar foto do bot '${botId}':`, error);
+			const reason = error.rejectReason || "refresh_failed";
+			if (error.rejectReason) {
+				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": reason });
+			}
+			return res.status(error.httpStatus || 502).json({
+				status: "error",
+				message: error.message || "Falha ao buscar ou salvar a foto."
+			});
 		}
 	});
 

@@ -151,6 +151,16 @@ export async function botAction(bot, path, what) {
 	return r.message;
 }
 
+/** Baixa a foto de perfil da instância no whatsgoapi e salva em public/os/img/profiles/<nome>.jpg. */
+export async function refreshInstancePhoto(bot) {
+	const quem = bot.nomeExibir || bot.nome;
+	return botAction(
+		bot,
+		`/api/bots/${encodeURIComponent(bot.nome)}/avatar`,
+		`atualizar a foto de ${quem}`
+	);
+}
+
 /* ── Rascunhos (sobrevivem à troca de aba; perdem-se ao recarregar a página) ── */
 
 /** nome → { base, values, extras, dirty, isNew } */

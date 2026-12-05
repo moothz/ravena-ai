@@ -323,15 +323,15 @@ document.addEventListener("DOMContentLoaded", () => {
                      class="drive-icon"
                      data-avatar-bot-id="${safeId}"
                      alt=""
-                     width="44" height="44"
+                     width="56" height="56"
                      loading="lazy" decoding="async">
                 <div class="drive-info">
                     <div class="drive-name">
                         <span class="status-dot ${view.statusDotClass}"></span>
                         <span class="drive-name-text">${displayName}</span>
-                        <span class="drive-flags">${renderBotFlags(bot)}</span>
                         ${bot.privado ? '<i class="fas fa-lock" style="font-size: 10px; color: #ff9800; margin-left: 4px;" title="Privada"></i>' : ""}
                     </div>
+                    <span class="drive-flags">${renderBotFlags(bot)}</span>
                     <div class="drive-bar">
                         <div class="drive-bar-fill" style="width: ${view.barWidth}%; background: ${view.barColor};"></div>
                         <span class="drive-bar-text ${view.isOffline ? "bar-text-offline" : ""}">${escapeHtml(view.barText)}</span>
@@ -776,6 +776,16 @@ document.addEventListener("DOMContentLoaded", () => {
                         <div class="detail-card-label">Última Atividade</div>
                         <div class="detail-card-value" style="font-size: 11px;">${escapeHtml(lastSeenText)}</div>
                     </div>
+                    ${
+										bot.sobre
+											? `
+                    <div class="detail-card" style="grid-column: span 2;">
+                        <div class="detail-card-label">Sobre</div>
+                        <div class="detail-card-value" style="font-size: 11px;">${escapeHtml(bot.sobre)}</div>
+                    </div>
+                    `
+											: ""
+									}
                     <div class="detail-card" style="grid-column: span 2;">
                         <div class="detail-card-label">Rate Limit & Throttling</div>
                         <div class="detail-card-value" style="font-size: 11px;">

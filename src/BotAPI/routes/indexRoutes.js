@@ -339,6 +339,20 @@ function registerIndexRoutes(api) {
 		}
 	});
 
+	// Fotos de perfil das ravenas (public/os/img/profiles): revalida via ETag em vez de cachear
+	// por 1 dia como os demais assets, para que "Atualizar fotos" do /admin apareça na hora.
+	// Registrada ANTES do express.static de public/os para ter precedência.
+	app.get("/img/profiles/:file", (req, res) => {
+		const file = path.basename(req.params.file || "");
+		if (!/^[A-Za-z0-9._-]+\.(jpe?g|png|webp|gif)$/i.test(file)) {
+			return res.status(400).end();
+		}
+		res.setHeader("Cache-Control", "no-cache");
+		return res.sendFile(path.join(PUBLIC_DIR, "os", "img", "profiles", file), (err) => {
+			if (err && !res.headersSent) res.status(404).end();
+		});
+	});
+
 	// Entrega da interface Desktop OS como homepage principal (/)
 	app.use(express.static(path.join(PUBLIC_DIR, "os"), STATIC_OPTIONS));
 
@@ -394,6 +408,7 @@ function registerIndexRoutes(api) {
 							comunitario: bot.comunitario ?? false,
 							numeroResponsavel: bot.numeroResponsavel ?? false,
 							supportMsg: bot.supportMsg ?? false,
+							sobre: bot.sobre ?? "",
 							vip: bot.vip ?? false,
 							privado: bot.privado ?? false,
 							throttle: bot.throttler

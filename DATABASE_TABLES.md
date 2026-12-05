@@ -62,6 +62,7 @@ graph TD
         translation_cache["translation-cache.db → translations"]
         video_cache["video_cache.db → cached_videos"]
         cmd_usage["cmd_usage.db → cmd_usage_log"]
+        admin_audit["admin_audit.db → admin_audit_log"]
         cooldowns["cooldowns.db → cooldowns"]
         llm_stats["llm_stats.db → usage_stats"]
         media_stats["media_stats.db → comfy_stats, speech_transcription_stats"]
@@ -332,6 +333,29 @@ Métricas de performance do bot por período.
 
 ---
 
+## 🛡️ admin_audit.db
+
+Auditoria de comandos de admin (gerenciamento `g-*` e super admin `sa-*`), registrada pelo `AdminAuditService` (`src/services/AdminAuditService.js`). Guardar auditoria nunca quebra o comando (gravação fire-and-forget). Retenção de 60 dias: purge no startup e diário apaga registros mais velhos.
+
+### `admin_audit_log`
+
+| Coluna | Tipo | Descrição |
+|---|---|---|
+| `id` | INTEGER PK | Auto-incremento |
+| `timestamp` | INTEGER | Quando a tentativa aconteceu (ms) |
+| `bot_id` | TEXT | Bot que processou o comando |
+| `group_id` | TEXT | Grupo alvo (null em comandos sa em PV) |
+| `command` | TEXT | Nome do comando sem o prefixo `g-`/`sa-` (truncado em 200 chars) |
+| `args` | TEXT | Argumentos crus, truncados em 200 chars |
+| `user_id` | TEXT | Quem tentou usar o comando |
+| `outcome` | TEXT | `allowed` ou `rejected` |
+| `reject_reason` | TEXT | Motivo curto quando `rejected` (`not_admin`, `not_superadmin`, `unknown_command`) |
+| `origin` | TEXT | `group` (digitado no grupo) ou `pv` (via g-manage) |
+
+Índice: `(group_id, timestamp)`. Consulta via `!g-audit [comando]` (só admins do grupo).
+
+---
+
 ## 🎣 fishing.db
 
 Jogo de pesca completo com temporadas por grupo.
@@ -589,6 +613,7 @@ Interações cômicas automáticas do bot.
 | `translation-cache.db` | `translations` | Cache de traduções para não re-chamar a API |
 | `video_cache.db` | `cached_videos` | Cache de downloads de vídeo |
 | `cmd_usage.db` | `cmd_usage_log` | Log de uso de comandos (analytics) |
+| `admin_audit.db` | `admin_audit_log` | Auditoria de comandos de admin (`g-*`/`sa-*`), com retenção de 60 dias (purge diário) |
 | `cooldowns.db` | `cooldowns` | Rate limiting de comandos por usuário/grupo |
 | `command_limits.db` | `command_limit_usage` | Usos de comandos com limite de frequência (janela deslizante; registros fora da janela são apagados a cada uso) |
 | `copa_seguir.db` | `copa_seguindo` | Chats que seguem times da Copa 2026 para notificações em tempo real |

@@ -14,6 +14,7 @@ const { validateRegexFilter } = require("../utils/RegexFilterValidator");
 const GroupMonitoringService = require("../services/GroupMonitoringService");
 const PvSafetyService = require("../services/PvSafetyService");
 const storageService = require("../services/StorageService");
+const AdminAuditService = require("../services/AdminAuditService");
 const telemetry = require("../telemetry");
 const {
 	MIN_INTERACT_COOLDOWN,
@@ -237,6 +238,10 @@ class Management {
 			pausar: {
 				method: "pauseGroup",
 				description: "Pausa/retoma a atividade do bot no grupo"
+			},
+			audit: {
+				method: "showAdminAudit",
+				description: "Mostra os comandos de admin recentes do grupo (auditoria dos últimos 60 dias)"
 			},
 			interagir: {
 				method: "toggleInteraction",
@@ -2326,6 +2331,9 @@ class Management {
 			infoMessage += `*Comandos Sem Prefixo:* ${group.customIgnoresPrefix ? "Sim" : "Não"}\n`;
 			infoMessage += `*Data de Criação:* ${creationDate}\n`;
 			infoMessage += `*Pausado:* ${group.paused ? "Sim" : "Não"}\n`;
+			if (group.paused) {
+				infoMessage += `> ⚠️ *Grupo pausado:* o bot ignora todos os comandos e interações aqui, exceto \`${group.prefix || "!"}g-pausar\`.\n`;
+			}
 			if (group.inviteCode) {
 				infoMessage += `*Link do Grupo:* https://chat.whatsapp.com/${group.inviteCode}\n`;
 			}
@@ -6407,6 +6415,72 @@ class Management {
 	}
 
 	/**
+	 * Aviso destacado de grupo pausado, usado nas respostas de !g-manage e !g-painel.
+	 * @param {Object} group - Dados do grupo
+	 * @returns {string} aviso (vazio se o grupo não estiver pausado)
+	 */
+	buildPausedNotice(group) {
+		if (!group?.paused) return "";
+		const prefix = group.prefix || "!";
+		return `\n\n⚠️ *Atenção: este grupo está pausado.* O bot ignora todos os comandos e interações, exceto \`${prefix}g-pausar\`. Use esse comando para reativar.`;
+	}
+
+	/**
+	 * Mostra os comandos de admin registrados na auditoria do grupo (últimos 60 dias).
+	 * @param {WhatsAppBot} bot - Instância do bot
+	 * @param {Object} message - Dados da mensagem
+	 * @param {Array} args - Argumentos do comando (opcional: filtra por comando)
+	 * @param {Object} group - Dados do grupo
+	 * @returns {Promise<ReturnMessage>} Mensagem de retorno
+	 */
+	async showAdminAudit(bot, message, args, group) {
+		if (!group) {
+			return new ReturnMessage({
+				chatId: message.author,
+				content: "Este comando só pode ser usado em grupos."
+			});
+		}
+
+		const filters = { groupId: group.id, limit: 20 };
+		if (args.length > 0) filters.command = args[0].replace(/^g-/, "").toLowerCase();
+
+		const logs = await AdminAuditService.getInstance().getRecentLogs(filters);
+
+		if (!logs || logs.length === 0) {
+			return new ReturnMessage({
+				chatId: group.id,
+				content: filters.command
+					? `Nenhum registro de auditoria para \`${filters.command}\` neste grupo nos últimos 60 dias.`
+					: "Nenhum comando de admin registrado neste grupo nos últimos 60 dias."
+			});
+		}
+
+		const lines = logs.map((log) => {
+			const when = new Date(log.timestamp).toLocaleString("pt-BR", {
+				timeZone: "America/Sao_Paulo",
+				day: "2-digit",
+				month: "2-digit",
+				hour: "2-digit",
+				minute: "2-digit"
+			});
+			const status = log.outcome === "allowed" ? "✅" : "⛔";
+			const argsPart = log.args ? ` ${log.args}` : "";
+			const reason = log.reject_reason ? ` (${log.reject_reason})` : "";
+			const origin = log.origin === "pv" ? " [pv]" : "";
+			return `${status} ${when} — \`${log.command}${argsPart}\` por ${log.user_id}${reason}${origin}`;
+		});
+
+		const header = filters.command
+			? `*📋 Auditoria de admin — ${filters.command}* (últimos 60 dias)`
+			: "*📋 Auditoria de comandos de admin* (últimos 60 dias)";
+
+		return new ReturnMessage({
+			chatId: group.id,
+			content: `${header}:\n${lines.join("\n")}\n\n_Filtro por comando: \`${group.prefix || "!"}g-audit <comando>\`_`
+		});
+	}
+
+	/**
 	 * Alterna interações automáticas para um grupo
 	 * @param {WhatsAppBot} bot - Instância do bot
 	 * @param {Object} message - Dados da mensagem
@@ -6795,7 +6869,7 @@ class Management {
 			// Envia mensagem para o autor no PV
 			const returnMessagePV = new ReturnMessage({
 				chatId: message.author,
-				content: `🔧 Você agora está gerenciando o grupo: *${group.name}*\nVocê pode usar os comandos de administração aqui no privado para configurar o grupo sem poluí-lo com mensagens de configuração.\n\n🔥Teste também a administração web enviando: \`!g-painel\``
+				content: `🔧 Você agora está gerenciando o grupo: *${group.name}*${this.buildPausedNotice(group)}\nVocê pode usar os comandos de administração aqui no privado para configurar o grupo sem poluí-lo com mensagens de configuração.\n\n🔥Teste também a administração web enviando: \`!g-painel\``
 			});
 
 			// Envia mensagem no grupo
@@ -9106,7 +9180,7 @@ class Management {
 		const returnMessages = [
 			new ReturnMessage({
 				chatId: message.author,
-				content: `Link para gerenciamento do grupo *${targetGroup.name}* criado com sucesso!\n\nAcesse: ${managementLink}\n\nEste link é válido até ${formattedExpiration}.`
+				content: `Link para gerenciamento do grupo *${targetGroup.name}* criado com sucesso!${this.buildPausedNotice(targetGroup)}\n\nAcesse: ${managementLink}\n\nEste link é válido até ${formattedExpiration}.`
 			})
 		];
 
@@ -10864,6 +10938,12 @@ const helper = {
 			cmd: "!g-pausar",
 			desc: "Pausa/retoma a atividade do bot no grupo",
 			usage: ["!g-pausar"],
+			category: "gerenciamento"
+		},
+		{
+			cmd: "!g-audit",
+			desc: "Mostra os comandos de admin recentes do grupo (auditoria dos últimos 60 dias)",
+			usage: ["!g-audit", "!g-audit pausar"],
 			category: "gerenciamento"
 		},
 		{

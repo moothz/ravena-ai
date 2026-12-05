@@ -260,15 +260,15 @@ WindowManager.register('status', {
                      class="drive-icon" 
                      onerror="this.onerror=null;this.src='/android-chrome-192x192.png';" 
                      alt=""
-                     width="44" height="44"
+                     width="56" height="56"
                      loading="lazy" decoding="async">
                 <div class="drive-info">
                     <div class="drive-name">
                         <span class="status-dot ${statusDotClass}"></span>
                         <span class="drive-name-text">${esc(bot.nomeExibir || bot.id)}</span>
-                        <span class="drive-flags">${this.renderBotFlags(bot)}</span>
                         ${bot.privado ? '<i class="fas fa-lock" style="font-size: 10px; color: #ff9800; margin-left: 4px;" title="Privada"></i>' : ''}
                     </div>
+                    <span class="drive-flags">${this.renderBotFlags(bot)}</span>
                     <div class="drive-bar">
                         <div class="drive-bar-fill" style="width: ${isOffline ? 100 : totalPercent}%; background: ${isOffline ? '#2a2a38' : barColor};"></div>
                         <span class="drive-bar-text ${isOffline ? 'bar-text-offline' : ''}">${barText}</span>

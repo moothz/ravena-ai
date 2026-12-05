@@ -43,6 +43,7 @@ import {
 	listHref,
 	botAction,
 	saveAll,
+	refreshInstancePhoto,
 	pendingDrafts,
 	peekDraft
 } from "./comum.js";
@@ -213,9 +214,63 @@ function instRow(b, ctx) {
 	);
 }
 
+/** Percorre as instâncias de WhatsApp ativas e atualiza a foto de perfil de cada uma. */
+async function atualizarFotosDeTodas(btn) {
+	if (btn.disabled) return;
+	let bots;
+	try {
+		bots = (await loadBots()).filter((b) => platformOf(b) === "whatsapp" && isEnabled(b));
+	} catch (err) {
+		toast(`Não foi possível ler as instâncias: ${err.message}`, { kind: "error" });
+		return;
+	}
+	if (!bots.length) {
+		toast("Nenhuma instância de WhatsApp ativa para atualizar.");
+		return;
+	}
+	btn.disabled = true;
+	const label = btn.querySelector(".btn-label");
+	let ok = 0;
+	const fails = [];
+	for (let i = 0; i < bots.length; i++) {
+		const b = bots[i];
+		const quem = b.nomeExibir || b.nome;
+		if (label) label.textContent = `Atualizando… (${i + 1}/${bots.length})`;
+		try {
+			await refreshInstancePhoto(b);
+			ok++;
+		} catch (err) {
+			fails.push(`${quem}: ${err.message}`);
+		}
+	}
+	btn.disabled = false;
+	if (label) label.textContent = "Atualizar fotos";
+	if (!fails.length) {
+		toast(`Fotos atualizadas: ${ok} de ${bots.length}.`, { kind: "ok" });
+		return;
+	}
+	toast(`Fotos atualizadas: ${ok} de ${bots.length}. Falhas — ${fails.join(" · ")}`, {
+		kind: "error"
+	});
+}
+
 export async function renderLista(root, ctx) {
 	const cur = paramsOf(ctx);
+	const fotosBtn = h(
+		"button",
+		{
+			type: "button",
+			class: "btn",
+			"data-key": "atualizar-fotos",
+			"aria-label": "Atualizar fotos das instâncias ativas",
+			title: "Baixa a foto de perfil de cada instância ativa no WhatsApp e salva no site",
+			onclick: (ev) => atualizarFotosDeTodas(ev.currentTarget)
+		},
+		icon("foto"),
+		h("span", { class: "btn-label", text: "Atualizar fotos" })
+	);
 	ctx.head.append(
+		fotosBtn,
 		h(
 			"a",
 			{ class: "btn btn-primary", href: buildHash("instancias", ["nova"]), "data-key": "nova" },
