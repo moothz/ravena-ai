@@ -239,8 +239,8 @@
 }
 
 .drive-icon {
-    width: 44px;
-    height: 44px;
+    width: 56px;
+    height: 56px;
     border-radius: 6px;
     object-fit: cover;
     border: 1px solid var(--status-bright-blue);
@@ -275,10 +275,15 @@
 }
 
 .drive-flags {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 4px;
-    flex-shrink: 0;
+    min-width: 0;
+}
+
+.drive-flags:empty {
+    display: none;
 }
 
 .badge-sem-pv {
