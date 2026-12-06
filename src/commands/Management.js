@@ -799,6 +799,44 @@ class Management {
 	}
 
 	/**
+	 * Extrai o texto de resposta após "<prefixo><comando> <gatilho>" no body da mensagem,
+	 * preservando quebras de linha em chamadas diretas (case-insensitive e tolerante a espaços)
+	 * e caindo no fallback dos args quando o comando é executado via alias.
+	 */
+	extractCommandBodyText(message, commandName, commandTrigger, args, group, logTag) {
+		const fallback = args.slice(1).join(" ");
+		if (
+			message.origin &&
+			typeof message.origin.body === "string" &&
+			message.origin.body.length > 0
+		) {
+			const prefixo = group.prefix ?? "!";
+			const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+			// Ancorado no início para não casar menções ao comando no meio do texto
+			// (ex.: alias criando um comando cuja resposta cita "!g-addCmd <gatilho>").
+			const pattern = new RegExp(
+				`^\\s*${escapeRegex(prefixo)}\\s*${escapeRegex(commandName)}\\s+${escapeRegex(commandTrigger)}(?:\\s+|$)`,
+				"i"
+			);
+			const match = message.origin.body.match(pattern);
+			if (match) {
+				const extracted = message.origin.body.substring(match[0].length).trim();
+				if (extracted) {
+					return extracted;
+				}
+			}
+			// Comando executado via alias (ex.: {cmd-g-addCmd}): o body é a
+			// mensagem original do alias e não começa com o comando real.
+			this.logger.info(
+				`[${logTag}] Comando não encontrado no início do body (execução via alias?); usando os args mesmo.`
+			);
+			return fallback;
+		}
+		this.logger.info(`[${logTag}] Não consegui pegar o body de mensagem, vou usar os args mesmo.`);
+		return fallback;
+	}
+
+	/**
 	 * Adiciona um comando personalizado
 	 * @param {WhatsAppBot} bot - Instância do bot
 	 * @param {Object} message - Dados da mensagem
@@ -830,32 +868,16 @@ class Management {
 		let bodyTexto;
 		if (!quotedMsg) {
 			if (args.length > 1) {
-				// Tem argumetnos, tenta pegar o body pra incluir quebras de linha
-				if (message.origin && message.origin.body) {
-					// Extrai o texto após o comando
-					const prefixo = group.prefix ?? "!";
-					commandTrigger = args[0].trim();
-					const comandoCompleto = `${prefixo}g-addCmd ${commandTrigger}`;
-					const idxComando = message.origin.body.indexOf(comandoCompleto);
-					if (idxComando !== -1) {
-						bodyTexto = message.origin.body.substring(idxComando + comandoCompleto.length).trim();
-					} else {
-						// Comando executado via alias (ex.: {cmd-g-addCmd}): o body é a
-						// mensagem original do alias e não contém "g-addCmd", então o
-						// indexOf falha. Sem a guarda, substring(-1 + len) cortava a
-						// resposta em um deslocamento errado e gravava texto corrompido.
-						this.logger.info(
-							`[addCmd] Comando não encontrado no body (execução via alias?); usando os args mesmo.`
-						);
-						bodyTexto = args.slice(1).join(" ");
-					}
-				} else {
-					this.logger.info(
-						`[addCmd] Não consegui pegar o body de mensagem, vou usar os args mesmo.`
-					);
-					bodyTexto = args.slice(1).join(" ");
-					commandTrigger = args[0].trim();
-				}
+				// Tem argumentos, tenta pegar o body pra incluir quebras de linha
+				commandTrigger = args[0].trim();
+				bodyTexto = this.extractCommandBodyText(
+					message,
+					"g-addCmd",
+					commandTrigger,
+					args,
+					group,
+					"addCmd"
+				);
 			} else {
 				return new ReturnMessage({
 					chatId: group.id,
@@ -1105,30 +1127,16 @@ class Management {
 		let bodyTexto;
 		if (!quotedMsg) {
 			if (args.length > 1) {
-				// Tem argumetnos, tenta pegar o body pra incluir quebras de linha
-				if (message.origin && message.origin.body) {
-					// Extrai o texto após o comando
-					const prefixo = group.prefix ?? "!";
-					commandTrigger = args[0].trim();
-					const comandoCompleto = `${prefixo}g-addCmdReply ${commandTrigger}`;
-					const idxComando = message.origin.body.indexOf(comandoCompleto);
-					if (idxComando !== -1) {
-						bodyTexto = message.origin.body.substring(idxComando + comandoCompleto.length).trim();
-					} else {
-						// Mesmo caso do addCustomCommand: execução via alias não contém
-						// "g-addCmdReply" no body, então usa os args como fallback.
-						this.logger.info(
-							`[addCmdReply] Comando não encontrado no body (execução via alias?); usando os args mesmo.`
-						);
-						bodyTexto = args.slice(1).join(" ");
-					}
-				} else {
-					this.logger.info(
-						`[addCmdReply] Não consegui pegar o body de mensagem, vou usar os args mesmo.`
-					);
-					bodyTexto = args.slice(1).join(" ");
-					commandTrigger = args[0].trim();
-				}
+				// Tem argumentos, tenta pegar o body pra incluir quebras de linha
+				commandTrigger = args[0].trim();
+				bodyTexto = this.extractCommandBodyText(
+					message,
+					"g-addCmdReply",
+					commandTrigger,
+					args,
+					group,
+					"addCmdReply"
+				);
 			} else {
 				return new ReturnMessage({
 					chatId: group.id,
