@@ -836,9 +836,19 @@ class Management {
 					const prefixo = group.prefix ?? "!";
 					commandTrigger = args[0].trim();
 					const comandoCompleto = `${prefixo}g-addCmd ${commandTrigger}`;
-					bodyTexto = message.origin.body
-						.substring(message.origin.body.indexOf(comandoCompleto) + comandoCompleto.length)
-						.trim();
+					const idxComando = message.origin.body.indexOf(comandoCompleto);
+					if (idxComando !== -1) {
+						bodyTexto = message.origin.body.substring(idxComando + comandoCompleto.length).trim();
+					} else {
+						// Comando executado via alias (ex.: {cmd-g-addCmd}): o body é a
+						// mensagem original do alias e não contém "g-addCmd", então o
+						// indexOf falha. Sem a guarda, substring(-1 + len) cortava a
+						// resposta em um deslocamento errado e gravava texto corrompido.
+						this.logger.info(
+							`[addCmd] Comando não encontrado no body (execução via alias?); usando os args mesmo.`
+						);
+						bodyTexto = args.slice(1).join(" ");
+					}
 				} else {
 					this.logger.info(
 						`[addCmd] Não consegui pegar o body de mensagem, vou usar os args mesmo.`
@@ -1101,9 +1111,17 @@ class Management {
 					const prefixo = group.prefix ?? "!";
 					commandTrigger = args[0].trim();
 					const comandoCompleto = `${prefixo}g-addCmdReply ${commandTrigger}`;
-					bodyTexto = message.origin.body
-						.substring(message.origin.body.indexOf(comandoCompleto) + comandoCompleto.length)
-						.trim();
+					const idxComando = message.origin.body.indexOf(comandoCompleto);
+					if (idxComando !== -1) {
+						bodyTexto = message.origin.body.substring(idxComando + comandoCompleto.length).trim();
+					} else {
+						// Mesmo caso do addCustomCommand: execução via alias não contém
+						// "g-addCmdReply" no body, então usa os args como fallback.
+						this.logger.info(
+							`[addCmdReply] Comando não encontrado no body (execução via alias?); usando os args mesmo.`
+						);
+						bodyTexto = args.slice(1).join(" ");
+					}
 				} else {
 					this.logger.info(
 						`[addCmdReply] Não consegui pegar o body de mensagem, vou usar os args mesmo.`
