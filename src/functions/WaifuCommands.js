@@ -10938,15 +10938,24 @@ const helper = {
 };
 
 /**
- * Envia notificação festiva de casamento para personagens lendários no canal de avisos
+ * Acumula casamento LENDÁRIO para o resumo consolidado das 20:00 (BRT).
+ *
+ * Desde a unificação das notificações, casamentos lendários NÃO são mais anunciados
+ * na hora: o evento é registrado no LegendaryMarriageDigestService, que envia um
+ * único resumo com todos os acumulados do dia às 20:00 (ordenado pelo ranking do
+ * personagem, com 💸 nas linhas obtidas via investimento). Soulmates seguem com
+ * notificação imediata (notifySoulmateAchievement).
+ *
+ * Os parameters antigos (customDateStr, customChatId, customMedia) são mantidos apenas
+ * por compatibilidade de assinatura e são ignorados.
  * @param {Object} bot
  * @param {Object} character
  * @param {string} userName
  * @param {string} [customDateStr]
  * @param {string} [customChatId]
- * @param {Object} [customMedia] - Foto gerada do casamento (se disponível)
- * @param {string} [acquisitionType=null] - Tipo de aquisição (ex: "cotas")
- * @returns {Promise<boolean>}
+ * @param {Object} [customMedia]
+ * @param {string} [acquisitionType] - Tipo de aquisição ("cotas", "waifinder")
+ * @returns {Promise<boolean>} true quando o evento foi acumulado
  */
 async function notifySpecialMarriage(
 	bot,
@@ -10962,196 +10971,14 @@ async function notifySpecialMarriage(
 		const rarity = character.rarity || character.baseRarity || "COMMON";
 		if (rarity !== "LEGENDARY") return false;
 
-		const targetChats = [];
-		if (customChatId) {
-			targetChats.push(customChatId);
-		} else if (bot) {
-			if (bot.grupoAnuncios) targetChats.push(bot.grupoAnuncios);
-			if (bot.grupoAvisos && !String(bot.grupoAvisos).includes("newsletter")) {
-				targetChats.push(bot.grupoAvisos);
-			}
-			if (targetChats.length === 0 && bot.grupoLogs) {
-				targetChats.push(bot.grupoLogs);
-			}
-			if (targetChats.length === 0) {
-				if (process.env.GRUPO_ANUNCIOS && process.env.GRUPO_ANUNCIOS.trim()) {
-					targetChats.push(process.env.GRUPO_ANUNCIOS.trim());
-				}
-				if (
-					process.env.GRUPO_AVISOS &&
-					process.env.GRUPO_AVISOS.trim() &&
-					!process.env.GRUPO_AVISOS.includes("newsletter")
-				) {
-					targetChats.push(process.env.GRUPO_AVISOS.trim());
-				}
-			}
-		} else {
-			if (process.env.GRUPO_ANUNCIOS && process.env.GRUPO_ANUNCIOS.trim()) {
-				targetChats.push(process.env.GRUPO_ANUNCIOS.trim());
-			}
-			if (
-				process.env.GRUPO_AVISOS &&
-				process.env.GRUPO_AVISOS.trim() &&
-				!process.env.GRUPO_AVISOS.includes("newsletter")
-			) {
-				targetChats.push(process.env.GRUPO_AVISOS.trim());
-			}
-		}
-
-		// Filtra canais do tipo newsletter (exclusivos para resumos semanais e doações)
-		const validTargetChats = [...new Set(targetChats.filter(Boolean))].filter(
-			(chatId) => !String(chatId).endsWith("@newsletter") && !String(chatId).includes("newsletter")
-		);
-
-		if (validTargetChats.length === 0) {
-			logger.warn(
-				"[notifySpecialMarriage] Nenhum canal/grupo configurado (GRUPO_ANUNCIOS / GRUPO_AVISOS). Envio ignorado."
-			);
-			return false;
-		}
-
-		const dateStr =
-			customDateStr ||
-			new Date().toLocaleDateString("pt-BR", {
-				timeZone: "America/Sao_Paulo"
-			});
-
-		let caption = "";
-		caption += `👑 ✨ *CASAMENTO LENDÁRIO!* ✨ 👑\n\n`;
-		if (acquisitionType === "cotas") {
-			caption += `   📈 *CONQUISTA VIA INVESTIMENTO!* 💖\n`;
-		} else if (acquisitionType === "waifinder") {
-			caption += `   🔥 *CONQUISTA VIA WAIFINDER!* 💖\n`;
-		} else {
-			caption += `   💖 *UNIDOS PELO DESTINO!* 💖\n`;
-		}
-
-		caption += "\n";
-
-		if (acquisitionType === "cotas") {
-			caption += `💜 *${userName}*, com o poder do investimento, selou seu matrimônio com a lenda:\n\n`;
-		} else if (acquisitionType === "waifinder") {
-			caption += `🔥 *${userName}* encontrou o match perfeito no *Waifinder* e selou seu matrimônio com a lenda:\n\n`;
-		} else {
-			caption += `🌌 *${userName}* alcançou o ápice do amor e selou seu matrimônio sagrado com a lenda:\n\n`;
-		}
-		caption += `🌟 *${character.name}* 🌟\n`;
-		//caption += `👑 *Raridade:* LENDÁRIO\n`;
-		if (character.series) {
-			caption += `📺 *Universo:* ${character.series}\n`;
-		}
-		//caption += `📅 *Data da Cerimônia:* ${dateStr}\n`;
-
-		// 1. Prioridade: foto gerada do casamento (passada diretamente ou buscada no disco/SQLite)
-		let imageBase64 = null;
-		if (customMedia && typeof customMedia === "object") {
-			if (customMedia.data && typeof customMedia.data === "string") {
-				imageBase64 = customMedia.data;
-			} else if (customMedia.photoPath) {
-				try {
-					const buf = await fs.readFile(customMedia.photoPath);
-					imageBase64 = buf.toString("base64");
-				} catch (eRead) {
-					logger.debug(`[notifySpecialMarriage] Erro ao ler photoPath: ${eRead.message}`);
-				}
-			}
-		}
-
-		if (!imageBase64 && character.id) {
-			try {
-				const savedPhoto = await getMarriagePhoto(character.id);
-				if (savedPhoto && savedPhoto.exists && savedPhoto.photoPath) {
-					const buf = await fs.readFile(savedPhoto.photoPath);
-					imageBase64 = buf.toString("base64");
-				}
-			} catch (errSaved) {
-				logger.debug(
-					`[notifySpecialMarriage] Foto de casamento salva não encontrada para ${character.id}: ${errSaved.message}`
-				);
-			}
-		}
-
-		// 2. Fallback: usar a foto original do personagem
-		if (!imageBase64 && character.imageUrl) {
-			imageBase64 = await module.exports.downloadImageAsBase64(character.imageUrl);
-		}
-
-		let sentAny = false;
-
-		for (const targetChat of validTargetChats) {
-			try {
-				let retMsg;
-				if (imageBase64) {
-					retMsg = new ReturnMessage({
-						chatId: targetChat,
-						content: {
-							mimetype: "image/jpeg",
-							data: imageBase64,
-							filename: `marriage_${character.id || "waifu"}.jpg`,
-							isMessageMedia: true
-						},
-						options: {
-							caption
-						}
-					});
-				} else {
-					retMsg = new ReturnMessage({
-						chatId: targetChat,
-						content: caption
-					});
-				}
-
-				if (bot && typeof bot.sendReturnMessages === "function") {
-					await bot.sendReturnMessages(retMsg);
-					sentAny = true;
-				} else if (bot && typeof bot.sendMessage === "function") {
-					if (imageBase64) {
-						const media = await bot.createMedia(
-							Buffer.from(imageBase64, "base64"),
-							"image/jpeg",
-							`marriage_${character.id || "waifu"}.jpg`
-						);
-						await bot.sendMessage(targetChat, media, { caption });
-					} else {
-						await bot.sendMessage(targetChat, caption);
-					}
-					sentAny = true;
-				}
-			} catch (errSend) {
-				logger.error(
-					`[notifySpecialMarriage] Erro ao enviar notificação para ${targetChat}:`,
-					errSend
-				);
-			}
-		}
-
-		// Se o casamento lendário ocorreu no Telegram ou Discord, envia também para os canais de avisos do WhatsApp
-		if (bot && (bot.useTelegram || bot.useDiscord)) {
-			try {
-				const waContent = imageBase64
-					? {
-							mimetype: "image/jpeg",
-							data: imageBase64,
-							filename: `marriage_${character.id || "waifu"}.jpg`,
-							isMessageMedia: true
-						}
-					: caption;
-
-				await broadcastToWhatsAppNoticeChannels({
-					content: waContent,
-					options: imageBase64 ? { caption } : {},
-					pinDuration: 260000
-				});
-			} catch (eWa) {
-				logger.error(
-					`[notifySpecialMarriage] Erro ao sincronizar casamento lendário para WhatsApp: ${eWa.message || eWa}`
-				);
-			}
-		}
-
-		return sentAny;
+		const LegendaryMarriageDigestService = require("../services/LegendaryMarriageDigestService");
+		return await LegendaryMarriageDigestService.getInstance().registerMarriage({
+			character,
+			userName,
+			acquisitionType: acquisitionType || null
+		});
 	} catch (err) {
-		logger.error("Erro ao notificar casamento especial:", err);
+		logger.error("Erro ao registrar casamento lendário no resumo consolidado:", err);
 		return false;
 	}
 }

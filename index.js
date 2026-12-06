@@ -340,6 +340,14 @@ async function main() {
 			weeklyDigestService.start();
 		}
 
+		// Inicializa o acumulador de casamentos Lendários (resumo consolidado às 20:00 BRT)
+		const LegendaryMarriageDigestService = require("./src/services/LegendaryMarriageDigestService");
+		const legendaryDigestService = LegendaryMarriageDigestService.getInstance();
+		botInstances.forEach((b) => legendaryDigestService.registerBot(b));
+		if (!disableActivity) {
+			legendaryDigestService.start();
+		}
+
 		// Inicializa serviço de Eventos Programados
 		const ScheduledEventService = require("./src/services/ScheduledEventService");
 		const scheduledEventService = ScheduledEventService.getInstance();
@@ -436,6 +444,11 @@ async function main() {
 		// Para o scheduler de eventos programados
 		try {
 			require("./src/services/ScheduledEventService").getInstance().stop();
+		} catch (_e) {}
+
+		// Para o agendador do resumo de casamentos lendários
+		try {
+			require("./src/services/LegendaryMarriageDigestService").getInstance().stop();
 		} catch (_e) {}
 
 		// Para a carga do painel da economia

@@ -158,6 +158,7 @@ nssm-service.bat
 data/textos/*.txt
 !data/textos/*.example.txt
 data/novidades.json
+data/legendary_marriages.json
 /src/scripts
 /old
 /.Trash-1000

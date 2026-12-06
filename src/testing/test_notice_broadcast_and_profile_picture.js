@@ -114,61 +114,58 @@ async function runTests() {
 		console.log("✓ Broadcast para canais de avisos do WhatsApp validado.");
 	}
 
-	// ─── 3. TESTE: NOTIFICAÇÃO DE CASAMENTO LENDÁRIO VIA TELEGRAM ────────────────
-	console.log("\n[3] Testando WaifuCommands.notifySpecialMarriage via Telegram...");
+	// ─── 3. TESTE: CASAMENTO LENDÁRIO É ACUMULADO PARA O RESUMO DAS 20:00 ───────
+	console.log("\n[3] Testando WaifuCommands.notifySpecialMarriage (acumulação para o resumo)...");
 	{
+		const fs = require("fs");
+		const os = require("os");
+		const path = require("path");
+		const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "notice-broadcast-test-"));
+		const storeFile = path.join(tmpDir, "legendary_marriages.json");
+
+		const LegendaryMarriageDigestService = require("../services/LegendaryMarriageDigestService");
+		const prevInstance = LegendaryMarriageDigestService.instance;
+		LegendaryMarriageDigestService.instance = new LegendaryMarriageDigestService({
+			file: storeFile
+		});
+
 		const tgBot = new FakeBot({
 			id: "tg_ravena",
 			grupoAvisos: "-100123456789"
 		});
 		tgBot.useTelegram = true;
 
-		const waBot = new FakeBot({
-			id: "ravenavip",
-			grupoAvisos: "wa_avisos@g.us"
-		});
-		waBot.isConnected = true;
+		const character = {
+			id: 9999,
+			name: "Makima Suprema",
+			rarity: "LEGENDARY",
+			series: "Chainsaw Man"
+		};
 
-		// Injeta no Database global para testes
-		const Database = require("../utils/Database");
-		const db = Database.getInstance();
-		const oldBots = db.botInstances;
-		db.botInstances = [tgBot, waBot];
+		const sent = await WaifuCommands.notifySpecialMarriage(
+			tgBot,
+			character,
+			"UsuarioTelegram",
+			"02/11/2026",
+			null,
+			{ data: "marriage_img_base64" }
+		);
 
-		try {
-			const character = {
-				id: 9999,
-				name: "Makima Suprema",
-				rarity: "LEGENDARY",
-				series: "Chainsaw Man"
-			};
+		assert.strictEqual(sent, true, "Casamento lendário deve ser acumulado para o resumo");
+		assert.strictEqual(
+			tgBot.capturedMessages.length,
+			0,
+			"Nenhuma mensagem deve ser enviada na hora (resumo consolidado sai às 20:00)"
+		);
 
-			const sent = await WaifuCommands.notifySpecialMarriage(
-				tgBot,
-				character,
-				"UsuarioTelegram",
-				"02/11/2026",
-				null,
-				{ data: "marriage_img_base64" }
-			);
+		const store = JSON.parse(fs.readFileSync(storeFile, "utf8"));
+		const dayKeys = Object.keys(store);
+		assert.strictEqual(dayKeys.length, 1, "Deve haver um balde diário no store");
+		assert.strictEqual(store[dayKeys[0]][0].name, "Makima Suprema");
 
-			assert.strictEqual(sent, true, "Notificação de casamento deve ser enviada");
-
-			// Verifica se o bot do Telegram enviou para o canal do Telegram
-			assert.ok(
-				tgBot.capturedMessages.some((m) => m.chatId === "-100123456789"),
-				"TelegramBot deve enviar para o canal do Telegram"
-			);
-
-			// Verifica se o bot do WhatsApp recebeu o broadcast do casamento ocorrido no Telegram
-			assert.ok(
-				waBot.capturedMessages.some((m) => m.chatId === "wa_avisos@g.us"),
-				"WhatsAppBot deve receber o broadcast do casamento lendário ocorrido no Telegram"
-			);
-			console.log("✓ Casamento lendário originado no Telegram sincronizado para o WhatsApp!");
-		} finally {
-			db.botInstances = oldBots;
-		}
+		LegendaryMarriageDigestService.instance = prevInstance;
+		fs.rmSync(tmpDir, { recursive: true, force: true });
+		console.log("✓ Casamento lendário acumulado no balde diário (sem envio imediato)!");
 	}
 
 	// ─── 4. TESTE: TELEGRAMCLIENT E TELEGRAMBOT GETPROFILEPICTUREURL ─────────────
