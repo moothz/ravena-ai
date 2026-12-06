@@ -5466,11 +5466,54 @@ async function verSoulmates(bot, message) {
 async function listarColecoes(bot, message, args) {
 	const chatId = message.group ?? message.author;
 	const userId = getUserId(message);
-	const query = (args || []).join(" ").trim();
+	const rawQuery = (args || []).join(" ").trim();
+
+	// Filtro opcional dentro da pasta: `!mu-colecoes <pasta> | <termo ou "favoritas">`
+	const sepIdx = rawQuery.indexOf("|");
+	const query = (sepIdx >= 0 ? rawQuery.slice(0, sepIdx) : rawQuery).trim();
+	const filterRaw = sepIdx >= 0 ? rawQuery.slice(sepIdx + 1) : "";
+	const FAVORITE_FILTER_TOKENS = new Set(["favoritas", "favorita", "⭐"]);
+	const filterTokens = filterRaw
+		.toLowerCase()
+		.split(/[\s,]+/)
+		.filter(Boolean);
+	const onlyFavorites = filterTokens.some((t) => FAVORITE_FILTER_TOKENS.has(t));
+	const filterTextTokens = filterTokens.filter((t) => !FAVORITE_FILTER_TOKENS.has(t));
+	const filterText = filterTextTokens.join(" ") || null;
+	const hasFilter = Boolean(filterText || onlyFavorites);
+
+	const matchesCollectionFilter = (char) => {
+		if (!hasFilter) return true;
+		if (onlyFavorites && !char.isFavorite) return false;
+		if (filterText) {
+			const needle = filterText.toLowerCase();
+			const inName = String(char.name || "")
+				.toLowerCase()
+				.includes(needle);
+			const inSeries = String(char.series || "")
+				.toLowerCase()
+				.includes(needle);
+			if (!inName && !inSeries) return false;
+		}
+		return true;
+	};
 
 	try {
+		if (hasFilter && telemetry && typeof telemetry.setAttrs === "function") {
+			telemetry.setAttrs({ "ravena.waifu.collection.filtered": true });
+		}
+
 		const [colsRes, haremRes, userRes] = await Promise.all([
-			api.get(`/user/${userId}/collections`).catch(() => ({ data: { data: [] } })),
+			// API nova filtra os personagens no servidor; a API antiga ignora os params e o filtro
+			// client-side abaixo garante o resultado de qualquer forma
+			api
+				.get(
+					`/user/${userId}/collections`,
+					hasFilter
+						? { params: { q: filterText || undefined, favorite: onlyFavorites ? true : undefined } }
+						: undefined
+				)
+				.catch(() => ({ data: { data: [] } })),
 			api
 				.get(`/harem/${userId}`, {
 					params: { page: 1, limit: 100, sort: "keys" }
@@ -5499,6 +5542,14 @@ async function listarColecoes(bot, message, args) {
 		const mythicChars = Array.from(mythicMap.values());
 
 		if (!query) {
+			if (hasFilter) {
+				return new ReturnMessage({
+					chatId,
+					content:
+						"❌ Para filtrar, informe a pasta: `!mu-colecoes <nome ou número> | <filtro>`\nExemplos: `!mu-colecoes Isekai | rem` ou `!mu-colecoes 2 | favoritas`"
+				});
+			}
+
 			const hasMythics = mythicChars.length > 0;
 			const totalCols = collections.length + (hasMythics ? 1 : 0);
 
@@ -5527,6 +5578,7 @@ async function listarColecoes(bot, message, args) {
 			});
 			text += `\n💡 _Dicas:_\n`;
 			text += `• Ver personagens da pasta: \`!mu-colecoes <nome ou número>\`\n`;
+			text += `• Filtrar na pasta: \`!mu-colecoes <pasta> | <nome/série ou favoritas>\`\n`;
 			text += `• Criar pasta: \`!mu-col-nova <nome>\`\n`;
 			text += `• Adicionar waifu: \`!mu-col-add <pasta> | <personagem>\`\n`;
 			text += `• Remover waifu: \`!mu-col-rem <personagem>\`\n`;
@@ -5577,18 +5629,31 @@ async function listarColecoes(bot, message, args) {
 			});
 		}
 
+		const allChars = selected.characters || [];
+		// Filtro client-side: mantém o comando funcionando mesmo contra APIs antigas
+		// (o filtro server-side é idempotente, então aplicar duas vezes não muda o resultado)
+		const visibleChars = hasFilter ? allChars.filter(matchesCollectionFilter) : allChars;
+		// Total real da pasta: com filtro ativo a API nova devolve `characters` já filtrado,
+		// então a detecção de "pasta vazia" precisa usar o contador, não o array
+		const totalCount = Number(selected.characterCount ?? allChars.length);
+
 		const lock = selected.isPrivate ? " 🔒" : "";
-		let text = `📂 *Coleção: ${selected.name}*${lock} (${selected.characterCount} personagem(ns)):\n`;
+		let text = `📂 *Coleção: ${selected.name}*${lock} `;
+		text += hasFilter
+			? `(exibindo ${visibleChars.length} de ${selected.characterCount} personagem(ns)):\n`
+			: `(${selected.characterCount} personagem(ns)):\n`;
 		if (selected.description) {
 			text += `📝 _${selected.description}_\n\n`;
 		} else {
 			text += `\n`;
 		}
 
-		if (!selected.characters || selected.characters.length === 0) {
+		if (totalCount === 0) {
 			text += `_Esta pasta ainda está vazia!_\n\n💡 Para adicionar uma waifu do seu harém, use:\n\`!mu-col-add ${selected.name} | <personagem>\``;
+		} else if (visibleChars.length === 0) {
+			text += `_Nenhum personagem desta pasta corresponde ao filtro._\n\n💡 _Filtros aceitos:_ parte do **nome** ou da **série**, e \`favoritas\` (só as ⭐).\nExemplo: \`!mu-colecoes ${selected.name} | rem\``;
 		} else {
-			selected.characters.forEach((char, i) => {
+			visibleChars.forEach((char, i) => {
 				const isCharMythic = Boolean(
 					selected.isMythicCol ||
 					char.isMythic ||
@@ -5617,6 +5682,7 @@ async function listarColecoes(bot, message, args) {
 
 			if (!selected.isMythicCol) {
 				text += `\n💡 _Dicas:_\n`;
+				text += `• Filtrar personagens: \`!mu-colecoes ${selected.name} | <nome/série ou favoritas>\`\n`;
 				text += `• Adicionar waifu: \`!mu-col-add ${selected.name} | <personagem>\`\n`;
 				text += `• Remover da pasta: \`!mu-col-rem <personagem>\`\n`;
 				text += `• Apagar pasta: \`!mu-col-del ${selected.name}\``;
@@ -8113,7 +8179,7 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-soulmates\` (aliases: \`!mu-sm\`, \`!mu-almas\`) — Lista seus parceiros com 10+ chaves.\n\n`;
 
 	text += `📁 *Coleções (Pastas):*\n`;
-	text += `• \`!mu-colecoes [nome/nº]\` (aliases: \`!mu-colecao\`, \`!mu-cols\`) — Lista suas pastas ou exibe os personagens de uma coleção.\n`;
+	text += `• \`!mu-colecoes [nome/nº] [| filtro]\` (aliases: \`!mu-colecao\`, \`!mu-cols\`) — Lista suas pastas ou exibe os personagens de uma coleção. Filtro aceita parte do nome/série ou \`favoritas\`.\n`;
 	text += `• \`!mu-col-nova <nome>\` (aliases: \`!mu-col-criar\`, \`!mu-col-new\`) — Cria uma nova coleção para organizar o harém (até 100).\n`;
 	text += `• \`!mu-col-del <nome/nº>\` (aliases: \`!mu-col-rm\`) — Apaga uma pasta (personagens voltam ao harém geral).\n`;
 	text += `• \`!mu-col-add <pasta> | <personagem>\` — Move uma waifu do harém para a pasta.\n`;
