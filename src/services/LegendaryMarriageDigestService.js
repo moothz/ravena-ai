@@ -408,29 +408,35 @@ class LegendaryMarriageDigestService {
 				if (!images[i]) continue;
 				const segPath = path.join(workDir, `seg_${String(i).padStart(2, "0")}.mp4`);
 				const imgPath = path.join(workDir, `img_${String(i).padStart(2, "0")}.img`);
-				await fs.writeFile(imgPath, images[i]);
-				await this.runFfmpeg((ff) => {
-					const c = ff.input(imgPath);
-					c.inputOptions(["-loop", "1", "-t", String(SLIDE_DURATION_S)]);
-					c.outputOptions([
-						"-vf",
-						vf,
-						"-c:v",
-						"libx264",
-						"-preset",
-						"veryfast",
-						"-crf",
-						"28",
-						"-pix_fmt",
-						"yuv420p",
-						"-an",
-						"-movflags",
-						"+faststart"
-					]);
-					return c.save(segPath);
-				});
-				segmentPaths.push(segPath);
-				added++;
+				try {
+					await fs.writeFile(imgPath, images[i]);
+					await this.runFfmpeg((ff) => {
+						const c = ff.input(imgPath);
+						c.inputOptions(["-loop", "1", "-t", String(SLIDE_DURATION_S)]);
+						c.outputOptions([
+							"-vf",
+							vf,
+							"-c:v",
+							"libx264",
+							"-preset",
+							"veryfast",
+							"-crf",
+							"28",
+							"-pix_fmt",
+							"yuv420p",
+							"-an",
+							"-movflags",
+							"+faststart"
+						]);
+						return c.save(segPath);
+					});
+					segmentPaths.push(segPath);
+					added++;
+				} catch (errImg) {
+					this.logger.warn(
+						`[generateSlideshow] Pulando imagem inválida (${usable[i]?.name || i}): ${errImg.message}`
+					);
+				}
 			}
 
 			if (added === 0) return null;
@@ -647,7 +653,17 @@ class LegendaryMarriageDigestService {
 				this.logger.info(
 					`[checkSchedule] Horário alvo atingido (${timeStr}). Enviando resumo consolidado...`
 				);
-				this.sendDigest().catch((err) => {
+				(async () => {
+					await this.flushPending();
+					const sent = await this.sendDigest();
+					if (!sent) {
+						const remaining = await this.getPendingKeys();
+						if (remaining.includes(dateKeyOf())) {
+							this.lastSentKey = null;
+						}
+					}
+				})().catch((err) => {
+					this.lastSentKey = null;
 					this.logger.error("[checkSchedule] Erro no envio automático do resumo:", err);
 				});
 			}
