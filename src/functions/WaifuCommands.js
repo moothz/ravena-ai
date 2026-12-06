@@ -5468,23 +5468,54 @@ async function listarColecoes(bot, message, args) {
 	const userId = getUserId(message);
 	const rawQuery = (args || []).join(" ").trim();
 
-	// Filtro opcional dentro da pasta: `!mu-colecoes <pasta> | <termo ou "favoritas">`
+	// Filtro opcional dentro da pasta: `!mu-colecoes <pasta> | <termo, "favoritas" ou raridade>`
 	const sepIdx = rawQuery.indexOf("|");
 	const query = (sepIdx >= 0 ? rawQuery.slice(0, sepIdx) : rawQuery).trim();
 	const filterRaw = sepIdx >= 0 ? rawQuery.slice(sepIdx + 1) : "";
 	const FAVORITE_FILTER_TOKENS = new Set(["favoritas", "favorita", "⭐"]);
+	// Nomes de raridade aceitos como token de filtro (PT/EN, com e sem acento, singular e plural)
+	const RARITY_FILTER_TOKENS = (() => {
+		const map = new Map();
+		const plain = (v) =>
+			String(v)
+				.toLowerCase()
+				.normalize("NFD")
+				.replace(/[\u0300-\u036f]/g, "")
+				.trim();
+		for (const [key, label] of Object.entries(RARITY_LABEL)) {
+			for (const base of [key, label, RARITY_LABEL_PLURAL[key]]) {
+				if (!base) continue;
+				const p = plain(base);
+				map.set(p, key);
+				map.set(`${p}s`, key);
+			}
+		}
+		return map;
+	})();
 	const filterTokens = filterRaw
 		.toLowerCase()
 		.split(/[\s,]+/)
 		.filter(Boolean);
 	const onlyFavorites = filterTokens.some((t) => FAVORITE_FILTER_TOKENS.has(t));
-	const filterTextTokens = filterTokens.filter((t) => !FAVORITE_FILTER_TOKENS.has(t));
+	const rarityTokens = filterTokens.filter(
+		(t) => !FAVORITE_FILTER_TOKENS.has(t) && RARITY_FILTER_TOKENS.has(t)
+	);
+	const rarities = new Set(rarityTokens.map((t) => RARITY_FILTER_TOKENS.get(t)));
+	const filterTextTokens = filterTokens.filter(
+		(t) => !FAVORITE_FILTER_TOKENS.has(t) && !RARITY_FILTER_TOKENS.has(t)
+	);
 	const filterText = filterTextTokens.join(" ") || null;
-	const hasFilter = Boolean(filterText || onlyFavorites);
+	const hasFilter = Boolean(filterText || onlyFavorites || rarities.size > 0);
 
 	const matchesCollectionFilter = (char) => {
 		if (!hasFilter) return true;
 		if (onlyFavorites && !char.isFavorite) return false;
+		if (rarities.size > 0) {
+			const charKey = char.isMythic
+				? "MYTHIC"
+				: normalizeRarityKey(char.rarity || char.baseRarity) || "COMMON";
+			if (!rarities.has(charKey)) return false;
+		}
 		if (filterText) {
 			const needle = filterText.toLowerCase();
 			const inName = String(char.name || "")
@@ -5546,7 +5577,7 @@ async function listarColecoes(bot, message, args) {
 				return new ReturnMessage({
 					chatId,
 					content:
-						"❌ Para filtrar, informe a pasta: `!mu-colecoes <nome ou número> | <filtro>`\nExemplos: `!mu-colecoes Isekai | rem` ou `!mu-colecoes 2 | favoritas`"
+						"❌ Para filtrar, informe a pasta: `!mu-colecoes <nome ou número> | <filtro>`\nExemplos: `!mu-colecoes Isekai | rem`, `!mu-colecoes 2 | favoritas` ou `!mu-colecoes 2 | raro`"
 				});
 			}
 
@@ -5578,7 +5609,7 @@ async function listarColecoes(bot, message, args) {
 			});
 			text += `\n💡 _Dicas:_\n`;
 			text += `• Ver personagens da pasta: \`!mu-colecoes <nome ou número>\`\n`;
-			text += `• Filtrar na pasta: \`!mu-colecoes <pasta> | <nome/série ou favoritas>\`\n`;
+			text += `• Filtrar na pasta: \`!mu-colecoes <pasta> | <nome/série, raridade ou favoritas>\`\n`;
 			text += `• Criar pasta: \`!mu-col-nova <nome>\`\n`;
 			text += `• Adicionar waifu: \`!mu-col-add <pasta> | <personagem>\`\n`;
 			text += `• Remover waifu: \`!mu-col-rem <personagem>\`\n`;
@@ -5651,7 +5682,7 @@ async function listarColecoes(bot, message, args) {
 		if (totalCount === 0) {
 			text += `_Esta pasta ainda está vazia!_\n\n💡 Para adicionar uma waifu do seu harém, use:\n\`!mu-col-add ${selected.name} | <personagem>\``;
 		} else if (visibleChars.length === 0) {
-			text += `_Nenhum personagem desta pasta corresponde ao filtro._\n\n💡 _Filtros aceitos:_ parte do **nome** ou da **série**, e \`favoritas\` (só as ⭐).\nExemplo: \`!mu-colecoes ${selected.name} | rem\``;
+			text += `_Nenhum personagem desta pasta corresponde ao filtro._\n\n💡 _Filtros aceitos:_ parte do **nome** ou da **série**, a **raridade** (\`raro\`, \`épico\`, \`lendário\`...) e \`favoritas\` (só as ⭐).\nExemplo: \`!mu-colecoes ${selected.name} | rem\``;
 		} else {
 			visibleChars.forEach((char, i) => {
 				const isCharMythic = Boolean(
@@ -5682,7 +5713,7 @@ async function listarColecoes(bot, message, args) {
 
 			if (!selected.isMythicCol) {
 				text += `\n💡 _Dicas:_\n`;
-				text += `• Filtrar personagens: \`!mu-colecoes ${selected.name} | <nome/série ou favoritas>\`\n`;
+				text += `• Filtrar personagens: \`!mu-colecoes ${selected.name} | <nome/série, raridade ou favoritas>\`\n`;
 				text += `• Adicionar waifu: \`!mu-col-add ${selected.name} | <personagem>\`\n`;
 				text += `• Remover da pasta: \`!mu-col-rem <personagem>\`\n`;
 				text += `• Apagar pasta: \`!mu-col-del ${selected.name}\``;
@@ -8179,7 +8210,7 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-soulmates\` (aliases: \`!mu-sm\`, \`!mu-almas\`) — Lista seus parceiros com 10+ chaves.\n\n`;
 
 	text += `📁 *Coleções (Pastas):*\n`;
-	text += `• \`!mu-colecoes [nome/nº] [| filtro]\` (aliases: \`!mu-colecao\`, \`!mu-cols\`) — Lista suas pastas ou exibe os personagens de uma coleção. Filtro aceita parte do nome/série ou \`favoritas\`.\n`;
+	text += `• \`!mu-colecoes [nome/nº] [| filtro]\` (aliases: \`!mu-colecao\`, \`!mu-cols\`) — Lista suas pastas ou exibe os personagens de uma coleção. Filtro aceita parte do nome/série, raridade (\`raro\`, \`épico\`...) ou \`favoritas\`.\n`;
 	text += `• \`!mu-col-nova <nome>\` (aliases: \`!mu-col-criar\`, \`!mu-col-new\`) — Cria uma nova coleção para organizar o harém (até 100).\n`;
 	text += `• \`!mu-col-del <nome/nº>\` (aliases: \`!mu-col-rm\`) — Apaga uma pasta (personagens voltam ao harém geral).\n`;
 	text += `• \`!mu-col-add <pasta> | <personagem>\` — Move uma waifu do harém para a pasta.\n`;

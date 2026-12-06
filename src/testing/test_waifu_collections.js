@@ -705,6 +705,61 @@ async function runTests() {
 			`Deveria pedir o nome da pasta, recebido: ${filterNoColContent}`
 		);
 
+		// 12e: filtro por raridade
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgFilterRarity = createMessage({
+			content: "!mu-colecoes Ninja | raro",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgFilterRarity);
+		const capFilterRarity = await waitForCaptured(1);
+		assert.ok(
+			capFilterRarity.length >= 1,
+			"Deveria capturar resposta de !mu-colecoes Ninja | raro"
+		);
+		const filterRarityContent = capFilterRarity[0]?.content || "";
+		assert.ok(
+			filterRarityContent.includes("(exibindo 1 de 3 personagem(ns)):"),
+			`Deveria exibir apenas o raro, recebido: ${filterRarityContent}`
+		);
+		assert.ok(filterRarityContent.includes("Might Guy"), "Deveria listar o raro (RARE)");
+		assert.ok(
+			!filterRarityContent.includes("Naruto Uzumaki"),
+			"Não deveria listar lendário quando o filtro é 'raro'"
+		);
+
+		// 12f: filtro por raridade sem acento e no plural + combinação com favoritas
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgFilterRarityPlural = createMessage({
+			content: "!mu-colecoes Ninja | lendarios",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgFilterRarityPlural);
+		const capFilterRarityPlural = await waitForCaptured(1);
+		assert.ok(
+			capFilterRarityPlural.length >= 1,
+			"Deveria capturar resposta de !mu-colecoes Ninja | lendarios"
+		);
+		const filterRarityPluralContent = capFilterRarityPlural[0]?.content || "";
+		assert.ok(
+			filterRarityPluralContent.includes("(exibindo 1 de 3 personagem(ns)):"),
+			`Deveria exibir apenas o lendário, recebido: ${filterRarityPluralContent}`
+		);
+		assert.ok(
+			filterRarityPluralContent.includes("Naruto Uzumaki"),
+			"Deveria listar o lendário (LEGENDARY) mesmo sem acento e no plural"
+		);
+		assert.ok(
+			!filterRarityPluralContent.includes("Might Guy"),
+			"Não deveria listar o raro quando o filtro é 'lendarios'"
+		);
+
 		console.log("✓ Filtro de personagens dentro da coleção verificado com sucesso!");
 
 		console.log("\n🎉 TODOS OS TESTES PASSARAM COM SUCESSO! 🎉");
