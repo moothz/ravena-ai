@@ -12,6 +12,9 @@ async function runTests() {
 	monitor.threshold = 3;
 	monitor.windowMs = 5000;
 	monitor.cooldownMs = 10000;
+	// Detector esparso desligado nos testes 1-5 (comportamento clássico do monitor)
+	monitor.sparseThreshold = 999;
+	monitor.sparseWindowMs = 60000;
 
 	// Mock do axios.post para interceptar chamadas ao Telegram
 	const sentMessages = [];
@@ -147,6 +150,54 @@ async function runTests() {
 			sentMessages.length,
 			2,
 			"Chats que não são grupos (@g.us) devem ser ignorados"
+		);
+		console.log("  ✓ OK");
+
+		// 6. Detector esparso: drops abaixo do threshold de massa, mas acima do esparso, alertam
+		console.log("Teste 6: Quedas esparsas persistentes disparam alerta...");
+		monitor.sparseThreshold = 2;
+		monitor.recordDrop(
+			fakeBot,
+			makeEvent("120363000000000002@g.us", "5511444444444@s.whatsapp.net")
+		);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.strictEqual(
+			sentMessages.length,
+			2,
+			"1 drop esparso não deve disparar alerta (sparseThreshold=2)"
+		);
+		monitor.recordDrop(
+			fakeBot,
+			makeEvent("120363000000000002@g.us", "5511333333333@s.whatsapp.net")
+		);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.strictEqual(
+			sentMessages.length,
+			3,
+			"2 drops esparsos devem disparar alerta persistente (sparseThreshold=2)"
+		);
+		const sparseAlert = sentMessages[2];
+		assert.ok(
+			sparseAlert.data.text.includes("sender_drop persistente detectado"),
+			"Alerta esparso deve ter título de queda persistente"
+		);
+		assert.ok(
+			sparseAlert.data.text.includes("query-whatsgo.js rav-teste sendText 120363000000000002@g.us"),
+			"Alerta esparso deve conter comando de recuperação"
+		);
+		console.log("  ✓ OK");
+
+		// 7. Detector esparso respeita o cooldown compartilhado
+		console.log("Teste 7: Alerta esparso dentro do cooldown é suprimido...");
+		monitor.recordDrop(
+			fakeBot,
+			makeEvent("120363000000000002@g.us", "5511222222222@s.whatsapp.net")
+		);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.strictEqual(
+			sentMessages.length,
+			3,
+			"Segundo alerta esparso dentro do cooldown deve ser suprimido"
 		);
 		console.log("  ✓ OK");
 

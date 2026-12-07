@@ -1,5 +1,6 @@
 const axios = require("axios");
 const Logger = require("../utils/Logger");
+const telemetry = require("../telemetry");
 
 /**
  * Escapa caracteres HTML para mensagens do Telegram com parse_mode: 'HTML'
@@ -19,8 +20,13 @@ function escapeHtml(str) {
 /**
  * Monitora mensagens indecifráveis do WhatsApp com UnavailableType 'sender_drop'.
  * Quando um grupo sofre dessincronização de SenderKeys, o WhatsApp para de entregar
- * mensagens cifradas para este bot. Este serviço contabiliza os drops em uma janela deslizante
- * e envia um alerta no Telegram com o comando formatado para recuperação rápida.
+ * mensagens cifradas para este bot. Este serviço contabiliza os drops e envia um alerta
+ * no Telegram com o comando formatado para recuperação rápida.
+ *
+ * Dois detectores:
+ * - massa (janela curta, padrão 300s, threshold 15): rajada de drops, dessincronização aguda;
+ * - esparso persistente (janela longa, padrão 24h, threshold 5): quedas lentas que sozinhas
+ *   nunca cruzam o threshold de massa, mas mantêm o grupo mudo por dias.
  */
 class SenderDropMonitor {
 	static instance = null;
@@ -34,12 +40,17 @@ class SenderDropMonitor {
 
 	constructor() {
 		this.logger = new Logger("sender-drop-monitor");
-		this.hits = new Map(); // key -> Array<number (timestamps)>
+		this.hits = new Map(); // key -> Array<number (timestamps)> (janela curta)
+		this.hitsSparse = new Map(); // key -> Array<number (timestamps)> (janela longa)
 		this.lastAlert = new Map(); // key -> number (timestamp)
 
 		this.threshold = parseInt(process.env.SENDER_DROP_ALERT_THRESHOLD, 10) || 15;
 		this.windowMs = (parseInt(process.env.SENDER_DROP_ALERT_WINDOW_SEC, 10) || 300) * 1000;
 		this.cooldownMs = (parseInt(process.env.SENDER_DROP_ALERT_COOLDOWN_SEC, 10) || 3600) * 1000;
+
+		this.sparseThreshold = parseInt(process.env.SENDER_DROP_ALERT_SPARSE_THRESHOLD, 10) || 5;
+		this.sparseWindowMs =
+			(parseInt(process.env.SENDER_DROP_ALERT_SPARSE_WINDOW_SEC, 10) || 86400) * 1000;
 	}
 
 	/**
@@ -63,13 +74,36 @@ class SenderDropMonitor {
 			timestamps.push(now);
 			this.hits.set(key, timestamps);
 
-			const count = timestamps.length;
-			const lastAlertTime = this.lastAlert.get(key) || 0;
-			const shouldAlert = count >= this.threshold && now - lastAlertTime >= this.cooldownMs;
+			// Atualiza janela longa (detector de quedas esparsas persistentes)
+			const sparseTimestamps = (this.hitsSparse.get(key) || []).filter(
+				(ts) => now - ts <= this.sparseWindowMs
+			);
+			sparseTimestamps.push(now);
+			this.hitsSparse.set(key, sparseTimestamps);
 
-			if (shouldAlert) {
+			telemetry.addEvent("sender-drop recorded", {
+				"ravena.sender-drop.count": timestamps.length,
+				"ravena.sender-drop.sparse-count": sparseTimestamps.length
+			});
+
+			const lastAlertTime = this.lastAlert.get(key) || 0;
+			const cooldownOk = now - lastAlertTime >= this.cooldownMs;
+
+			let mode = null;
+			if (timestamps.length >= this.threshold) {
+				mode = "mass";
+			} else if (sparseTimestamps.length >= this.sparseThreshold) {
+				mode = "sparse";
+			}
+
+			if (mode && cooldownOk) {
 				this.lastAlert.set(key, now);
-				this.dispatchAlert(bot, chatId, count).catch((err) => {
+				const dropCount = mode === "mass" ? timestamps.length : sparseTimestamps.length;
+				telemetry.addEvent("sender-drop alert", {
+					"ravena.sender-drop.mode": mode,
+					"ravena.sender-drop.count": dropCount
+				});
+				this.dispatchAlert(bot, chatId, dropCount, mode).catch((err) => {
 					this.logger.error(`[recordDrop] Erro ao despachar alerta para ${key}:`, err);
 				});
 			}
@@ -83,8 +117,9 @@ class SenderDropMonitor {
 	 * @param {Object} bot
 	 * @param {string} chatId
 	 * @param {number} dropCount
+	 * @param {"mass"|"sparse"} mode - qual detector disparou
 	 */
-	async dispatchAlert(bot, chatId, dropCount) {
+	async dispatchAlert(bot, chatId, dropCount, mode = "mass") {
 		const botId = bot?.id || bot?.instanceName || "ravena";
 		const botExibir = bot?.nomeExibir || "";
 
@@ -95,20 +130,22 @@ class SenderDropMonitor {
 			groupName = grp.titulo || grp.name || "";
 		}
 
-		const windowSec = Math.round(this.windowMs / 1000);
+		const isSparse = mode === "sparse";
+		const windowSec = Math.round((isSparse ? this.sparseWindowMs : this.windowMs) / 1000);
+		const windowLabel = windowSec >= 3600 ? `${Math.round(windowSec / 3600)}h` : `${windowSec}s`;
 		const recoveryCmd = `cd whatsgoapi && node query-whatsgo.js ${botId} sendText ${chatId} "teste"`;
 
 		const text =
-			`⚠️ <b>sender_drop em massa detectado</b>\n` +
+			`⚠️ <b>sender_drop ${isSparse ? "persistente" : "em massa"} detectado</b>\n` +
 			`🤖 <b>Bot:</b> <code>${escapeHtml(botId)}</code>${botExibir ? ` (${escapeHtml(botExibir)})` : ""}\n` +
 			`👥 <b>Grupo:</b> ${groupName ? `<b>${escapeHtml(groupName)}</b> ` : ""}<code>${escapeHtml(chatId)}</code>\n` +
-			`📉 <b>Quedas:</b> ${dropCount} mensagens descartadas em ${windowSec}s\n` +
+			`📉 <b>Quedas:</b> ${dropCount} mensagens descartadas em ${windowLabel}\n` +
 			`ℹ️ <i>O bot parou de decifrar mensagens deste grupo (sender-keys desatualizadas).</i>\n\n` +
 			`💡 <b>Para restaurar, execute no host:</b>\n` +
 			`<code>${escapeHtml(recoveryCmd)}</code>`;
 
 		this.logger.warn(
-			`[dispatchAlert] Disparando alerta de sender_drop em massa: ${botId} em ${chatId} (${dropCount} drops)`
+			`[dispatchAlert] Disparando alerta de sender_drop ${isSparse ? "persistente (esparsa)" : "em massa"}: ${botId} em ${chatId} (${dropCount} drops)`
 		);
 
 		return await this.sendTelegram(text);
@@ -139,6 +176,7 @@ class SenderDropMonitor {
 	 */
 	reset() {
 		this.hits.clear();
+		this.hitsSparse.clear();
 		this.lastAlert.clear();
 	}
 }

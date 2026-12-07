@@ -728,12 +728,14 @@ class WhatsAppBotGo {
 			isTempInputFile = true;
 
 			const targetSize = 512;
-			const videoFilter = `scale=${targetSize}:${targetSize}:force_original_aspect_ratio=decrease:flags=lanczos,format=yuva420p,pad=${targetSize}:${targetSize}:(ow-iw)/2:(oh-ih)/2:color=black@0.0`;
+			const videoFilter = `scale=${targetSize}:${targetSize}:force_original_aspect_ratio=decrease:flags=fast_bilinear,format=yuva420p,pad=${targetSize}:${targetSize}:(ow-iw)/2:(oh-ih)/2:color=black@0.0`;
 
 			const ffmpegStart = Date.now();
 			await new Promise((resolve, reject) => {
 				ffmpeg(inputPath)
 					.outputOptions([
+						"-threads",
+						"2",
 						"-vf",
 						videoFilter,
 						"-c:v",
@@ -743,7 +745,7 @@ class WhatsAppBotGo {
 						"-q:v",
 						"80",
 						"-compression_level",
-						"6"
+						"4"
 					])
 					.toFormat("webp")
 					.on("end", () => resolve())
@@ -935,13 +937,13 @@ class WhatsAppBotGo {
 
 			const videoFilter =
 				`fps=${fps},` +
-				`scale=${targetSize}:${targetSize}:force_original_aspect_ratio=decrease:flags=lanczos,` +
+				`scale=${targetSize}:${targetSize}:force_original_aspect_ratio=decrease:flags=fast_bilinear,` +
 				`pad=${targetSize}:${targetSize}:(ow-iw)/2:(oh-ih)/2:color=black@0.0,` +
 				`split[s0][s1];[s0]palettegen=stats_mode=diff:max_colors=250:reserve_transparent=on[p];[s1][p]paletteuse=dither=bayer:alpha_threshold=128`;
 
 			await new Promise((resolve, reject) => {
 				ffmpeg(inputPath)
-					.outputOptions(["-vf", videoFilter, "-loop", "0"])
+					.outputOptions(["-threads", "2", "-vf", videoFilter, "-loop", "0"])
 					.toFormat("gif")
 					.on("end", () => {
 						this.logger.info("[toSquareAnimatedGif] Square animated GIF conversion finished.");
@@ -1064,12 +1066,14 @@ class WhatsAppBotGo {
 			let finalOutputCreated = false;
 			for (let i = 0; i < profiles.length; i++) {
 				const p = profiles[i];
-				const videoFilter = `fps=${p.fps},scale=${targetSize}:${targetSize}:force_original_aspect_ratio=decrease:flags=lanczos,format=yuva420p,pad=${targetSize}:${targetSize}:(ow-iw)/2:(oh-ih)/2:color=black@0.0`;
+				const videoFilter = `fps=${p.fps},scale=${targetSize}:${targetSize}:force_original_aspect_ratio=decrease:flags=fast_bilinear,format=yuva420p,pad=${targetSize}:${targetSize}:(ow-iw)/2:(oh-ih)/2:color=black@0.0`;
 
 				const attemptStart = Date.now();
 				await new Promise((resolve, reject) => {
 					ffmpeg(inputPath)
 						.outputOptions([
+							"-threads",
+							"2",
 							"-vf",
 							videoFilter,
 							"-t",
@@ -1083,7 +1087,7 @@ class WhatsAppBotGo {
 							"-q:v",
 							String(p.qv),
 							"-compression_level",
-							"6",
+							"4",
 							"-preset",
 							"default",
 							"-an"
@@ -1204,8 +1208,10 @@ class WhatsAppBotGo {
 			await new Promise((resolve, reject) => {
 				ffmpeg(inputPath)
 					.outputOptions([
+						"-threads",
+						"2",
 						"-vf",
-						"fps=20,scale=512:-1:flags=lanczos", // Example: 10 fps, 320px width, maintain aspect ratio
+						"fps=20,scale=512:-1:flags=fast_bilinear", // Example: 10 fps, 320px width, maintain aspect ratio
 						"-loop",
 						"0" // 0 for infinite loop, -1 for no loop, N for N loops
 					])
@@ -1300,6 +1306,8 @@ class WhatsAppBotGo {
 					.noAudio()
 					.videoCodec("libx264")
 					.outputOptions([
+						"-threads",
+						"2",
 						"-pix_fmt yuv420p",
 						"-movflags +faststart",
 						"-preset fast",

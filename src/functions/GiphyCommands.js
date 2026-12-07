@@ -259,6 +259,8 @@ async function convertGifToMp4(inputPath) {
 			.noAudio() // Sem áudio
 			.videoCodec("libx264") // Codec de vídeo H.264
 			.outputOptions([
+				"-threads",
+				"2",
 				"-pix_fmt yuv420p", // Formato de pixel compatível
 				"-movflags +faststart", // Otimização para streaming
 				"-preset ultrafast", // Conversão rápida

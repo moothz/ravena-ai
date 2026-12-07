@@ -414,6 +414,8 @@ class LegendaryMarriageDigestService {
 						const c = ff.input(imgPath);
 						c.inputOptions(["-loop", "1", "-t", String(SLIDE_DURATION_S)]);
 						c.outputOptions([
+							"-threads",
+							"2",
 							"-vf",
 							vf,
 							"-c:v",
