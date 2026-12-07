@@ -294,6 +294,18 @@ class CoreRepository {
 			`(group_id TEXT, trigger TEXT, responses TEXT, admin_only INTEGER, active INTEGER, deleted INTEGER, count INTEGER, last_used INTEGER, created_by TEXT, created_at INTEGER, metadata TEXT, json_data TEXT)`
 		);
 
+		// Pastas de comandos personalizados (agrupamento de exibição no !cmd-grupo e no painel)
+		this.mappers.exec(
+			this.CMD_DB,
+			`CREATE TABLE IF NOT EXISTS custom_command_folders (
+				group_id   TEXT NOT NULL,
+				name       TEXT NOT NULL,
+				created_by TEXT,
+				created_at INTEGER,
+				PRIMARY KEY (group_id, name)
+			)`
+		);
+
 		// load_reports.db
 		this.mappers.exec(
 			this.REPORTS_DB,
@@ -640,6 +652,48 @@ class CoreRepository {
 
 	async updateCustomCommand(groupId, command) {
 		return this.saveCustomCommand(groupId, command);
+	}
+
+	async getCmdFolders(groupId) {
+		try {
+			const rows = this.mappers.all(
+				this.CMD_DB,
+				"SELECT name, created_by AS createdBy, created_at AS createdAt FROM custom_command_folders WHERE group_id = ? ORDER BY created_at ASC, name ASC",
+				[groupId]
+			);
+			return rows ?? [];
+		} catch (error) {
+			this.logger.error("Error in getCmdFolders:", error);
+			return [];
+		}
+	}
+
+	async addCmdFolder(groupId, name, createdBy = null) {
+		try {
+			const result = this.mappers.run(
+				this.CMD_DB,
+				"INSERT OR IGNORE INTO custom_command_folders (group_id, name, created_by, created_at) VALUES (?, ?, ?, ?)",
+				[groupId, name, createdBy, Date.now()]
+			);
+			return (result?.changes ?? 0) > 0;
+		} catch (error) {
+			this.logger.error("Error in addCmdFolder:", error);
+			return false;
+		}
+	}
+
+	async deleteCmdFolder(groupId, name) {
+		try {
+			const result = this.mappers.run(
+				this.CMD_DB,
+				"DELETE FROM custom_command_folders WHERE group_id = ? AND name = ?",
+				[groupId, name]
+			);
+			return (result?.changes ?? 0) > 0;
+		} catch (error) {
+			this.logger.error("Error in deleteCmdFolder:", error);
+			return false;
+		}
 	}
 
 	async deleteCustomCommand(groupId, commandStart) {

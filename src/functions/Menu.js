@@ -21,6 +21,12 @@ const {
 	MENU_INITIAL_DESCRIPTIONS,
 	MENU_EXCLUDE_FROM_GETTOKNOW
 } = require("./MenuOrder");
+const {
+	normalizeCmdFolderName,
+	cmdFolderName,
+	cmdFolderOf,
+	groupCustomCommandsByFolder
+} = require("../utils/cmdFolders");
 const logger = new Logger("menu-commands");
 const database = Database.getInstance();
 const novidadesStore = new NovidadesStore();
@@ -1134,7 +1140,114 @@ async function processMenuReaction(bot, message, args, group) {
 }
 
 /**
+ * Formata uma linha de comando personalizado para as listas do !cmd-grupo
+ * @param {Object} cmd - Comando personalizado
+ * @param {string} prefix - Prefixo do grupo/bot
+ * @returns {string}
+ */
+function formatGroupCustomCommand(cmd, prefix) {
+	let cmdText = `• *${prefix}${cmd.startsWith}*`;
+
+	// Adiciona reação se disponível
+	if (cmd.react) {
+		cmdText += ` (${cmd.react})`;
+	} else if (cmd.reactions && cmd.reactions.trigger) {
+		cmdText += ` (${cmd.reactions.trigger})`;
+	}
+
+	// Adiciona contagem de uso, se disponível
+	if (cmd.count) {
+		cmdText += ` [Usado ${cmd.count} vezes]`;
+	}
+
+	// Adiciona informação sobre respostas
+	if (cmd.responses && cmd.responses.length > 0) {
+		cmdText += ` - ${cmd.responses.length} resposta(s)`;
+
+		// Verifica se é envio de todas as respostas
+		if (cmd.sendAllResponses) {
+			cmdText += " (envia todas)";
+		}
+		if (cmd.argPick) {
+			cmdText += " (escolha por número)";
+		}
+	}
+
+	return cmdText;
+}
+
+/**
+ * Ordena comandos personalizados por gatilho
+ * @param {Array<Object>} commands
+ * @returns {Array<Object>}
+ */
+function sortCustomCommandsByName(commands) {
+	return [...commands].sort((a, b) =>
+		(a.startsWith ?? "").localeCompare(b.startsWith ?? "", "pt-BR", { sensitivity: "base" })
+	);
+}
+
+/**
+ * Monta o texto do !cmd-grupo agrupado por pastas (estilo das categorias do menu)
+ * @param {Array<Object>} commands - Comandos personalizados ativos do grupo
+ * @param {Array<Object>} folders - Pastas do grupo (linhas do banco)
+ * @param {string} prefix - Prefixo do grupo/bot
+ * @returns {string}
+ */
+function buildGroupedCustomCommandsText(commands, folders, prefix) {
+	const { groups, root } = groupCustomCommandsByFolder(commands, folders);
+
+	let menuText = "📋 *Comandos Personalizados do Grupo*\n\n";
+
+	let hasSections = false;
+	for (const [name, cmds] of groups) {
+		if (!cmds.length) continue; // pasta vazia não aparece no resumo
+		hasSections = true;
+		menuText += `📁 *${name}*\n`;
+		for (const cmd of sortCustomCommandsByName(cmds)) {
+			menuText += `${formatGroupCustomCommand(cmd, prefix)}\n`;
+		}
+		menuText += "\n";
+	}
+
+	if (root.length) {
+		if (hasSections) menuText += "📄 *Sem pasta*\n";
+		for (const cmd of sortCustomCommandsByName(root)) {
+			menuText += `${formatGroupCustomCommand(cmd, prefix)}\n`;
+		}
+		menuText += "\n";
+	}
+
+	return menuText;
+}
+
+/**
+ * Monta o texto do !cmd-grupo <pasta> (comandos de uma pasta)
+ * @param {Array<Object>} commands - Comandos personalizados ativos do grupo
+ * @param {string} folderName - Nome da pasta (já normalizado)
+ * @param {string} prefix - Prefixo do grupo/bot
+ * @returns {string}
+ */
+function buildFolderCustomCommandsText(commands, folderName, prefix) {
+	const inFolder = commands.filter((cmd) => cmdFolderOf(cmd) === folderName);
+
+	let menuText = `📁 *Comandos da pasta "${folderName}"*\n\n`;
+	if (!inFolder.length) {
+		menuText += `Pasta vazia. Mova um comando com *${prefix}g-cmd-setPasta <comando> ${folderName}*\n`;
+	} else {
+		for (const cmd of sortCustomCommandsByName(inFolder)) {
+			menuText += `${formatGroupCustomCommand(cmd, prefix)}\n`;
+		}
+	}
+	menuText += `\nVer tudo: *${prefix}cmd-grupo*`;
+
+	return menuText;
+}
+
+/**
  * Envia uma lista de comandos personalizados do grupo
+ * Sem argumentos mostra tudo agrupado por pastas; com um argumento
+ * (`!cmd-grupo <pasta>`) mostra só os comandos daquela pasta.
  * @param {WhatsAppBot} bot - Instância do bot
  * @param {Object} message - Dados da mensagem
  * @param {Array} args - Argumentos do comando
@@ -1155,10 +1268,39 @@ async function sendGroupCommandList(bot, message, args, group) {
 
 		logger.debug(`Enviando lista de comandos personalizados para o grupo ${group.id}`);
 
-		// Obtém comandos personalizados para este grupo
+		// Define o prefixo do comando
+		const prefix = group.prefix || bot.prefix;
+
+		// Obtém comandos personalizados e pastas deste grupo
 		const customCommands = (await database.getCustomCommands(group.id)).filter(
 			(cmd) => cmd.active && !cmd.deleted
 		);
+		const folders = await database.getCmdFolders(group.id);
+
+		// `!cmd-grupo <pasta>`: mostra só os comandos da pasta
+		if (args?.length) {
+			const rawQuery = args.join(" ").trim();
+			const folderQuery = normalizeCmdFolderName(rawQuery);
+			const folderExists = folderQuery
+				? folders.some((f) => cmdFolderName(f) === folderQuery)
+				: false;
+			if (!folderQuery || !folderExists) {
+				const names = folders.map((f) => cmdFolderName(f)).filter(Boolean);
+				const label = folderQuery || rawQuery;
+				let content = `Pasta *${label}* não encontrada.`;
+				if (names.length) {
+					content += `\n\nPastas existentes:\n${names.map((n) => `• ${prefix}cmd-grupo ${n}`).join("\n")}`;
+				} else {
+					content += `\n\nEste grupo ainda não tem pastas. Crie uma com *${prefix}g-addPasta <nome>*.`;
+				}
+				return new ReturnMessage({ chatId, content });
+			}
+
+			return new ReturnMessage({
+				chatId,
+				content: buildFolderCustomCommandsText(customCommands, folderQuery, prefix)
+			});
+		}
 
 		// Verifica se existem comandos personalizados
 		if (customCommands.length === 0) {
@@ -1169,59 +1311,21 @@ async function sendGroupCommandList(bot, message, args, group) {
 			});
 		}
 
-		// Define o prefixo do comando
-		const prefix = group.prefix || bot.prefix;
-
-		// Constrói mensagem
-		let menuText = "📋 *Comandos Personalizados do Grupo*\n\n";
-
-		// Ordena comandos por nome
-		const sortedCommands = [...customCommands].sort((a, b) =>
-			a.startsWith.localeCompare(b.startsWith)
-		);
-
-		// Adiciona cada comando personalizado
-		for (const cmd of sortedCommands) {
-			let cmdText = `• *${prefix}${cmd.startsWith}*`;
-
-			// Adiciona reação se disponível
-			if (cmd.react) {
-				cmdText += ` (${cmd.react})`;
-			} else if (cmd.reactions && cmd.reactions.trigger) {
-				cmdText += ` (${cmd.reactions.trigger})`;
-			}
-
-			// Adiciona contagem de uso, se disponível
-			if (cmd.count) {
-				cmdText += ` [Usado ${cmd.count} vezes]`;
-			}
-
-			// Adiciona informação sobre respostas
-			if (cmd.responses && cmd.responses.length > 0) {
-				cmdText += ` - ${cmd.responses.length} resposta(s)`;
-
-				// Verifica se é envio de todas as respostas
-				if (cmd.sendAllResponses) {
-					cmdText += " (envia todas)";
-				}
-				if (cmd.argPick) {
-					cmdText += " (escolha por número)";
-				}
-			}
-
-			menuText += `${cmdText}\n`;
-		}
+		// Constrói mensagem agrupada por pastas
+		const menuText = buildGroupedCustomCommandsText(customCommands, folders, prefix);
 
 		// Adiciona instruções para gerenciamento
-		menuText += "\n*Gerenciamento de Comandos:*\n";
-		menuText += `• Use *${prefix}g-addCmd* respondendo a uma mensagem para criar um novo comando\n`;
-		menuText += `• Use *${prefix}g-addCmdReply* para adicionar mais respostas a um comando\n`;
-		menuText += `• Use *${prefix}g-delCmd* para excluir um comando\n`;
+		let instructions = "\n*Gerenciamento de Comandos:*\n";
+		instructions += `• Use *${prefix}g-addCmd* respondendo a uma mensagem para criar um novo comando\n`;
+		instructions += `• Use *${prefix}g-addCmdReply* para adicionar mais respostas a um comando\n`;
+		instructions += `• Use *${prefix}g-delCmd* para excluir um comando\n`;
+		instructions += `• Use *${prefix}g-addPasta <nome>* para criar uma pasta e *${prefix}g-cmd-setPasta <comando> <pasta>* para mover um comando\n`;
+		instructions += `• Use *${prefix}cmd-grupo <pasta>* para ver só os comandos de uma pasta\n`;
 
 		// Retorna a mensagem com os comandos personalizados
 		return new ReturnMessage({
 			chatId,
-			content: menuText
+			content: menuText + instructions
 		});
 	} catch (error) {
 		logger.error("Erro ao enviar lista de comandos personalizados:", error);
@@ -1538,5 +1642,9 @@ module.exports = {
 	handleMenuCallback,
 	recordSentMenuMessage,
 	buildMenuText,
-	isMenuMessage
+	isMenuMessage,
+	// Exposto para testes das listas de comandos personalizados
+	buildGroupedCustomCommandsText,
+	buildFolderCustomCommandsText,
+	formatGroupCustomCommand
 };

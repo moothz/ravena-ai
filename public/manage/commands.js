@@ -16,6 +16,7 @@ import { parseResponse, joinResponse, chat, renderText, lookup } from "./preview
 import { pickVariable, pickEmoji, pickMedia, insertAtCursor, rememberCursor } from "./pickers.js";
 import { askAi } from "./ai.js";
 import { pickMember, memberId, memberNumber, nickForId } from "./members.js";
+import { groupCustomCommandsByFolder, normalizeCmdFolderName } from "./cmdFolders.js";
 
 const KIND_LABEL = {
 	text: "Texto",
@@ -75,7 +76,13 @@ function cleanTrigger(raw) {
 }
 
 export async function loadCommands() {
-	store.commands = await getJson(`/api/custom-commands/${encodeURIComponent(store.draft.id)}`);
+	const gid = encodeURIComponent(store.draft.id);
+	const [commands, folders] = await Promise.all([
+		getJson(`/api/custom-commands/${gid}`),
+		getJson(`/api/cmd-folders/${gid}`).catch(() => [])
+	]);
+	store.commands = commands;
+	store.folders = folders;
 	return store.commands;
 }
 
@@ -94,6 +101,16 @@ function summary(cmd) {
 				.map((n) => (n instanceof Node ? n.textContent : n))
 				.join("")
 		: "Sem resposta";
+}
+
+function folderHead(label, count) {
+	return h(
+		"div",
+		{ class: "cmd-folder-head" },
+		icon("folder"),
+		h("span", { text: label ?? "Sem pasta" }),
+		h("span", { class: "badge", text: `${count}` })
+	);
 }
 
 function item(cmd, onOpen) {
@@ -146,11 +163,30 @@ export function commandsWidget() {
 			);
 			return;
 		}
-		list.replaceChildren(
-			...(shown.length
-				? shown.map((c) => item(c, open))
-				: [h("p", { class: "empty", text: "Nenhum comando encontrado." })])
-		);
+		if (!shown.length) {
+			list.replaceChildren(h("p", { class: "empty", text: "Nenhum comando encontrado." }));
+			return;
+		}
+
+		const folderNames = (store.folders ?? []).map((f) => f.name);
+		const hasFolders = folderNames.length > 0;
+		if (!hasFolders) {
+			list.replaceChildren(...shown.map((c) => item(c, open)));
+			return;
+		}
+
+		const { groups, root } = groupCustomCommandsByFolder(shown, folderNames);
+		const nodes = [];
+		for (const [name, cmds] of groups) {
+			if (!cmds.length) continue;
+			nodes.push(folderHead(name, cmds.length));
+			nodes.push(...cmds.map((c) => item(c, open)));
+		}
+		if (root.length) {
+			nodes.push(folderHead(null, root.length));
+			nodes.push(...root.map((c) => item(c, open)));
+		}
+		list.replaceChildren(...nodes);
 	};
 
 	const open = (cmd, draft) =>
@@ -182,6 +218,19 @@ export function commandsWidget() {
 					"button",
 					{
 						type: "button",
+						class: "btn",
+						onClick: () =>
+							foldersSheet(() => {
+								loadCommands().then(paint);
+							})
+					},
+					icon("folder"),
+					"Pastas"
+				),
+				h(
+					"button",
+					{
+						type: "button",
 						class: "btn btn-accent",
 						onClick: async () => {
 							const draft = await askAi();
@@ -196,6 +245,137 @@ export function commandsWidget() {
 			list
 		)
 	);
+}
+
+function foldersSheet(onChange) {
+	const gid = encodeURIComponent(store.draft.id);
+	const listBox = h("div", { class: "cmd-list", "aria-live": "polite" });
+
+	const paintList = () => {
+		const folders = store.folders ?? [];
+		if (!folders.length) {
+			listBox.replaceChildren(
+				h("p", {
+					class: "empty",
+					text: "Nenhuma pasta ainda. Crie a primeira abaixo — depois é só escolher a pasta ao salvar um comando."
+				})
+			);
+			return;
+		}
+		listBox.replaceChildren(
+			...folders.map((folder) => {
+				const delHost = h("div", {});
+				delHost.append(
+					h(
+						"button",
+						{
+							type: "button",
+							class: "btn btn-danger btn-icon",
+							"aria-label": `Apagar pasta ${folder.name}`,
+							onClick: () =>
+								confirmInline(delHost, {
+									message: `Apagar a pasta ${folder.name}? Os comandos dela voltam para a lista geral ("Sem pasta").`,
+									confirmLabel: "Apagar",
+									onConfirm: async () => {
+										try {
+											await sendJson(
+												"DELETE",
+												`/api/cmd-folders/${gid}/${encodeURIComponent(folder.name)}`
+											);
+											toast("Pasta apagada. Os comandos voltaram para a lista geral.", "ok");
+											await loadCommands();
+											paintList();
+											onChange();
+										} catch (err) {
+											toast(err.message, "error");
+										}
+									}
+								})
+						},
+						icon("trash")
+					)
+				);
+				return h(
+					"div",
+					{ class: "cmd-item" },
+					h("span", { class: "cmd-trigger", text: folder.name }),
+					delHost
+				);
+			})
+		);
+	};
+
+	const input = h("input", {
+		class: "input",
+		type: "text",
+		maxlength: 30,
+		placeholder: "jogos",
+		autocomplete: "off",
+		"aria-label": "Nome da nova pasta",
+		onKeyDown: (e) => {
+			if (e.key === "Enter") {
+				e.preventDefault();
+				createBtn.click();
+			}
+		}
+	});
+	const createBtn = h(
+		"button",
+		{ type: "button", class: "btn btn-primary" },
+		icon("plus"),
+		"Criar pasta"
+	);
+	createBtn.addEventListener("click", async () => {
+		const name = normalizeCmdFolderName(input.value);
+		if (!name) {
+			toast("Nome inválido: use letras, números, _ ou -, sem espaços.", "error");
+			input.focus();
+			return;
+		}
+		try {
+			const res = await sendJson("POST", `/api/cmd-folders/${gid}`, { name });
+			toast(
+				res?.created === false ? `Pasta ${name} já existe.` : `Pasta ${name} criada.`,
+				res?.created === false ? "info" : "ok"
+			);
+			input.value = "";
+			await loadCommands();
+			paintList();
+			onChange();
+		} catch (err) {
+			toast(err.message, "error");
+		}
+	});
+
+	const body = h(
+		"div",
+		{},
+		h("p", {
+			class: "field-hint",
+			text: "Pastas agrupam os comandos no !cmd-grupo. Escolha a pasta ao criar ou editar um comando."
+		}),
+		listBox,
+		h(
+			"div",
+			{ class: "field" },
+			h("label", { text: "Nova pasta" }),
+			input,
+			h("p", {
+				class: "field-hint",
+				text: "Letras, números, _ ou -, sem espaços (até 30 caracteres)."
+			}),
+			createBtn
+		)
+	);
+
+	const ui = sheet({
+		title: "Pastas de comandos",
+		label: "Pastas de comandos",
+		body,
+		compact: true
+	});
+	paintList();
+	return ui;
 }
 
 function responseCard(state, index, rerender) {
@@ -626,8 +806,6 @@ function openEditor(existing, aiDraft, onSaved) {
 	const cmd = { ...clone(DEFAULTS), ...base };
 	const startResponses = (cmd.responses?.length ? cmd.responses : [""]).map(parseResponse);
 	const state = { responses: startResponses, onChange: () => paintPreview() };
-	const snapshot = () => JSON.stringify([cmd, state.responses.map(joinResponse)]);
-	const initial = snapshot();
 	let previewIndex = 0;
 	let saving = false;
 
@@ -647,6 +825,25 @@ function openEditor(existing, aiDraft, onSaved) {
 		}
 	});
 	const triggerError = h("p", { class: "setting-error", role: "alert", hidden: true });
+
+	const folderInput = h("input", {
+		id: "cmd-folder",
+		class: "input",
+		type: "text",
+		list: "cmd-folder-options",
+		value: cmd.folder || "",
+		maxlength: 30,
+		placeholder: "sem pasta",
+		autocomplete: "off"
+	});
+	const folderOptions = h(
+		"datalist",
+		{ id: "cmd-folder-options" },
+		...(store.folders ?? []).map((f) => h("option", { value: f.name }))
+	);
+	const snapshot = () =>
+		JSON.stringify([cmd, folderInput.value, state.responses.map(joinResponse)]);
+	const initial = snapshot();
 
 	const responsesBox = h("div", { class: "responses" });
 	const previewBox = h("div", { class: "wa", "aria-label": "Prévia no WhatsApp" });
@@ -823,10 +1020,21 @@ function openEditor(existing, aiDraft, onSaved) {
 				responsesBox.querySelector("textarea")?.focus();
 				return;
 			}
+			const folderRaw = (folderInput.value || "").trim();
+			let folder = null;
+			if (folderRaw) {
+				folder = normalizeCmdFolderName(folderRaw);
+				if (!folder) {
+					toast("Nome de pasta inválido: use letras, números, _ ou -, sem espaços.", "error");
+					folderInput.focus();
+					return;
+				}
+			}
 			const payload = {
 				...cmd,
 				startsWith,
 				responses,
+				folder,
 				metadata: existing
 					? existing.metadata
 					: { createdBy: aiDraft ? "Painel Web (IA)" : "Painel Web", createdAt: Date.now() }
@@ -880,7 +1088,18 @@ function openEditor(existing, aiDraft, onSaved) {
 					trigger
 				),
 				h("p", { class: "field-hint", text: "O que as pessoas digitam para chamar o comando." }),
-				triggerError
+				triggerError,
+				folderOptions,
+				h(
+					"div",
+					{ class: "field", style: "margin:12px 0 0" },
+					h("label", { for: "cmd-folder", text: "Pasta" }),
+					folderInput,
+					h("p", {
+						class: "field-hint",
+						text: "Onde o comando aparece no !cmd-grupo. Digite um nome novo para criar a pasta."
+					})
+				)
 			)
 		),
 		h(
