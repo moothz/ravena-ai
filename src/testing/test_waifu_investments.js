@@ -368,7 +368,7 @@ async function runTests() {
 		console.log("✅ [TESTE 6 PASSOU] Casamento instantâneo no roll validado com sucesso!");
 
 		// ─── TESTE 7: Compra de cotas para waifu casada (+1 chave) ───────────────
-		console.log("\n[TESTE 7] Compra de 4 cotas para waifu casada (+1 Chave com 80% OFF)");
+		console.log("\n[TESTE 7] Compra de 4 cotas para waifu casada (+1 Chave com desconto de cônjuge)");
 		WaifuCommands.api.post = async (url, data) => {
 			if (url === "/user/ensure") return { data: { success: true } };
 			if (url === "/market/invest") {
@@ -414,7 +414,7 @@ async function runTests() {
 			"Deve anunciar ganho de chave"
 		);
 		assert(resInvestirCasada.content.includes("2/10"), "Deve mostrar 2/10 chaves");
-		console.log("✅ [TESTE 7 PASSOU] Aquisição de chave com 80% de desconto validada!");
+		console.log("✅ [TESTE 7 PASSOU] Aquisição de chave com desconto de cônjuge validada!");
 
 		// ─── TESTE 8: Divórcio destacando rendimento e Soft Limite ───────────────
 		console.log("\n[TESTE 8] Rendimento do divórcio e Soft Limite diário (!mu-divorciar)");

@@ -9075,7 +9075,8 @@ async function investirWaifuCmd(bot, message, args) {
 			const displayName = await getUserName(message);
 			if (res.keyEarned) {
 				let text = `🔑 *CHAVE ADQUIRIDA COM COTAS!* 🔑\n\n`;
-				text += `💍 Parabéns, ${displayName}! Você completou as 4 cotas da sua esposa *${character.name}* com 80% de desconto!\n`;
+				const keyDiscountText = res.discountPercent ? ` com ${res.discountPercent}% de desconto` : "";
+				text += `💍 Parabéns, ${displayName}! Você completou as 4 cotas da sua esposa *${character.name}*${keyDiscountText}!\n`;
 				text += `🔑 Total de Chaves: *${res.currentKeys}/10*\n`;
 				text += `💰 Valor pago: *${res.cost.toLocaleString("pt-BR")} Zinthos*\n`;
 				text += `💜 Saldo restante: *${res.newBalance.toLocaleString("pt-BR")} Zinthos*\n`;
@@ -9106,7 +9107,9 @@ async function investirWaifuCmd(bot, message, args) {
 
 			let text = `📈 *INVESTIMENTO EM ESPOSA CONFIRMADO!* 📈\n\n`;
 			text += `👤 *${character.name}* — _${character.series}_\n`;
-			text += `💍 *Desconto de Casamento:* 80% OFF\n`;
+			text += res.discountPercent
+				? `💍 *Desconto de Casamento:* ${res.discountPercent}% OFF\n`
+				: `💍 *Desconto de Casamento:* sem desconto neste ciclo\n`;
 			text += `🎫 Cotas adquiridas: *+${res.sharesBought} cota(s)*\n`;
 			text += `📊 Progresso para a Chave ${res.currentKeys + 1}/10: ${progressBar} *${res.totalShares}/4 cotas*\n`;
 			text += `💰 Valor pago: *${res.cost.toLocaleString("pt-BR")} Zinthos*\n`;
@@ -9210,7 +9213,7 @@ async function listarInvestimentosCmd(bot, message) {
 			text += `   📊 Cotas: ${progressBar} *${inv.shares}/4* (${inv.percent}%)\n`;
 			text += `   💎 Zinthos investidos: *${inv.totalZinthosInvested.toLocaleString("pt-BR")} Z*\n`;
 			if (inv.isMarried) {
-				text += `   💍 *Casada (80% OFF)* • Chaves: ${inv.currentKeys}/10\n`;
+				text += `   💍 *Casada${inv.discountPercent ? ` (${inv.discountPercent}% OFF)` : ""}* • Chaves: ${inv.currentKeys}/10\n`;
 				text += `   💰 Próxima cota (+25% chave): *${inv.cotaPriceCurrent.toLocaleString("pt-BR")} Z*\n\n`;
 			} else {
 				text += `   🎯 Bônus de Drop: *+${inv.boostPercent}%* (⚡ Casa instantâneo no roll!)\n`;
@@ -9278,7 +9281,11 @@ async function cotarWaifuCmd(bot, message, args) {
 			text += `💖 *Status:* Sua Alma Gêmea (Soulmate)! (Vínculo Máximo - Cotas Encerradas)\n\n`;
 		} else if (char.isOwner) {
 			text += `💍 *Status:* Casada com você! (Chaves: ${char.currentKeys}/10)\n`;
-			text += `🎁 *Desconto de Cônjuge:* 80% OFF ativo nas cotas!\n\n`;
+			if (pricing.discountPercent) {
+				text += `🎁 *Desconto de Cônjuge:* ${pricing.discountPercent}% OFF ativo nas cotas!\n\n`;
+			} else {
+				text += `🎁 *Desconto de Cônjuge:* sem desconto no próximo ciclo de cotas\n\n`;
+			}
 		} else if (char.isClaimed) {
 			text += `🔒 *Status:* Já casada com *${char.owner?.name || "Outro jogador"}*\n\n`;
 		} else {
@@ -9287,7 +9294,7 @@ async function cotarWaifuCmd(bot, message, args) {
 
 		text += `💰 *Preço Integral (100%):* ${pricing.dynamicPrice.toLocaleString("pt-BR")} Zinthos\n`;
 		if (pricing.discountPercent) {
-			text += `🎫 *Valor por Cota (25%):* ${pricing.cotaPrice.toLocaleString("pt-BR")} Zinthos *(80% OFF!)*\n\n`;
+			text += `🎫 *Valor por Cota (25%):* ${pricing.cotaPrice.toLocaleString("pt-BR")} Zinthos *(${pricing.discountPercent}% OFF!)*\n\n`;
 		} else {
 			text += `🎫 *Valor por Cota (25%):* ${pricing.cotaPrice.toLocaleString("pt-BR")} Zinthos\n\n`;
 		}
@@ -9318,7 +9325,8 @@ async function cotarWaifuCmd(bot, message, args) {
 			const rankPts = soulmateRankPts[char.baseRarity];
 			text += `👑 _Vínculo Soulmate atingido${rankPts ? ` (${rankPts.toLocaleString("pt-BR")} pts no Ranking)` : ""}. Não são necessárias novas cotas._`;
 		} else if (char.isOwner) {
-			text += `💡 _Use \`!mu-investir ${char.id}\` para comprar 1 cota (+25% chave) com 80% OFF_\n`;
+			const ownerCotaHint = pricing.discountPercent ? `, com ${pricing.discountPercent}% OFF` : "";
+			text += `💡 _Use \`!mu-investir ${char.id}\` para comprar 1 cota (+25% chave)${ownerCotaHint}_\n`;
 			text += `💡 _Use \`!mu-investir ${char.id} 4\` para comprar 4 cotas e liberar +1 Chave!_`;
 		} else if (!char.isClaimed) {
 			text += `💡 _Use \`!mu-investir ${char.id}\` para comprar 1 cota de 25%_\n`;
