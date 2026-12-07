@@ -60,7 +60,7 @@ const WHATSAPP_STICKER = {
 	MAX_FILE_SIZE: 490 * 1024, // Limite de segurança (< 500 KB) do WhatsApp (margem p/ metadados EXIF)
 	STATIC_QUALITY: 80, // Qualidade WebP para imagens estáticas
 	ANIMATED_QUALITY: 30, // Qualidade inicial para 18s a 12 FPS
-	COMPRESSION_LEVEL: 6, // Nível de compressão máximo da libwebp (0-6)
+	COMPRESSION_LEVEL: 4, // Equilíbrio velocidade/compressão na libwebp (nível 6 é 3-5x mais lento com ganho mínimo)
 	LONG_COMPRESSION_LEVEL: 4 // Equilíbrio velocidade/compressão em vídeos longos
 };
 
@@ -748,6 +748,8 @@ async function encodeAnimatedWebPWithFallback(
 						await runFfmpeg(
 							[
 								"-y",
+								"-threads",
+								"2",
 								"-t",
 								String(profile.duration),
 								"-c:v",
@@ -2415,6 +2417,8 @@ async function squareStickerCommand(bot, message, args, group, cropType) {
 								ffmpeg(inputPath)
 									.outputOptions([
 										"-y",
+										"-threads",
+										"2",
 										"-an",
 										"-c:v libx264",
 										"-preset veryfast",
