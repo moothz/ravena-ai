@@ -3999,6 +3999,14 @@ class WhatsAppBotGo {
 		try {
 			if (!this.isConnected) throw new Error("Not connected");
 
+			// PVs de usuários LID chegam como número puro, sem domínio. Sem o sufixo,
+			// o quesgoapi normaliza o número com heurísticas próprias (ex.: remoção do
+			// 9 em celulares BR) e o envio falha com "not registered". Reanexar o domínio
+			// aqui evita depender dessa normalização.
+			if (typeof chatId === "string" && /^\d{5,15}$/.test(chatId)) {
+				chatId = `${chatId}@s.whatsapp.net`;
+			}
+
 			if (chatId && chatId.includes("@g.us") && !this.isParticipating(chatId)) {
 				this.logger.warn(
 					`[${this.id}] Ignorando sendMessage para ${chatId}: bot não participa deste grupo.`
