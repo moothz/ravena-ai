@@ -19,6 +19,20 @@ const SIMPLE_ITEMS = ["Anzol de Titânio", "Bolso de Pesca", "Pochete de Iscas"]
 const MEDIUM_ITEMS = ["Calça de Pesca", "Caixa de Iscas"];
 const HIGH_ITEMS = ["Mochilão", "Viveiro Portátil"];
 
+// Teto total de rolls por doação: 9 (base) + até MAX_EXTRA_MAX_ROLLS extras = 200 rolls
+const MAX_ROLLS_CAP = 200;
+const MAX_EXTRA_MAX_ROLLS = MAX_ROLLS_CAP - 9; // 191
+
+/**
+ * Returns the number of extra rolls granted by donations, capped at MAX_EXTRA_MAX_ROLLS
+ * (total ceiling: 9 base + 191 extras = 200 rolls).
+ * @param {number} totalAmount - Donation amount in R$
+ * @returns {number}
+ */
+function extraMaxRollsFromTotal(totalAmount) {
+	return Math.min(Math.floor(Math.max(0, Number(totalAmount) || 0) / 10), MAX_EXTRA_MAX_ROLLS);
+}
+
 /**
  * Cria buff de pesca correspondente a um upgrade
  * @param {string} itemName
@@ -96,7 +110,7 @@ function calculateBonuses(totalAmount) {
 
 	const runas = Math.round(totalAmount * 50); // 50 Runas por R$ 1 doado (moeda global RavenaBank)
 	const mythicSlots = Math.floor(totalAmount / 50); // 1 Slot Mítico a cada R$ 50 doados
-	const extraMaxRolls = Math.floor(totalAmount / 10);
+	const extraMaxRolls = extraMaxRollsFromTotal(totalAmount);
 	const currentMaxRolls = 9 + extraMaxRolls;
 	const rollsPer10 = getRollsPer10Block(currentMaxRolls);
 	const bonusRolls = extraMaxRolls * rollsPer10;
@@ -131,7 +145,7 @@ function calculateBonuses(totalAmount) {
 			donorBadge: "VIP Doador 💎",
 			rarityMultipliers,
 			wishlistMultiplier,
-			extraMaxRolls: Math.floor(totalAmount / 10),
+			extraMaxRolls,
 			bonusRolls,
 			runas,
 			mythicSlots,
@@ -185,9 +199,9 @@ function calculateIncrementalBonuses(totalAmount, previousAmount = 0) {
 	);
 	const deltaRollsBlocks = Math.max(
 		0,
-		Math.floor(totalAmount / 10) - Math.floor(previousAmount / 10)
+		extraMaxRollsFromTotal(totalAmount) - extraMaxRollsFromTotal(previousAmount)
 	);
-	const donorMaxRolls = 9 + Math.floor(previousAmount / 10);
+	const donorMaxRolls = 9 + extraMaxRollsFromTotal(previousAmount);
 	const deltaBonusRolls = deltaRollsBlocks * getRollsPer10Block(donorMaxRolls);
 
 	const renewClaimCooldowns = deltaAmount >= 20;
@@ -450,9 +464,9 @@ async function awardDonorBonuses(
 
 		const deltaRollsBlocks = Math.max(
 			0,
-			Math.floor(totalAmount / 10) - Math.floor(previousRollsAmount / 10)
+			extraMaxRollsFromTotal(totalAmount) - extraMaxRollsFromTotal(previousRollsAmount)
 		);
-		const baseMaxRolls = 9 + Math.floor(previousRollsAmount / 10);
+		const baseMaxRolls = 9 + extraMaxRollsFromTotal(previousRollsAmount);
 		const deltaBonusRolls = deltaRollsBlocks * getRollsPer10Block(baseMaxRolls);
 		delta.deltaBonusRolls = deltaBonusRolls;
 
@@ -781,6 +795,9 @@ module.exports = {
 	SIMPLE_ITEMS,
 	MEDIUM_ITEMS,
 	HIGH_ITEMS,
+	MAX_ROLLS_CAP,
+	MAX_EXTRA_MAX_ROLLS,
+	extraMaxRollsFromTotal,
 	getRollsPer10Block,
 	calculateBonuses,
 	calculateIncrementalBonuses,
