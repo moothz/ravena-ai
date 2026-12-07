@@ -491,6 +491,28 @@ class Database {
 		return this.coreRepo.deleteCustomCommand(groupId, commandStart);
 	}
 
+	// --- Pastas de comandos personalizados ---
+
+	async getCmdFolders(groupId) {
+		return this.coreRepo.getCmdFolders(groupId);
+	}
+	async addCmdFolder(groupId, name, createdBy) {
+		if (this.testMode) {
+			this.logger.debug("[TestMode] addCmdFolder() bloqueado");
+			return true;
+		}
+		this.triggerBackupStart();
+		return this.coreRepo.addCmdFolder(groupId, name, createdBy);
+	}
+	async deleteCmdFolder(groupId, name) {
+		if (this.testMode) {
+			this.logger.debug("[TestMode] deleteCmdFolder() bloqueado");
+			return true;
+		}
+		this.triggerBackupStart();
+		return this.coreRepo.deleteCmdFolder(groupId, name);
+	}
+
 	async getCustomVariables() {
 		if (this.customVariablesCache) {
 			return this.customVariablesCache;

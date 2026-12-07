@@ -835,6 +835,24 @@ a {
 	gap: 8px;
 }
 
+.cmd-folder-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 8px;
+	font: 700 14px var(--font);
+	color: var(--muted);
+}
+
+.cmd-folder-head:first-child {
+	margin-top: 0;
+}
+
+.cmd-folder-head svg {
+	width: 16px;
+	height: 16px;
+}
+
 .cmd-item {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;

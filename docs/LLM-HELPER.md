@@ -859,9 +859,9 @@ Estes comandos e utilitários são carregados dinamicamente e podem ser usados p
 - **`!cmd`**: Exibe o menu principal com todas as categorias e comandos do bot
   - *Categoria:* geral
   - *Uso/Exemplos:* `!cmd`, `!cmd jogos`, `!cmd ia`, `!cmd midia`
-- **`!cmd-grupo`**: Exibe os comandos voltados para o uso no grupo
+- **`!cmd-grupo`**: Exibe os comandos personalizados do grupo agrupados por pastas
   - *Categoria:* geral
-  - *Uso/Exemplos:* `!cmd-grupo`
+  - *Uso/Exemplos:* `!cmd-grupo`, `!cmd-grupo jogos` (só os comandos de uma pasta)
 - **`!cmd-gerenciamento`**: Exibe os comandos de administração e gerenciamento do grupo
   - *Categoria:* geral
   - *Uso/Exemplos:* `!cmd-gerenciamento`
@@ -1809,6 +1809,33 @@ Comandos restritos aos administradores de grupos para moderação, customizaçã
 **Categoria:** custom-cmds
 
 **Exemplo de uso:** `!g-delCmd`
+
+---
+
+#### `!g-addPasta`
+**Descrição:** Cria uma pasta para organizar os comandos personalizados do grupo
+
+**Categoria:** custom-cmds
+
+**Exemplo de uso:** `!g-addPasta jogos`
+
+---
+
+#### `!g-delPasta`
+**Descrição:** Apaga uma pasta de comandos personalizados (os comandos dela voltam para a lista geral)
+
+**Categoria:** custom-cmds
+
+**Exemplo de uso:** `!g-delPasta jogos`
+
+---
+
+#### `!g-cmd-setPasta`
+**Descrição:** Move um comando personalizado para uma pasta (use - para tirar da pasta)
+
+**Categoria:** custom-cmds
+
+**Exemplo de uso:** `!g-cmd-setPasta bomdia jogos`
 
 ---
 

@@ -7,6 +7,7 @@ export const store = {
 	draft: null,
 	session: null,
 	commands: [],
+	folders: [],
 	members: []
 };
 

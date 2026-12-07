@@ -16,6 +16,7 @@ const PvSafetyService = require("../services/PvSafetyService");
 const storageService = require("../services/StorageService");
 const AdminAuditService = require("../services/AdminAuditService");
 const telemetry = require("../telemetry");
+const { normalizeCmdFolderName } = require("../utils/cmdFolders");
 const {
 	MIN_INTERACT_COOLDOWN,
 	MAX_INTERACT_COOLDOWN,
@@ -109,6 +110,21 @@ class Management {
 			delCmd: {
 				method: "deleteCustomCommand",
 				description: "Exclui um comando personalizado"
+			},
+			addPasta: {
+				method: "addCmdFolder",
+				description:
+					"Cria uma pasta para organizar os comandos personalizados (Ex.: !g-addPasta jogos)"
+			},
+			delPasta: {
+				method: "deleteCmdFolder",
+				description:
+					"Apaga uma pasta de comandos personalizados (os comandos dela voltam para a lista geral)"
+			},
+			"cmd-setPasta": {
+				method: "setCmdFolder",
+				description:
+					"Move um comando personalizado para uma pasta (Ex.: !g-cmd-setPasta bomdia jogos; use - para tirar da pasta)"
 			},
 
 			"cmd-enable": {
@@ -1093,6 +1109,213 @@ class Management {
 			options: {
 				mentions // Menciona eles na mensagem de confirmação também
 			}
+		});
+	}
+
+	/**
+	 * Cria uma pasta para agrupar comandos personalizados do grupo
+	 * @param {WhatsAppBot} bot - Instância do bot
+	 * @param {Object} message - Dados da mensagem
+	 * @param {Array} args - Argumentos do comando
+	 * @param {Object} group - Dados do grupo
+	 * @returns {Promise<ReturnMessage>} Mensagem de retorno
+	 */
+	async addCmdFolder(bot, message, args, group) {
+		if (!group) {
+			return new ReturnMessage({
+				chatId: message.author,
+				content: "Este comando só pode ser usado em grupos."
+			});
+		}
+
+		if (args.length === 0) {
+			return new ReturnMessage({
+				chatId: group.id,
+				content:
+					"Por favor, informe o nome da pasta. Exemplo: !g-addPasta jogos\n\nDepois mova um comando com !g-cmd-setPasta <comando> <pasta> (e veja tudo com !cmd-grupo)."
+			});
+		}
+
+		const name = normalizeCmdFolderName(args.join(" "));
+		if (!name) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "invalid_folder_name" });
+			return new ReturnMessage({
+				chatId: group.id,
+				content:
+					"⚠️ Nome de pasta inválido. Use letras, números, _ ou -, sem espaços (até 30 caracteres). Exemplo: !g-addPasta jogos"
+			});
+		}
+
+		const folders = await this.database.getCmdFolders(group.id);
+		if (folders.some((f) => f.name === name)) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "folder_exists" });
+			return new ReturnMessage({
+				chatId: group.id,
+				content: `⚠️ Já existe uma pasta chamada '${name}'.
+
+Pastas atuais:
+${folders.map((f) => `• ${f.name}`).join("\n")}`
+			});
+		}
+
+		const added = await this.database.addCmdFolder(group.id, name, message.author);
+		if (!added) {
+			return new ReturnMessage({
+				chatId: group.id,
+				content: "❌ Não consegui criar a pasta agora. Tenta de novo daqui a pouco."
+			});
+		}
+
+		telemetry.setAttrs({ "ravena.cmdFolder.op": "created" });
+		return new ReturnMessage({
+			chatId: group.id,
+			content:
+				`✅ Pasta *${name}* criada!\n\n` +
+				`Para colocar um comando nela: \`${(group.prefix || "!").trim()}g-cmd-setPasta <comando> ${name}\`\n` +
+				`Para ver os comandos da pasta: \`${(group.prefix || "!").trim()}cmd-grupo ${name}\``
+		});
+	}
+
+	/**
+	 * Apaga uma pasta de comandos personalizados (os comandos voltam para a lista geral)
+	 * @param {WhatsAppBot} bot - Instância do bot
+	 * @param {Object} message - Dados da mensagem
+	 * @param {Array} args - Argumentos do comando
+	 * @param {Object} group - Dados do grupo
+	 * @returns {Promise<ReturnMessage>} Mensagem de retorno
+	 */
+	async deleteCmdFolder(bot, message, args, group) {
+		if (!group) {
+			return new ReturnMessage({
+				chatId: message.author,
+				content: "Este comando só pode ser usado em grupos."
+			});
+		}
+
+		if (args.length === 0) {
+			return new ReturnMessage({
+				chatId: group.id,
+				content: "Por favor, informe a pasta a apagar. Exemplo: !g-delPasta jogos"
+			});
+		}
+
+		const name = normalizeCmdFolderName(args.join(" "));
+		if (!name) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "invalid_folder_name" });
+			return new ReturnMessage({
+				chatId: group.id,
+				content: "⚠️ Nome de pasta inválido. Exemplo: !g-delPasta jogos"
+			});
+		}
+
+		const removed = await this.database.deleteCmdFolder(group.id, name);
+		if (!removed) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "folder_not_found" });
+			const folders = await this.database.getCmdFolders(group.id);
+			const content = folders.length
+				? `Pasta '${name}' não encontrada.\n\nPastas atuais:\n${folders
+						.map((f) => `• ${f.name}`)
+						.join("\n")}`
+				: `Pasta '${name}' não encontrada. Este grupo ainda não tem pastas. Crie uma com !g-addPasta <nome>.`;
+			return new ReturnMessage({
+				chatId: group.id,
+				content
+			});
+		}
+
+		telemetry.setAttrs({ "ravena.cmdFolder.op": "deleted" });
+		return new ReturnMessage({
+			chatId: group.id,
+			content: `✅ Pasta *${name}* apagada. Os comandos dela voltaram para a lista geral (veja com !cmd-grupo).`
+		});
+	}
+
+	/**
+	 * Move um comando personalizado para uma pasta (ou tira da pasta com "-")
+	 * @param {WhatsAppBot} bot - Instância do bot
+	 * @param {Object} message - Dados da mensagem
+	 * @param {Array} args - Argumentos do comando
+	 * @param {Object} group - Dados do grupo
+	 * @returns {Promise<ReturnMessage>} Mensagem de retorno
+	 */
+	async setCmdFolder(bot, message, args, group) {
+		if (!group) {
+			return new ReturnMessage({
+				chatId: message.author,
+				content: "Este comando só pode ser usado em grupos."
+			});
+		}
+
+		if (args.length < 2) {
+			return new ReturnMessage({
+				chatId: group.id,
+				content:
+					"Por favor, informe o comando e a pasta. Exemplo: !g-cmd-setPasta bomdia jogos\n\nPara tirar um comando da pasta, use - no lugar do nome: !g-cmd-setPasta bomdia -"
+			});
+		}
+
+		const commandTrigger = args[0].trim().toLowerCase();
+		const folderArg = args[1].trim().toLowerCase();
+
+		const commands = await this.database.getCustomCommands(group.id);
+		const command = commands.find(
+			(cmd) => cmd.startsWith?.trim().toLowerCase() === commandTrigger && !cmd.deleted
+		);
+
+		if (!command) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "command_not_found" });
+			return new ReturnMessage({
+				chatId: group.id,
+				content: `Comando personalizado '${commandTrigger}' não encontrado.`
+			});
+		}
+
+		let folderName = null;
+		let op = "cleared";
+
+		if (folderArg !== "-" && folderArg !== "sem" && folderArg !== "nenhuma") {
+			const normalized = normalizeCmdFolderName(folderArg);
+			if (!normalized) {
+				telemetry.setAttrs({
+					"app.outcome": "rejected",
+					"app.reject.reason": "invalid_folder_name"
+				});
+				return new ReturnMessage({
+					chatId: group.id,
+					content:
+						"⚠️ Nome de pasta inválido. Use letras, números, _ ou -, sem espaços (até 30 caracteres). Para tirar da pasta, use - : !g-cmd-setPasta <comando> -"
+				});
+			}
+
+			const folders = await this.database.getCmdFolders(group.id);
+			if (!folders.some((f) => f.name === normalized)) {
+				telemetry.setAttrs({
+					"app.outcome": "rejected",
+					"app.reject.reason": "folder_not_found"
+				});
+				return new ReturnMessage({
+					chatId: group.id,
+					content: `Pasta '${normalized}' não encontrada. Crie antes com !g-addPasta ${normalized}.`
+				});
+			}
+
+			// Se a pasta já existia em outro lugar com caixa diferente, alinha
+			folderName = normalized;
+			op = "moved";
+		}
+
+		command.folder = folderName;
+		await this.database.updateCustomCommand(group.id, command);
+
+		this.database.clearCache(`commands:${group.id}`);
+		await bot.eventHandler.commandHandler.loadCustomCommandsForGroup(group.id);
+
+		telemetry.setAttrs({ "ravena.cmdFolder.op": op });
+		return new ReturnMessage({
+			chatId: group.id,
+			content: folderName
+				? `✅ Comando *${command.startsWith}* agora aparece na pasta *${folderName}* (veja com !cmd-grupo ${folderName}).`
+				: `✅ Comando *${command.startsWith}* voltou para a lista geral (sem pasta).`
 		});
 	}
 
@@ -10792,6 +11015,24 @@ const helper = {
 			cmd: "!g-delCmd",
 			desc: "Exclui um comando personalizado",
 			usage: ["!g-delCmd"],
+			category: "custom-cmds"
+		},
+		{
+			cmd: "!g-addPasta",
+			desc: "Cria uma pasta para organizar os comandos personalizados do grupo",
+			usage: ["!g-addPasta jogos"],
+			category: "custom-cmds"
+		},
+		{
+			cmd: "!g-delPasta",
+			desc: "Apaga uma pasta de comandos personalizados (os comandos voltam para a lista geral)",
+			usage: ["!g-delPasta jogos"],
+			category: "custom-cmds"
+		},
+		{
+			cmd: "!g-cmd-setPasta",
+			desc: "Move um comando personalizado para uma pasta (use - para tirar da pasta)",
+			usage: ["!g-cmd-setPasta bomdia jogos", "!g-cmd-setPasta bomdia -"],
 			category: "custom-cmds"
 		},
 		{

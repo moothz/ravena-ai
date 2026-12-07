@@ -14,6 +14,7 @@ const {
 	addedStreamChannels
 } = require("../../utils/GroupStreams");
 const telemetry = require("../../telemetry");
+const { normalizeCmdFolderName } = require("../../utils/cmdFolders");
 const CommandDraftService = require("../../services/CommandDraftService");
 const { DraftRejected } = CommandDraftService;
 const {
@@ -38,6 +39,9 @@ const {
  * - POST   /api/upload-media                         - Upload de mídia (áudio/vídeo/imagem) para o grupo
  * - GET    /api/custom-commands/:groupId             - Lista comandos personalizados do grupo
  * - POST   /api/custom-commands/:groupId             - Cria um novo comando personalizado
+ * - GET    /api/cmd-folders/:groupId                 - Lista as pastas de comandos personalizados do grupo
+ * - POST   /api/cmd-folders/:groupId                 - Cria uma pasta de comandos personalizados
+ * - DELETE /api/cmd-folders/:groupId/:name           - Apaga uma pasta de comandos personalizados
  * - PUT    /api/custom-commands/:groupId/:trigger    - Atualiza comando personalizado existente
  * - DELETE /api/custom-commands/:groupId/:trigger    - Remove/desativa comando personalizado
  * - GET    /api/custom-commands/:groupId/export-zip  - Exporta comandos e mídias em arquivo ZIP
@@ -1026,6 +1030,18 @@ function registerManagementRoutes(api) {
 				return res.status(400).json({ message: "Gatilho de comando inválido" });
 			}
 
+			// Pasta do comando: valida o nome e garante que a pasta exista
+			if (command.folder) {
+				const folderName = normalizeCmdFolderName(command.folder);
+				if (!folderName) {
+					return res.status(400).json({ message: "Nome de pasta inválido." });
+				}
+				command.folder = folderName;
+				await api.database.addCmdFolder(groupId, folderName, "Painel Web");
+			} else {
+				command.folder = null;
+			}
+
 			await checkGroupLimits(groupId, "commands", { isNew: true });
 			await api.database.saveCustomCommand(groupId, command);
 
@@ -1069,6 +1085,23 @@ function registerManagementRoutes(api) {
 
 			const oldTrigger = decodeURIComponent(trigger);
 			const newTrigger = command.startsWith;
+
+			// Preserva a pasta quando o payload não traz o campo (ex.: importações antigas)
+			if (command.folder === undefined) {
+				const cmds = await api.database.getCustomCommands(groupId);
+				const oldCmd = cmds.find((c) => c.startsWith === oldTrigger);
+				command.folder = oldCmd?.folder ?? null;
+			}
+
+			// Pasta do comando: valida o nome e garante que a pasta exista
+			if (command.folder) {
+				const folderName = normalizeCmdFolderName(command.folder);
+				if (!folderName) {
+					return res.status(400).json({ message: "Nome de pasta inválido." });
+				}
+				command.folder = folderName;
+				await api.database.addCmdFolder(groupId, folderName, "Painel Web");
+			}
 
 			if (oldTrigger !== newTrigger) {
 				const cmds = await api.database.getCustomCommands(groupId);
@@ -1119,6 +1152,85 @@ function registerManagementRoutes(api) {
 			res.json({ success: true });
 		} catch (e) {
 			api.logger.error("Error deleting command:", e);
+			res.status(500).json({ message: "Server error" });
+		}
+	});
+
+	// ==================== Pastas de comandos personalizados ====================
+
+	// GET Pastas de comandos personalizados do grupo
+	app.get("/api/cmd-folders/:groupId", async (req, res) => {
+		const { groupId } = req.params;
+		const { token } = req.query;
+
+		try {
+			const webManagementData = await api.readWebManagementToken(token);
+			if (!webManagementData || webManagementData.groupId !== groupId) {
+				return res.status(401).json({ message: "Unauthorized" });
+			}
+			if (new Date() > new Date(webManagementData.expiresAt)) {
+				return res.status(401).json({ message: "Token expired" });
+			}
+
+			const folders = await api.database.getCmdFolders(groupId);
+			res.json(folders || []);
+		} catch (e) {
+			api.logger.error("Error fetching command folders:", e);
+			res.status(500).json({ message: "Server error" });
+		}
+	});
+
+	// POST Nova pasta de comandos personalizados
+	app.post("/api/cmd-folders/:groupId", api.strictLimiter, async (req, res) => {
+		const { groupId } = req.params;
+		const { token, name } = req.body || {};
+
+		try {
+			const webManagementData = await panelToken(token, groupId);
+			if (!webManagementData || webManagementData.groupId !== groupId) {
+				return res.status(401).json({ message: "Unauthorized" });
+			}
+
+			const folderName = normalizeCmdFolderName(name);
+			if (!folderName) {
+				return res.status(400).json({
+					message:
+						"Nome de pasta inválido. Use letras, números, _ ou -, sem espaços (até 30 caracteres)."
+				});
+			}
+
+			const created = await api.database.addCmdFolder(
+				groupId,
+				folderName,
+				webManagementData.authorName ?? "Painel Web"
+			);
+			res.json({ success: true, created, name: folderName });
+		} catch (e) {
+			api.logger.error("Error creating command folder:", e);
+			res.status(500).json({ message: "Server error" });
+		}
+	});
+
+	// DELETE Pasta de comandos personalizados (os comandos voltam para a lista geral)
+	app.delete("/api/cmd-folders/:groupId/:name", api.strictLimiter, async (req, res) => {
+		const { groupId, name } = req.params;
+		const { token } = req.query;
+
+		try {
+			const webManagementData = await panelToken(token, groupId);
+			if (!webManagementData || webManagementData.groupId !== groupId) {
+				return res.status(401).json({ message: "Unauthorized" });
+			}
+
+			const folderName = normalizeCmdFolderName(decodeURIComponent(name));
+			if (!folderName) {
+				return res.status(400).json({ message: "Nome de pasta inválido." });
+			}
+
+			const removed = await api.database.deleteCmdFolder(groupId, folderName);
+			res.json({ success: true, removed, name: folderName });
+		} catch (e) {
+			api.logger.error("Error deleting command folder:", e);
 			res.status(500).json({ message: "Server error" });
 		}
 	});
