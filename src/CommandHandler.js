@@ -1330,7 +1330,17 @@ class CommandHandler {
 			this.logger.debug(
 				`[${gidDebug}][${message.author}/${message.authorName}] Comando fixo '${command}' '${args.join(" ")}'`
 			);
-			return await this.executeFixedCommand(bot, message, fixedCommand, args, group, silent);
+			return await this.executeFixedCommand(
+				bot,
+				message,
+				fixedCommand,
+				args,
+				group,
+				silent,
+				false,
+				false,
+				options
+			);
 		}
 
 		// Verifica se é um comando personalizado (apenas para mensagens de grupo)
@@ -1631,7 +1641,8 @@ class CommandHandler {
 		group,
 		silent = false,
 		silentReaction = false,
-		isAuto = false
+		isAuto = false,
+		options = {}
 	) {
 		return telemetry.withCommandSpan(
 			`command ${command?.name ?? "unknown"}`,
@@ -1653,7 +1664,8 @@ class CommandHandler {
 					group,
 					silent,
 					silentReaction,
-					isAuto
+					isAuto,
+					options
 				)
 		);
 	}
@@ -1666,7 +1678,8 @@ class CommandHandler {
 		group,
 		silent = false,
 		silentReaction = false,
-		isAuto = false
+		isAuto = false,
+		options = {}
 	) {
 		try {
 			// this.logger.info(
@@ -1824,10 +1837,16 @@ class CommandHandler {
 			}
 
 			// Verifica cooldown
+			// Comandos embutidos ({cmd-...}) são orquestração interna: várias execuções do
+			// mesmo comando na mesma mensagem, com respostas concatenadas, então não devem
+			// consumir nem ser bloqueadas pelo cooldown do usuário.
+			const isEmbeddedRun = options.isEmbedded === true;
 			const isPrivate = !message.group;
 			const groupId = message.group ?? message.author;
 			const userKey = this.getLimitUserKey(bot, message);
-			const cooldownInfo = await this.checkCooldown(command, groupId, bot, userKey, isPrivate);
+			const cooldownInfo = isEmbeddedRun
+				? { inCooldown: false }
+				: await this.checkCooldown(command, groupId, bot, userKey, isPrivate);
 
 			if (cooldownInfo.inCooldown) {
 				this.logger.debug(`Comando ${command.name} em cooldown por mais ${cooldownInfo.timeLeft}s`);
@@ -1859,7 +1878,9 @@ class CommandHandler {
 
 			// Executa método do comando
 			if (typeof command.method === "function") {
-				this.updateCooldown(command, groupId, bot, userKey, isPrivate);
+				if (!isEmbeddedRun) {
+					this.updateCooldown(command, groupId, bot, userKey, isPrivate);
+				}
 				this.recordCommandLimitUsage(commandLimit, message);
 				//this.logger.debug(`Comando ${command.name} tem method, executando`);
 				telemetry.addEvent("command.checks_passed");
