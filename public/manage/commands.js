@@ -333,8 +333,11 @@ function foldersSheet(onChange) {
 			return;
 		}
 		try {
-			await sendJson("POST", `/api/cmd-folders/${gid}`, { name });
-			toast(`Pasta ${name} criada.`, "ok");
+			const res = await sendJson("POST", `/api/cmd-folders/${gid}`, { name });
+			toast(
+				res?.created === false ? `Pasta ${name} já existe.` : `Pasta ${name} criada.`,
+				res?.created === false ? "info" : "ok"
+			);
 			input.value = "";
 			await loadCommands();
 			paintList();
@@ -803,12 +806,6 @@ function openEditor(existing, aiDraft, onSaved) {
 	const cmd = { ...clone(DEFAULTS), ...base };
 	const startResponses = (cmd.responses?.length ? cmd.responses : [""]).map(parseResponse);
 	const state = { responses: startResponses, onChange: () => paintPreview() };
-	const snapshot = () =>
-		JSON.stringify([
-			cmd,
-			typeof folderInput !== "undefined" ? folderInput.value : "",
-			state.responses.map(joinResponse)
-		]);
 	let previewIndex = 0;
 	let saving = false;
 
@@ -844,6 +841,8 @@ function openEditor(existing, aiDraft, onSaved) {
 		{ id: "cmd-folder-options" },
 		...(store.folders ?? []).map((f) => h("option", { value: f.name }))
 	);
+	const snapshot = () =>
+		JSON.stringify([cmd, folderInput.value, state.responses.map(joinResponse)]);
 	const initial = snapshot();
 
 	const responsesBox = h("div", { class: "responses" });

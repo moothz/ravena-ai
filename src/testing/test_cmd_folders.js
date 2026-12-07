@@ -242,6 +242,34 @@ async function runTests() {
 		assert.ok(movido.content.includes("pasta *jogos*"), "move com sucesso");
 		assert.strictEqual(fakeDb.state.commands.find((c) => c.startsWith === "pix").folder, "jogos");
 
+		// setCmdFolder: aceita gatilho com prefixo (!bomdia)
+		const movidoComPrefixo = await management.setCmdFolder(
+			bot,
+			message,
+			["!bomdia", "jogos"],
+			group
+		);
+		assert.ok(
+			movidoComPrefixo.content.includes("pasta *jogos*"),
+			"remove prefixo do gatilho antes de buscar o comando"
+		);
+		assert.strictEqual(
+			fakeDb.state.commands.find((c) => c.startsWith === "bomdia").folder,
+			"jogos"
+		);
+
+		// setCmdFolder: nome de pasta com espaço é recusado (não trunca para a primeira palavra)
+		const pastaComEspaco = await management.setCmdFolder(
+			bot,
+			message,
+			["pix", "jogos", "extras"],
+			group
+		);
+		assert.ok(
+			pastaComEspaco.content.includes("inválido"),
+			"pasta com múltiplos tokens é recusada como inválida"
+		);
+
 		// setCmdFolder: tira da pasta com "-"
 		const removido = await management.setCmdFolder(bot, message, ["pix", "-"], group);
 		assert.ok(removido.content.includes("sem pasta"), "tira da pasta");

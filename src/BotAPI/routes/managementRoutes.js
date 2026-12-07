@@ -1101,6 +1101,8 @@ function registerManagementRoutes(api) {
 				}
 				command.folder = folderName;
 				await api.database.addCmdFolder(groupId, folderName, "Painel Web");
+			} else {
+				command.folder = null;
 			}
 
 			if (oldTrigger !== newTrigger) {
@@ -1164,12 +1166,9 @@ function registerManagementRoutes(api) {
 		const { token } = req.query;
 
 		try {
-			const webManagementData = await api.readWebManagementToken(token);
-			if (!webManagementData || webManagementData.groupId !== groupId) {
+			const webManagementData = await panelToken(token, groupId);
+			if (!webManagementData) {
 				return res.status(401).json({ message: "Unauthorized" });
-			}
-			if (new Date() > new Date(webManagementData.expiresAt)) {
-				return res.status(401).json({ message: "Token expired" });
 			}
 
 			const folders = await api.database.getCmdFolders(groupId);

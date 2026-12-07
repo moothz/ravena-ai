@@ -1254,8 +1254,14 @@ ${folders.map((f) => `• ${f.name}`).join("\n")}`
 			});
 		}
 
-		const commandTrigger = args[0].trim().toLowerCase();
-		const folderArg = args[1].trim().toLowerCase();
+		let commandTrigger = args[0].trim().toLowerCase();
+		const prefix = (group.prefix || "!").trim().toLowerCase();
+		if (prefix && commandTrigger.startsWith(prefix)) {
+			commandTrigger = commandTrigger.substring(prefix.length).trim();
+		} else if (prefix !== "!" && commandTrigger.startsWith("!")) {
+			commandTrigger = commandTrigger.substring(1).trim();
+		}
+		const folderArg = args.slice(1).join(" ").trim().toLowerCase();
 
 		const commands = await this.database.getCustomCommands(group.id);
 		const command = commands.find(

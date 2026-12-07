@@ -1278,12 +1278,16 @@ async function sendGroupCommandList(bot, message, args, group) {
 		const folders = await database.getCmdFolders(group.id);
 
 		// `!cmd-grupo <pasta>`: mostra só os comandos da pasta
-		const folderQuery = args?.length ? normalizeCmdFolderName(args.join(" ")) : null;
-		if (folderQuery) {
-			const folderExists = folders.some((f) => cmdFolderName(f) === folderQuery);
-			if (!folderExists && !customCommands.some((cmd) => cmdFolderOf(cmd) === folderQuery)) {
+		if (args?.length) {
+			const rawQuery = args.join(" ").trim();
+			const folderQuery = normalizeCmdFolderName(rawQuery);
+			const folderExists = folderQuery
+				? folders.some((f) => cmdFolderName(f) === folderQuery)
+				: false;
+			if (!folderQuery || !folderExists) {
 				const names = folders.map((f) => cmdFolderName(f)).filter(Boolean);
-				let content = `Pasta *${folderQuery}* não encontrada.`;
+				const label = folderQuery || rawQuery;
+				let content = `Pasta *${label}* não encontrada.`;
 				if (names.length) {
 					content += `\n\nPastas existentes:\n${names.map((n) => `• ${prefix}cmd-grupo ${n}`).join("\n")}`;
 				} else {
