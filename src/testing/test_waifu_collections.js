@@ -159,10 +159,17 @@ async function runTests() {
 			// chega já filtrado e `characterCount` mantém o total da pasta
 			const params = (config && config.params) || {};
 			let data = mockCollections;
-			if (params.q || params.favorite !== undefined) {
+			if (params.q || params.rarity || params.favorite !== undefined) {
 				data = mockCollections.map((col) => {
 					const chars = (col.characters || []).filter((c) => {
 						if (params.favorite && !c.isFavorite) return false;
+						if (
+							params.rarity &&
+							String(c.baseRarity || c.rarity || "").toUpperCase() !==
+								String(params.rarity).toUpperCase()
+						) {
+							return false;
+						}
 						if (params.q) {
 							const needle = params.q.toLowerCase();
 							const inName = String(c.name || "")
@@ -758,6 +765,57 @@ async function runTests() {
 		assert.ok(
 			!filterRarityPluralContent.includes("Might Guy"),
 			"Não deveria listar o raro quando o filtro é 'lendarios'"
+		);
+
+		// 12g: filtro por raridade COM acento (épico, lendário) e forma feminina (lendária)
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgFilterAccented = createMessage({
+			content: "!mu-colecoes Ninja | épico",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgFilterAccented);
+		const capFilterAccented = await waitForCaptured(1);
+		assert.ok(
+			capFilterAccented.length >= 1,
+			"Deveria capturar resposta de !mu-colecoes Ninja | épico"
+		);
+		const filterAccentedContent = capFilterAccented[0]?.content || "";
+		assert.ok(
+			filterAccentedContent.includes("(exibindo 1 de 3 personagem(ns)):"),
+			`Deveria exibir apenas o épico mesmo com acento, recebido: ${filterAccentedContent}`
+		);
+		assert.ok(
+			filterAccentedContent.includes("Sasuke Uchiha"),
+			"Deveria listar Sasuke Uchiha para filtro 'épico'"
+		);
+		assert.ok(
+			!filterAccentedContent.includes("Naruto Uzumaki"),
+			"Não deveria listar lendário para filtro 'épico'"
+		);
+
+		// 12h: filtro combinado (nome + raridade com acento + favoritas)
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgFilterCombo = createMessage({
+			content: "!mu-colecoes Ninja | naruto lendária favoritas",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgFilterCombo);
+		const capFilterCombo = await waitForCaptured(1);
+		assert.ok(capFilterCombo.length >= 1, "Deveria capturar resposta de filtro combinado");
+		const filterComboContent = capFilterCombo[0]?.content || "";
+		assert.ok(
+			filterComboContent.includes("(exibindo 1 de 3 personagem(ns)):"),
+			`Deveria combinar texto + raridade feminina com acento + favoritas, recebido: ${filterComboContent}`
+		);
+		assert.ok(
+			filterComboContent.includes("Naruto Uzumaki"),
+			"Deveria listar Naruto Uzumaki no filtro combinado"
 		);
 
 		console.log("✓ Filtro de personagens dentro da coleção verificado com sucesso!");

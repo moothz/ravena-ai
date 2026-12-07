@@ -646,6 +646,38 @@ const RARITY_LABEL_PLURAL = {
 	MYTHIC: "Míticos"
 };
 
+function normalizeCollectionFilterToken(value) {
+	return String(value || "")
+		.toLowerCase()
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.trim();
+}
+
+const FAVORITE_FILTER_TOKENS = new Set(["favoritas", "favorita", "favoritos", "favorito", "⭐"]);
+
+const COLLECTION_API_RARITIES = new Set(["COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY"]);
+
+// Nomes de raridade aceitos como token de filtro (PT/EN, com e sem acento, singular/plural, masc./fem.)
+const RARITY_FILTER_TOKENS = (() => {
+	const map = new Map();
+	const extraAliases = {
+		RARE: ["rara", "raras"],
+		EPIC: ["epica", "epicas"],
+		LEGENDARY: ["lendaria", "lendarias"],
+		MYTHIC: ["mitica", "miticas"]
+	};
+	for (const [key, label] of Object.entries(RARITY_LABEL)) {
+		for (const base of [key, label, RARITY_LABEL_PLURAL[key], ...(extraAliases[key] || [])]) {
+			if (!base) continue;
+			const p = normalizeCollectionFilterToken(base);
+			map.set(p, key);
+			map.set(`${p}s`, key);
+		}
+	}
+	return map;
+})();
+
 // Limite máximo de itens na Wishlist
 const WISHLIST_MAX_ITEMS = 1000;
 
@@ -5472,40 +5504,30 @@ async function listarColecoes(bot, message, args) {
 	const sepIdx = rawQuery.indexOf("|");
 	const query = (sepIdx >= 0 ? rawQuery.slice(0, sepIdx) : rawQuery).trim();
 	const filterRaw = sepIdx >= 0 ? rawQuery.slice(sepIdx + 1) : "";
-	const FAVORITE_FILTER_TOKENS = new Set(["favoritas", "favorita", "⭐"]);
-	// Nomes de raridade aceitos como token de filtro (PT/EN, com e sem acento, singular e plural)
-	const RARITY_FILTER_TOKENS = (() => {
-		const map = new Map();
-		const plain = (v) =>
-			String(v)
-				.toLowerCase()
-				.normalize("NFD")
-				.replace(/[\u0300-\u036f]/g, "")
-				.trim();
-		for (const [key, label] of Object.entries(RARITY_LABEL)) {
-			for (const base of [key, label, RARITY_LABEL_PLURAL[key]]) {
-				if (!base) continue;
-				const p = plain(base);
-				map.set(p, key);
-				map.set(`${p}s`, key);
-			}
+	const rawFilterTokens = filterRaw.split(/[\s,]+/).filter(Boolean);
+	let onlyFavorites = false;
+	const rarities = new Set();
+	const filterTextTokens = [];
+	for (const rawToken of rawFilterTokens) {
+		const normToken = normalizeCollectionFilterToken(rawToken);
+		if (FAVORITE_FILTER_TOKENS.has(normToken)) {
+			onlyFavorites = true;
+		} else if (RARITY_FILTER_TOKENS.has(normToken)) {
+			rarities.add(RARITY_FILTER_TOKENS.get(normToken));
+		} else {
+			filterTextTokens.push(rawToken.toLowerCase());
 		}
-		return map;
-	})();
-	const filterTokens = filterRaw
-		.toLowerCase()
-		.split(/[\s,]+/)
-		.filter(Boolean);
-	const onlyFavorites = filterTokens.some((t) => FAVORITE_FILTER_TOKENS.has(t));
-	const rarityTokens = filterTokens.filter(
-		(t) => !FAVORITE_FILTER_TOKENS.has(t) && RARITY_FILTER_TOKENS.has(t)
-	);
-	const rarities = new Set(rarityTokens.map((t) => RARITY_FILTER_TOKENS.get(t)));
-	const filterTextTokens = filterTokens.filter(
-		(t) => !FAVORITE_FILTER_TOKENS.has(t) && !RARITY_FILTER_TOKENS.has(t)
-	);
+	}
 	const filterText = filterTextTokens.join(" ") || null;
 	const hasFilter = Boolean(filterText || onlyFavorites || rarities.size > 0);
+
+	if (!query && hasFilter) {
+		return new ReturnMessage({
+			chatId,
+			content:
+				"❌ Para filtrar, informe a pasta: `!mu-colecoes <nome ou número> | <filtro>`\nExemplos: `!mu-colecoes Isekai | rem`, `!mu-colecoes 2 | favoritas` ou `!mu-colecoes 2 | raro`"
+		});
+	}
 
 	const matchesCollectionFilter = (char) => {
 		if (!hasFilter) return true;
@@ -5524,10 +5546,31 @@ async function listarColecoes(bot, message, args) {
 			const inSeries = String(char.series || "")
 				.toLowerCase()
 				.includes(needle);
-			if (!inName && !inSeries) return false;
+			const inOtherSeries =
+				Array.isArray(char.otherSeries) &&
+				char.otherSeries.some((s) =>
+					String(s || "")
+						.toLowerCase()
+						.includes(needle)
+				);
+			if (!inName && !inSeries && !inOtherSeries) return false;
 		}
 		return true;
 	};
+
+	const singleRarity = rarities.size === 1 ? [...rarities][0] : null;
+	const apiRarity =
+		singleRarity && COLLECTION_API_RARITIES.has(singleRarity) ? singleRarity : undefined;
+	const apiFilterParams =
+		filterText || onlyFavorites || apiRarity
+			? {
+					params: {
+						q: filterText || undefined,
+						rarity: apiRarity,
+						favorite: onlyFavorites ? true : undefined
+					}
+				}
+			: undefined;
 
 	try {
 		if (hasFilter && telemetry && typeof telemetry.setAttrs === "function") {
@@ -5537,14 +5580,7 @@ async function listarColecoes(bot, message, args) {
 		const [colsRes, haremRes, userRes] = await Promise.all([
 			// API nova filtra os personagens no servidor; a API antiga ignora os params e o filtro
 			// client-side abaixo garante o resultado de qualquer forma
-			api
-				.get(
-					`/user/${userId}/collections`,
-					hasFilter
-						? { params: { q: filterText || undefined, favorite: onlyFavorites ? true : undefined } }
-						: undefined
-				)
-				.catch(() => ({ data: { data: [] } })),
+			api.get(`/user/${userId}/collections`, apiFilterParams).catch(() => ({ data: { data: [] } })),
 			api
 				.get(`/harem/${userId}`, {
 					params: { page: 1, limit: 100, sort: "keys" }
@@ -5573,14 +5609,6 @@ async function listarColecoes(bot, message, args) {
 		const mythicChars = Array.from(mythicMap.values());
 
 		if (!query) {
-			if (hasFilter) {
-				return new ReturnMessage({
-					chatId,
-					content:
-						"❌ Para filtrar, informe a pasta: `!mu-colecoes <nome ou número> | <filtro>`\nExemplos: `!mu-colecoes Isekai | rem`, `!mu-colecoes 2 | favoritas` ou `!mu-colecoes 2 | raro`"
-				});
-			}
-
 			const hasMythics = mythicChars.length > 0;
 			const totalCols = collections.length + (hasMythics ? 1 : 0);
 
@@ -5671,8 +5699,8 @@ async function listarColecoes(bot, message, args) {
 		const lock = selected.isPrivate ? " 🔒" : "";
 		let text = `📂 *Coleção: ${selected.name}*${lock} `;
 		text += hasFilter
-			? `(exibindo ${visibleChars.length} de ${selected.characterCount} personagem(ns)):\n`
-			: `(${selected.characterCount} personagem(ns)):\n`;
+			? `(exibindo ${visibleChars.length} de ${totalCount} personagem(ns)):\n`
+			: `(${totalCount} personagem(ns)):\n`;
 		if (selected.description) {
 			text += `📝 _${selected.description}_\n\n`;
 		} else {
@@ -5682,7 +5710,7 @@ async function listarColecoes(bot, message, args) {
 		if (totalCount === 0) {
 			text += `_Esta pasta ainda está vazia!_\n\n💡 Para adicionar uma waifu do seu harém, use:\n\`!mu-col-add ${selected.name} | <personagem>\``;
 		} else if (visibleChars.length === 0) {
-			text += `_Nenhum personagem desta pasta corresponde ao filtro._\n\n💡 _Filtros aceitos:_ parte do **nome** ou da **série**, a **raridade** (\`raro\`, \`épico\`, \`lendário\`...) e \`favoritas\` (só as ⭐).\nExemplo: \`!mu-colecoes ${selected.name} | rem\``;
+			text += `_Nenhum personagem desta pasta corresponde ao filtro._\n\n💡 _Filtros aceitos:_ parte do *nome* ou da *série*, a *raridade* (\`raro\`, \`épico\`, \`lendário\`...) e \`favoritas\` (só as ⭐).\nExemplo: \`!mu-colecoes ${selected.name} | rem\``;
 		} else {
 			visibleChars.forEach((char, i) => {
 				const isCharMythic = Boolean(
