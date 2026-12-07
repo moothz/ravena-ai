@@ -7450,7 +7450,11 @@ async function verChances(bot, message) {
 
 		donorHeader += `> • 🔵 *Raro:* +${rarePct}% | 🟣 *Épico:* +${epicPct}% | ⭐ *Lendário:* +${legPct}% (${legMult.toFixed(1)}x)${legCapTag}\n`;
 		if (donorBonuses.extraMaxRolls > 0) {
-			donorHeader += `> • 🎟️ *Rolls Máximos:* ${9 + donorBonuses.extraMaxRolls} rolls (9 base + ${donorBonuses.extraMaxRolls} extras por doação)\n`;
+			const rollCapTag =
+				donorBonuses.extraMaxRolls >= DonorBonusService.MAX_EXTRA_MAX_ROLLS
+					? ` — teto de ${DonorBonusService.MAX_ROLLS_CAP} rolls alcançado! 🎉`
+					: "";
+			donorHeader += `> • 🎟️ *Rolls Máximos:* ${9 + donorBonuses.extraMaxRolls} rolls (9 base + ${donorBonuses.extraMaxRolls} extras por doação${rollCapTag})\n`;
 		}
 		if (donorBonuses.wishlistMultiplier) {
 			const wishBonusPct = Math.round((donorBonuses.wishlistMultiplier - 1) * 100);

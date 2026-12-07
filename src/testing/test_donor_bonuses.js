@@ -185,7 +185,52 @@ async function runTests() {
 		15,
 		"Novo doador com 9 rolls doando R$10 deve ganhar 15 rolls"
 	);
-	console.log("✓ Cálculo incremental OK");
+
+	// Teto absoluto de 200 rolls (9 base + 191 extras em R$1910)
+	assert.strictEqual(DonorBonusService.MAX_ROLLS_CAP, 200, "Teto absoluto deve ser 200 rolls");
+	assert.strictEqual(
+		DonorBonusService.MAX_EXTRA_MAX_ROLLS,
+		191,
+		"Teto de rolls extras deve ser 191 (200 - 9)"
+	);
+	assert.strictEqual(
+		DonorBonusService.extraMaxRollsFromTotal(-50),
+		0,
+		"Valor negativo -> 0 extras"
+	);
+	assert.strictEqual(DonorBonusService.extraMaxRollsFromTotal(1910), 191, "R$1910 -> 191 extras");
+	assert.strictEqual(
+		DonorBonusService.extraMaxRollsFromTotal(3900),
+		191,
+		"R$3900 -> limitado a 191 extras"
+	);
+
+	const b1910 = DonorBonusService.calculateBonuses(1910);
+	assert.strictEqual(b1910.waifu.extraMaxRolls, 191, "R$1910: 191 extras (total 200)");
+	const b3900 = DonorBonusService.calculateBonuses(3900);
+	assert.strictEqual(b3900.waifu.extraMaxRolls, 191, "R$3900: teto de 191 extras aplicado");
+	assert.strictEqual(
+		b3900.waifu.bonusRolls,
+		b1910.waifu.bonusRolls,
+		"R$3900: bonusRolls nao ultrapassa o teto de R$1910"
+	);
+
+	// Incremental cruzando o teto (R$1900 -> R$2000): apenas 1 bloco restante (190 -> 191)
+	const incCruzandoTeto = DonorBonusService.calculateIncrementalBonuses(2000, 1900);
+	assert.strictEqual(
+		incCruzandoTeto.deltaBonusRolls,
+		100,
+		"R$1900 -> R$2000: 1 bloco restante * ceil(199 * 0.5) = 100 rolls"
+	);
+
+	// Incremental totalmente acima do teto (R$1920 -> R$3900): 0 blocos novos
+	const incAcimaTeto = DonorBonusService.calculateIncrementalBonuses(3900, 1920);
+	assert.strictEqual(
+		incAcimaTeto.deltaBonusRolls,
+		0,
+		"Acima do teto (R$1920 -> R$3900) nao deve gerar blocos de rolls extras"
+	);
+	console.log("✓ Cálculo incremental e teto de 200 rolls OK");
 
 	// 3. Teste do comando !doar-vantagens via EventHandler e FakeBot
 	console.log("\n--- 3. Testando comando !doar-vantagens ---");
@@ -238,6 +283,10 @@ async function runTests() {
 	assert.ok(
 		contentNaoDoador.includes("Rolls no Waifuletes:"),
 		"Deve citar bônus de Rolls no Waifuletes a cada R$ 10"
+	);
+	assert.ok(
+		contentNaoDoador.includes("Teto absoluto: *200 rolls*"),
+		"Deve informar o teto absoluto de 200 rolls"
 	);
 	assert.ok(
 		contentNaoDoador.includes("mínimo garantido de 15 rolls"),
@@ -449,7 +498,25 @@ async function runTests() {
 		"Novo doador com 9 rolls doando R$10 deve receber 15 rolls (mínimo)"
 	);
 	assert.ok(resNovo.bonusMsg.includes("+15 rolls no Waifuletes"), "bonusMsg deve conter +15 rolls");
-	console.log("✓ Concessão dinâmica de rolls (Cenários 120 rolls e 9 rolls) OK");
+
+	// Cenário C: Doador acima do teto de 200 rolls (R$1920 -> R$2020) não recebe blocos de rolls extras
+	const donorAcimaTeto = {
+		nome: "DoadorTeto200",
+		numero: "5511999990009",
+		valor: 2020,
+		bonusesProcessedAmount: 1920,
+		runasProcessedAmount: 1920,
+		rollsProcessedAmount: 1920
+	};
+	const resAcimaTeto = await DonorBonusService.awardDonorBonuses(donorAcimaTeto, 2020, 1920, {
+		dryRun: true
+	});
+	assert.strictEqual(
+		resAcimaTeto.delta.deltaBonusRolls,
+		0,
+		"Doador acima do teto nao deve ganhar blocos de bonusRolls no awardDonorBonuses"
+	);
+	console.log("✓ Concessão dinâmica de rolls (Cenários 120 rolls, 9 rolls e teto 200) OK");
 
 	// 5. Teste da mensagem de notificação de donate em grupos logs/avisos
 	console.log("\n--- 5. Testando notifyGroupsAboutDonation com e sem número vinculado ---");

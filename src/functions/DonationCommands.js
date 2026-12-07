@@ -309,7 +309,7 @@ async function showDonationPerks(bot, message, args, group) {
 
 		msg += `🌸 *Waifus (Mudae):*\n`;
 		msg += `• *Rolls no Waifuletes:* A cada R$ 10 doados, ganhe 50% do seu teto máximo de rolls arredondado para cima (mínimo garantido de 15 rolls na hora)!\n`;
-		msg += `• *+1 Roll Máximo Extra* a cada R$ 10 doados _(regenera 1 roll a cada 5 min até o seu teto!)_.\n`;
+		msg += `• *+1 Roll Máximo Extra* a cada R$ 10 doados _(regenera 1 roll a cada 5 min até o seu teto!)_. Teto absoluto: *${DonorBonusService.MAX_ROLLS_CAP} rolls* (9 base + ${DonorBonusService.MAX_EXTRA_MAX_ROLLS} extras por doação).\n`;
 		msg += `• *Renovação de Cooldowns de Casamento:* Doações de no mínimo R$ 20 renovam imediatamente todos os seus cooldowns de casamento (deixando todos disponíveis para casar na hora)!\n`;
 		msg += `• *Redução do Limite Diário de Casamento:* A cada R$ 30 doados, remove do seu limite diário: 1 Lendário, 1 Épico, 5 Raros, 10 Incomuns e 15 Comuns (nunca fica abaixo de 0)!\n`;
 		msg += `• *Bônus de Raridade:* +2% de chance em Raros e Lendários, +3.5% em Épicos por R$ 1 doado.\n`;
@@ -373,7 +373,7 @@ async function showDonationPerks(bot, message, args, group) {
 				totalAmount >= 450 ? " _(Cap 10x em R$ 450 atingido!)_" : " _(Cap 10x em R$ 450)_";
 
 			msg += `💎 *Bônus Ativos nos Sorteios de Waifus:*\n`;
-			msg += `  • 🎟️ Teto de Rolls: *${totalMaxRolls} rolls máximos* (9 base + ${extraRolls} extras por doação)\n`;
+			msg += `  • 🎟️ Teto de Rolls: *${totalMaxRolls} rolls máximos* (9 base + ${extraRolls} extras por doação${extraRolls >= DonorBonusService.MAX_EXTRA_MAX_ROLLS ? " — teto de " + DonorBonusService.MAX_ROLLS_CAP + " rolls alcançado! 🎉" : ""})\n`;
 			msg += `  • 🔵 Raros: *+${rarePct}%* | 🟣 Épicos: *+${epicPct}%* | ⭐ Lendários: *+${legPct}%* (${legMult.toFixed(1)}x)${legCapTag}\n`;
 			if (bonuses.waifu.wishlistMultiplier) {
 				const wishPct = Math.round((bonuses.waifu.wishlistMultiplier - 1) * 100);
