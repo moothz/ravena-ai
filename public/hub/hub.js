@@ -1429,6 +1429,62 @@ function setupRavenas() {
 	refresh();
 }
 
+const FEEDBACK_STATUS = {
+	aberta: { label: "Em análise", icon: "⏳" },
+	atendida: { label: "Atendida", icon: "✅" },
+	recusada: { label: "Recusada", icon: "❌" }
+};
+
+function feedbackCard(data) {
+	const items = Array.isArray(data?.feedback) ? data.feedback : [];
+	const rows = items.map((f) => {
+		const st = FEEDBACK_STATUS[f.status] || FEEDBACK_STATUS.aberta;
+		const icone = f.tipo === "bug" ? "🐞" : "💡";
+		const resumo = f.texto.length > 140 ? `${f.texto.slice(0, 140).trim()}…` : f.texto;
+		const linhas = [
+			h("p", { text: resumo }),
+			h("small", { text: new Date(f.criadoEm).toLocaleDateString("pt-BR") })
+		];
+		if (f.prUrl) {
+			linhas.push(
+				h("a", {
+					href: f.prUrl,
+					target: "_blank",
+					rel: "noopener noreferrer",
+					text: f.prTitulo || "Ver PR no GitHub"
+				})
+			);
+		}
+		return h(
+			"div",
+			{ class: "game-row" },
+			h("strong", {
+				text: `#${f.id} ${icone} ${f.tipo === "bug" ? "Bug" : "Sugestão"} · ${st.icon} ${st.label}`
+			}),
+			linhas
+		);
+	});
+	return section(
+		"hub-feedback",
+		"Suas sugestões e bugs",
+		rows.length
+			? rows
+			: h("p", {
+					class: "field-hint",
+					text: "Ainda nada. Mande !sugestao ou !bug no WhatsApp e eles aparecem aqui, com o status de cada um."
+				}),
+		h("p", { class: "field-hint", text: "No WhatsApp, !sugestoes mostra a mesma lista." })
+	);
+}
+
+async function loadFeedback() {
+	try {
+		return await call("GET", "/api/hub/feedback");
+	} catch {
+		return null;
+	}
+}
+
 function markNav(current) {
 	for (const a of document.querySelectorAll(".topnav a"))
 		if (a.dataset.nav === current) a.setAttribute("aria-current", "page");
@@ -1459,6 +1515,8 @@ async function hub() {
 	}
 	const games = gamesCard(o);
 	const facts = factsCard(o);
+	const feedbackData = await loadFeedback();
+	const feedback = feedbackData ? feedbackCard(feedbackData) : null;
 	if (!games || !facts) (games || facts)?.classList.add("span-all");
 	page(
 		`Olá, @${o.username}`,
@@ -1478,7 +1536,8 @@ async function hub() {
 			: null,
 		summaryCard(o),
 		games,
-		facts
+		facts,
+		feedback
 	);
 	document.title = "Hub · Ravena-AI";
 	installBanner();

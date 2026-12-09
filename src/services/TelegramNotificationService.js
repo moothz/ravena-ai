@@ -1,6 +1,7 @@
 const axios = require("axios");
 const Logger = require("../utils/Logger");
 const TelegramPollingBackoff = require("./TelegramPollingBackoff");
+const telemetry = require("../telemetry");
 const { isMainBot } = require("../utils/mainBot");
 
 /**
@@ -522,6 +523,195 @@ class TelegramNotificationService {
 	}
 
 	/**
+	 * ID do grupo de sugestões do Telegram (TELEGRAM_GRUPO_SUGESTOES), ou null se não configurado.
+	 * @returns {string|null}
+	 */
+	getSugestoesChatId() {
+		return (process.env.TELEGRAM_GRUPO_SUGESTOES || "").trim() || null;
+	}
+
+	/**
+	 * Busca título e descrição de um PR do GitHub a partir da URL.
+	 * @param {string} url ex.: https://github.com/owner/repo/pull/123
+	 * @returns {Promise<{url: string, titulo: string, descricao: string}|null>}
+	 */
+	async fetchPullRequestInfo(url) {
+		const match = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/.exec(String(url || ""));
+		if (!match) return null;
+		const [, owner, repo, number] = match;
+		const prUrl = `https://github.com/${owner}/${repo}/pull/${number}`;
+		try {
+			const response = await axios.get(
+				`https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,
+				{
+					timeout: 10000,
+					headers: { Accept: "application/vnd.github+json", "User-Agent": "ravena-ai" }
+				}
+			);
+			return {
+				url: prUrl,
+				titulo: response.data?.title || "",
+				descricao: response.data?.body || ""
+			};
+		} catch (err) {
+			this.logger.warn(
+				`[fetchPullRequestInfo] Falha ao buscar PR ${prUrl}: ${err.response?.data?.message || err.message}`
+			);
+			return { url: prUrl, titulo: "", descricao: "" };
+		}
+	}
+
+	/**
+	 * Converte o texto HTML do feedback para o formato do WhatsApp (*negrito*).
+	 * @param {string} html
+	 * @returns {string}
+	 */
+	feedbackTextToWhatsApp(html) {
+		return String(html || "")
+			.replace(/<b>([\s\S]*?)<\/b>/g, "*$1*")
+			.replace(/<[^>]+>/g, "");
+	}
+
+	/**
+	 * Avisa o usuário (na plataforma de origem) que seu feedback foi atendido/recusado.
+	 * @param {Object} row linha do feedback.db
+	 * @param {Object} [prInfo] { url, titulo, descricao } do PR, quando houver
+	 * @returns {Promise<boolean>}
+	 */
+	async notifyFeedbackUser(row, prInfo = null) {
+		if (!row?.user_jid) return false;
+		const bot =
+			this.findBotInstance(row.bot_id) ||
+			(this.bots || []).find((b) => b.isConnected && typeof b.sendMessage === "function");
+		if (!bot || typeof bot.sendMessage !== "function") {
+			this.logger.warn(
+				`[notifyFeedbackUser] Sem bot conectado para avisar o usuário do feedback #${row.id}`
+			);
+			return false;
+		}
+
+		const { buildResolutionUserText } = require("../functions/FeedbackCommands");
+		let text = buildResolutionUserText(row, {
+			prUrl: prInfo?.url || row.pr_url,
+			prTitulo: prInfo?.titulo || row.pr_titulo,
+			prDescricao: prInfo?.descricao || row.pr_descricao
+		});
+		if (row.platform !== "telegram" && row.platform !== "discord") {
+			text = this.feedbackTextToWhatsApp(text);
+		}
+
+		try {
+			await bot.sendMessage(row.user_jid, text);
+			return true;
+		} catch (err) {
+			this.logger.error(
+				`[notifyFeedbackUser] Falha ao avisar usuário do feedback #${row.id}: ${err.message}`
+			);
+			return false;
+		}
+	}
+
+	/**
+	 * Processa mensagem digitada no grupo de sugestões (modo manual do operador):
+	 * "#<id> atendida [link do PR]" ou reply em uma mensagem de feedback com o link/desfecho.
+	 * @param {Object} message update.message do Telegram
+	 * @returns {Promise<boolean>} true se processou como desfecho de feedback
+	 */
+	async handleSugestoesGroupMessage(message) {
+		const chatId = this.getSugestoesChatId();
+		if (!chatId || !message) return false;
+		if (String(message.chat?.id || "") !== chatId) return false;
+		if (message.from?.is_bot) return false;
+
+		const text = message.text || message.caption || "";
+		const modUser = message.from?.username
+			? `@${message.from.username}`
+			: message.from?.first_name || "Operador";
+
+		const store = require("./FeedbackStore").getInstance(this.database || undefined);
+
+		let row = null;
+		const idMatch = /#(\d+)/.exec(text);
+		if (idMatch) {
+			row = await store.getById(Number(idMatch[1]));
+		} else if (message.reply_to_message?.message_id) {
+			row = await store.getByTelegramMessageId(message.reply_to_message.message_id);
+		}
+		if (!row) return false;
+
+		const prMatch = /https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/.exec(text);
+		const lower = text.toLowerCase();
+		let status = null;
+		if (prMatch || /atend/i.test(lower)) status = "atendida";
+		else if (/recus|rejeit/.test(lower)) status = "recusada";
+		if (!status) return false;
+
+		return telemetry
+			.withSpan(
+				"feedback telegram.resolve",
+				{
+					root: true,
+					attributes: {
+						"ravena.feedback.tipo": row.tipo,
+						"ravena.feedback.id": row.id,
+						"ravena.feedback.desfecho": status,
+						"app.outcome": "ok"
+					}
+				},
+				async () => {
+					let prInfo = null;
+					if (prMatch) prInfo = await this.fetchPullRequestInfo(prMatch[0]);
+
+					const updated = await store.resolve(row.id, status, {
+						resolvidaPor: modUser,
+						prUrl: prMatch ? prMatch[0] : null,
+						prTitulo: prInfo?.titulo || null,
+						prDescricao: prInfo?.descricao || null
+					});
+
+					// Avisa o usuário só se ele ainda não foi avisado (botão já pode ter avisado)
+					if (!row.user_notified) {
+						const avisou = await this.notifyFeedbackUser(updated || row, prInfo);
+						telemetry.setAttrs({ "ravena.feedback.user_notified": avisou ? 1 : 0 });
+						if (avisou) await store.markUserNotified(row.id);
+					}
+
+					// Se foi reply em uma mensagem de feedback, marca o desfecho nela também
+					const replyId = message.reply_to_message?.message_id;
+					if (replyId !== undefined && replyId !== null) {
+						const alvo = await store.getByTelegramMessageId(replyId);
+						if (alvo && alvo.id === row.id && message.reply_to_message.text) {
+							const timeStr = new Intl.DateTimeFormat("pt-BR", {
+								timeZone: "America/Sao_Paulo",
+								dateStyle: "short",
+								timeStyle: "medium"
+							}).format(new Date());
+							const marca =
+								status === "atendida"
+									? `✅ <b>Atendida</b> por ${modUser} em ${timeStr}`
+									: `❌ <b>Recusada</b> por ${modUser} em ${timeStr}`;
+							await this.editMessageText(
+								message.chat.id,
+								replyId,
+								`${message.reply_to_message.text}\n\n${marca}`,
+								{ reply_markup: { inline_keyboard: [] } }
+							);
+						}
+					}
+
+					return true;
+				}
+			)
+			.catch((err) => {
+				this.logger.error(
+					`[handleSugestoesGroupMessage] Erro ao resolver feedback: ${err.message}`
+				);
+				telemetry.setAttrs({ "app.outcome": "error" });
+				return false;
+			});
+	}
+
+	/**
 	 * Processa um clique de botão inline (callback_query) recebido do Telegram
 	 * @param {Object} query
 	 * @returns {Promise<boolean>}
@@ -765,6 +955,83 @@ class TelegramNotificationService {
 			}
 		}
 
+		// 4. Desfecho de feedback: fb_atender:<id> / fb_rejeitar:<id>
+		if (data.startsWith("fb_atender:") || data.startsWith("fb_rejeitar:")) {
+			const isAtender = data.startsWith("fb_atender:");
+			const feedbackId = Number(data.split(":")[1]);
+			const store = require("./FeedbackStore").getInstance(this.database || undefined);
+			const row = await store.getById(feedbackId);
+
+			if (!row) {
+				await this.answerCallbackQuery(queryId, {
+					text: `❌ Feedback #${feedbackId} não encontrado no banco.`,
+					show_alert: true
+				});
+				return false;
+			}
+
+			if (row.status !== "aberta") {
+				await this.answerCallbackQuery(queryId, {
+					text: `ℹ️ Este feedback já está como '${row.status}'.`,
+					show_alert: true
+				});
+				return false;
+			}
+
+			const status = isAtender ? "atendida" : "recusada";
+
+			return telemetry
+				.withSpan(
+					"feedback telegram.resolve",
+					{
+						root: true,
+						attributes: {
+							"ravena.feedback.tipo": row.tipo,
+							"ravena.feedback.id": feedbackId,
+							"ravena.feedback.desfecho": status,
+							"app.outcome": "ok"
+						}
+					},
+					async () => {
+						const updated = await store.resolve(feedbackId, status, { resolvidaPor: modUser });
+
+						await this.answerCallbackQuery(queryId, {
+							text: isAtender
+								? "✅ Marcada como atendida. Mande o link do PR respondendo esta mensagem (ou #id atendida <link>)."
+								: "❌ Marcada como recusada."
+						});
+
+						if (message) {
+							const baseText = message.caption || message.text || "";
+							const marca = isAtender
+								? `✅ <b>Atendida</b> por ${modUser} em ${timeStr}\n` +
+									`Mande o link do PR respondendo esta mensagem (ou \`#${feedbackId} atendida <link>\`) para o usuário ver no hub.`
+								: `❌ <b>Recusada</b> por ${modUser} em ${timeStr}`;
+							await this.editMessageTextOrCaption(
+								message.chat.id,
+								message.message_id,
+								message,
+								`${baseText}\n\n${marca}`,
+								{ reply_markup: { inline_keyboard: [] } }
+							);
+						}
+
+						const avisou = await this.notifyFeedbackUser(updated || row, null);
+						telemetry.setAttrs({ "ravena.feedback.user_notified": avisou ? 1 : 0 });
+						if (avisou) await store.markUserNotified(feedbackId);
+
+						return true;
+					}
+				)
+				.catch((err) => {
+					this.logger.error(
+						`[fb_callback] Erro ao resolver feedback #${feedbackId}: ${err.message}`
+					);
+					telemetry.setAttrs({ "app.outcome": "error" });
+					return false;
+				});
+		}
+
 		return false;
 	}
 
@@ -840,7 +1107,7 @@ class TelegramNotificationService {
 				{
 					offset: this.updateOffset,
 					timeout: 20,
-					allowed_updates: ["callback_query"]
+					allowed_updates: ["callback_query", "message"]
 				},
 				{ timeout: 30000 }
 			);
@@ -852,6 +1119,11 @@ class TelegramNotificationService {
 					if (update.callback_query) {
 						await this.handleCallbackQuery(update.callback_query).catch((err) => {
 							this.logger.error("[_poll] Erro ao tratar callback_query:", err);
+						});
+					}
+					if (update.message) {
+						await this.handleSugestoesGroupMessage(update.message).catch((err) => {
+							this.logger.error("[_poll] Erro ao tratar mensagem do grupo de sugestões:", err);
 						});
 					}
 				}

@@ -3,11 +3,17 @@
  *
  * - !bug <mensagem>: reporta um bug (mínimo 30 caracteres).
  * - !sugestao <mensagem>: envia uma sugestão (mínimo 15 caracteres).
+ *   Alias escondido: !sugestão.
+ * - !sugestoes: lista as sugestões e bugs que o usuário enviou, com o status
+ *   de cada um (em análise / atendida / recusada) e o link do PR quando houver.
  *
- * O feedback é encaminhado para o chat administrativo do Telegram
- * (TelegramNotificationService — mesmo canal dos avisos de "Canal Temporariamente Pausado").
- * Quando enviado de um grupo, a mensagem inclui contexto extra para ajudar a achar o bug:
- * status do admin do usuário, grupos em comum e configurações do grupo (toggles do g-info).
+ * Todo feedback é gravado no SQLite dedicado (FeedbackStore — feedback.db) e
+ * encaminhado para o grupo de sugestões do Telegram (TELEGRAM_GRUPO_SUGESTOES).
+ * Sem o grupo configurado, cai no chat administrativo atual sem botões.
+ * No grupo de sugestões a mensagem leva os botões "Atendido" e "Recusado"
+ * (tratados em TelegramNotificationService.handleCallbackQuery).
+ * Quando enviado de um grupo, a mensagem inclui contexto extra para ajudar a
+ * achar o bug: status do admin do usuário, grupos em comum e toggles do g-info.
  */
 
 const Logger = require("../utils/Logger");
@@ -15,6 +21,7 @@ const Database = require("../utils/Database");
 const Command = require("../models/Command");
 const ReturnMessage = require("../models/ReturnMessage");
 const TelegramNotificationService = require("../services/TelegramNotificationService");
+const FeedbackStore = require("../services/FeedbackStore");
 const AdminUtils = require("../utils/AdminUtils");
 const telemetry = require("../telemetry");
 const { escapeHtml } = require("../utils/TelegramMarkupHelper");
@@ -28,6 +35,7 @@ const MIN_SUGGESTION_CHARS = 15;
 const TIMEZONE = "America/Sao_Paulo";
 const MAX_COMMON_GROUPS = 20;
 const MAX_MUTED_ITEMS = 15;
+const MAX_LISTED_FEEDBACKS = 10;
 
 /**
  * Extrai a parte numérica/identificador de um JID (sem sufixo de domínio).
@@ -79,26 +87,35 @@ function getBotDisplayName(bot) {
 
 /**
  * Busca os grupos em comum entre o usuário e os bots.
- * Prioriza a API do bot que recebeu a mensagem e usa os snapshots de membros
- * do banco de dados como fallback.
+ * Prioriza a API do bot que recebeu a mensagem (via bot.client.getContactById)
+ * e usa os snapshots de membros do banco de dados como fallback.
+ * Quando a mensagem veio de um grupo, o grupo de origem sempre entra na lista.
  * @param {Object} bot
  * @param {Object} message
  * @returns {Promise<string[]>} lista de JIDs de grupos
  */
 async function findCommonGroups(bot, message) {
 	const keys = new Set([message.author, message.authorAlt].map(normalizeIdPart).filter(Boolean));
-	if (keys.size === 0) return [];
+	const origem = message.group || null;
+	const finalizar = (groups) => {
+		const clean = (Array.isArray(groups) ? groups : []).filter(Boolean);
+		if (origem && !clean.includes(origem)) clean.unshift(origem);
+		return clean.slice(0, MAX_COMMON_GROUPS);
+	};
 
-	// 1. API do bot receptor (contato → grupos em comum)
+	// 1. API do bot receptor (contato → grupos em comum). O wrapper expõe o método
+	// em bot.client.getContactById (WhatsAppBotGo) e em bot.getContactById em stubs.
 	try {
-		if (typeof bot?.getContactById === "function") {
-			const contact = await bot.getContactById(message.author);
+		const contactFn = bot?.client?.getContactById || bot?.getContactById;
+		if (typeof contactFn === "function") {
+			const contact = await contactFn.call(bot.client || bot, message.author);
 			const groups = await contact?.getCommonGroups?.();
 			if (Array.isArray(groups) && groups.length > 0) {
-				return groups
-					.map((g) => (typeof g === "string" ? g : g?.JID || g?.id || g?._serialized || ""))
-					.filter(Boolean)
-					.slice(0, MAX_COMMON_GROUPS);
+				return finalizar(
+					groups
+						.map((g) => (typeof g === "string" ? g : g?.JID || g?.id || g?._serialized || ""))
+						.filter(Boolean)
+				);
 			}
 		}
 	} catch (err) {
@@ -106,6 +123,7 @@ async function findCommonGroups(bot, message) {
 	}
 
 	// 2. Fallback: snapshots de membros/admins salvos no banco de grupos
+	if (keys.size === 0) return finalizar([]);
 	try {
 		const rows = await database.dbAll("core", "SELECT id, members, admins FROM groups", []);
 		const matches = [];
@@ -126,12 +144,12 @@ async function findCommonGroups(bot, message) {
 				if (matches.length >= MAX_COMMON_GROUPS) break;
 			}
 		}
-		return matches;
+		return finalizar(matches);
 	} catch (err) {
 		logger.warn(`[findCommonGroups] Falha no fallback do banco: ${err.message}`);
 	}
 
-	return [];
+	return finalizar([]);
 }
 
 /**
@@ -159,16 +177,21 @@ function buildGroupSettingsSection(group) {
 }
 
 /**
- * Envia o feedback formatado para o chat administrativo do Telegram.
+ * Monta o corpo HTML do feedback para o Telegram (sem o botão, que vai no reply_markup).
  * @param {Object} bot bot que recebeu a mensagem
  * @param {Object} message mensagem original
  * @param {Object} params
  * @param {"bug"|"sugestao"} params.tipo
  * @param {string} params.texto texto do usuário
  * @param {Object} [params.group] grupo já carregado pelo CommandHandler
- * @returns {Promise<{enviado: boolean, gruposComuns: string[]}>}
+ * @param {number} [params.feedbackId] id no feedback.db (vira "#id" no cabeçalho)
+ * @returns {Promise<string>}
  */
-async function sendFeedbackToTelegram(bot, message, { tipo, texto, group: groupPassado = null }) {
+async function buildFeedbackTelegramText(
+	bot,
+	message,
+	{ tipo, texto, group: groupPassado = null, feedbackId = null }
+) {
 	const isGroup = Boolean(message.group);
 	const userId = message.author || message.authorAlt || "desconhecido";
 	const userName = message.authorName || message.name || message.pushName || "sem nome";
@@ -181,29 +204,30 @@ async function sendFeedbackToTelegram(bot, message, { tipo, texto, group: groupP
 		try {
 			group = groupPassado ?? message.groupInfo ?? (await database.getGroup(message.group));
 		} catch (err) {
-			logger.warn(`[sendFeedbackToTelegram] Falha ao carregar grupo: ${err.message}`);
+			logger.warn(`[buildFeedbackTelegramText] Falha ao carregar grupo: ${err.message}`);
 		}
 	}
 
 	const commonGroups = await telemetry.withSpan(
 		"feedback common_groups",
-		{ "ravena.feedback.tipo": tipo },
+		{ attributes: { "ravena.feedback.tipo": tipo } },
 		() => findCommonGroups(bot, message)
 	);
 
 	// Cabeçalho
+	const idTag = feedbackId ? ` #${feedbackId}` : "";
 	let header = "";
 	if (isGroup) {
 		const groupLabel = group?.titulo || group?.name || "";
 		header =
-			`${tipo === "bug" ? "🐞 <b>Bug report</b>" : "💡 <b>Sugestão</b>"} ` +
+			`${tipo === "bug" ? "🐞 <b>Bug report</b>" : "💡 <b>Sugestão</b>"}${idTag} ` +
 			`de '${escapeHtml(userNumber)}' (${escapeHtml(userName)})` +
 			(groupLabel
 				? `, grupo '${escapeHtml(groupLabel)}' (<code>${escapeHtml(message.group)}</code>)`
 				: `, grupo (<code>${escapeHtml(message.group)}</code>)`);
 	} else {
 		header =
-			`${tipo === "bug" ? "🐞 <b>Bug report</b>" : "💡 <b>Sugestão</b>"} ` +
+			`${tipo === "bug" ? "🐞 <b>Bug report</b>" : "💡 <b>Sugestão</b>"}${idTag} ` +
 			`de '${escapeHtml(userNumber)}' (${escapeHtml(userName)}), no PV`;
 	}
 
@@ -219,7 +243,7 @@ async function sendFeedbackToTelegram(bot, message, { tipo, texto, group: groupP
 			try {
 				isAdmin = await adminUtils.isAdmin(userId, group, null, bot);
 			} catch (err) {
-				logger.warn(`[sendFeedbackToTelegram] Falha ao verificar admin: ${err.message}`);
+				logger.warn(`[buildFeedbackTelegramText] Falha ao verificar admin: ${err.message}`);
 			}
 		}
 		lines.push(isAdmin ? "👑 Usuário é admin do grupo" : "Usuário não é admin do grupo");
@@ -241,14 +265,59 @@ async function sendFeedbackToTelegram(bot, message, { tipo, texto, group: groupP
 
 	lines.push(`<b>Mensagem do usuário:</b>\n"${escapeHtml(texto)}"`);
 
-	const text = lines.join("\n\n");
+	return lines.join("\n\n");
+}
+
+/**
+ * Envia o feedback formatado para o Telegram.
+ * Com TELEGRAM_GRUPO_SUGESTOES definido, vai para o grupo de sugestões com os
+ * botões "Atendido"/"Recusado"; sem ele, cai no chat administrativo atual sem botões.
+ * @param {Object} bot bot que recebeu a mensagem
+ * @param {Object} message mensagem original
+ * @param {Object} params
+ * @param {"bug"|"sugestao"} params.tipo
+ * @param {string} params.texto texto do usuário
+ * @param {Object} [params.group] grupo já carregado pelo CommandHandler
+ * @param {number} [params.feedbackId] id no feedback.db
+ * @returns {Promise<{enviado: boolean, chatId: string|null, messageId: number|null, comBotoes: boolean}>}
+ */
+async function sendFeedbackToTelegram(
+	bot,
+	message,
+	{ tipo, texto, group: groupPassado = null, feedbackId = null }
+) {
+	const text = await buildFeedbackTelegramText(bot, message, {
+		tipo,
+		texto,
+		group: groupPassado,
+		feedbackId
+	});
+
+	const sugestoesChat = (process.env.TELEGRAM_GRUPO_SUGESTOES || "").trim() || null;
+	const options = { parse_mode: "HTML" };
+	if (sugestoesChat && feedbackId) {
+		options.reply_markup = {
+			inline_keyboard: [
+				[
+					{ text: "✅ Atendido", callback_data: `fb_atender:${feedbackId}` },
+					{ text: "❌ Recusado", callback_data: `fb_rejeitar:${feedbackId}` }
+				]
+			]
+		};
+	}
 
 	const result = await telemetry.withSpan(
 		"feedback telegram.send",
-		{ "ravena.feedback.tipo": tipo },
+		{
+			attributes: {
+				"ravena.feedback.tipo": tipo,
+				"ravena.feedback.alvo": sugestoesChat ? "grupo" : "admin"
+			}
+		},
 		async () => {
 			const notifier = TelegramNotificationService.getInstance();
-			return notifier.sendAlert(text, { parse_mode: "HTML" });
+			if (sugestoesChat) return notifier.sendNotification(sugestoesChat, text, options);
+			return notifier.sendAlert(text, options);
 		}
 	);
 
@@ -258,7 +327,12 @@ async function sendFeedbackToTelegram(bot, message, { tipo, texto, group: groupP
 		);
 	}
 
-	return { enviado: Boolean(result?.success), gruposComuns: commonGroups };
+	return {
+		enviado: Boolean(result?.success),
+		chatId: result?.success ? sugestoesChat || null : null,
+		messageId: result?.messageId || null,
+		comBotoes: Boolean(sugestoesChat && feedbackId && result?.success)
+	};
 }
 
 /**
@@ -289,11 +363,42 @@ async function handleFeedback(bot, message, args, group, config) {
 		});
 	}
 
-	const { enviado } = await sendFeedbackToTelegram(bot, message, {
+	const isGroup = Boolean(message.group);
+	let groupData = null;
+	if (isGroup) {
+		try {
+			groupData = group ?? message.groupInfo ?? (await database.getGroup(message.group));
+		} catch {}
+	}
+
+	// 1. Grava no feedback.db (o id vira a referência "#N" usada pela equipe)
+	const registro = await FeedbackStore.getInstance(database).create({
+		tipo: config.tipo,
+		userKey: message.author || message.authorAlt,
+		userAlt: message.authorAlt || null,
+		userJid: message.author || null,
+		userName: message.authorName || message.name || message.pushName || null,
+		platform: bot.useTelegram ? "telegram" : bot.useDiscord ? "discord" : "whatsapp",
+		botId: bot.id || bot.nome || null,
+		grupoJid: isGroup ? message.group : null,
+		grupoTitulo: groupData?.titulo || groupData?.name || null,
+		contexto: isGroup ? "grupo" : "pv",
+		texto
+	});
+	const feedbackId = registro?.id || null;
+	telemetry.setAttrs({ "ravena.feedback.id": feedbackId || 0 });
+
+	// 2. Encaminha para o Telegram (grupo de sugestões com botões, ou chat admin)
+	const { enviado, chatId, messageId } = await sendFeedbackToTelegram(bot, message, {
 		tipo: config.tipo,
 		texto,
-		group
+		group: groupData,
+		feedbackId
 	});
+
+	if (feedbackId && chatId && messageId) {
+		await FeedbackStore.getInstance(database).setTelegramMessage(feedbackId, chatId, messageId);
+	}
 
 	telemetry.setAttrs({ "ravena.feedback.telegram_sent": enviado ? 1 : 0 });
 
@@ -301,6 +406,105 @@ async function handleFeedback(bot, message, args, group, config) {
 		chatId: message.group ?? message.author,
 		content: config.confirmacao
 	});
+}
+
+/**
+ * Rótulo de status para listagem ao usuário.
+ * @param {Object} row linha do feedback.db
+ * @returns {string}
+ */
+function statusLabel(row) {
+	if (row.status === "atendida") return "✅ Atendida";
+	if (row.status === "recusada") return "❌ Recusada";
+	return "⏳ Em análise";
+}
+
+/**
+ * Processa o !sugestoes: lista os feedbacks do usuário com status e PR.
+ * @param {Object} bot
+ * @param {Object} message
+ * @returns {Promise<ReturnMessage>}
+ */
+async function handleListarFeedbacks(bot, message) {
+	telemetry.setAttrs({
+		"ravena.feedback.contexto": message.group ? "grupo" : "pv"
+	});
+
+	const keys = [message.author, message.authorAlt].filter(Boolean);
+	const rows = await FeedbackStore.getInstance(database).listByUserKeys(keys, MAX_LISTED_FEEDBACKS);
+
+	if (!rows || rows.length === 0) {
+		telemetry.setAttrs({
+			"app.outcome": "rejected",
+			"app.reject.reason": "sem_feedbacks"
+		});
+		return new ReturnMessage({
+			chatId: message.group ?? message.author,
+			content:
+				"📭 Você ainda não enviou sugestões nem bugs.\n" +
+				"Use `!sugestao <sua ideia>` ou `!bug <descrição>` e eles aparecem aqui."
+		});
+	}
+
+	const lines = rows.map((row) => {
+		const icone = row.tipo === "bug" ? "🐞" : "💡";
+		const resumo = row.texto.length > 60 ? `${row.texto.slice(0, 60).trim()}…` : row.texto;
+		let linha = `#${row.id} ${icone} "${resumo}" — ${statusLabel(row)}`;
+		if (row.status === "atendida" && row.pr_url) linha += `\n   🔗 PR: ${row.pr_url}`;
+		return linha;
+	});
+
+	telemetry.setAttrs({ "app.outcome": "ok", "ravena.feedback.listados": rows.length });
+
+	return new ReturnMessage({
+		chatId: message.group ?? message.author,
+		content:
+			`📋 <b>Suas sugestões e bugs</b> (últimos ${rows.length}):\n\n` +
+			lines.join("\n") +
+			`\n\nAcompanhe tudo no hub: mande !hub no privado.`
+	});
+}
+
+/**
+ * Monta o texto que a Ravena envia ao usuário quando um feedback é resolvido
+ * (usado pelo TelegramNotificationService nos botões e no modo manual).
+ * @param {Object} row linha do feedback.db
+ * @param {Object} [info] desfecho opcional (prUrl, prTitulo, prDescricao, resolvidaPor)
+ * @returns {string}
+ */
+function buildResolutionUserText(row, info = {}) {
+	const icone = row.tipo === "bug" ? "🐞" : "💡";
+	const tipoLabel = row.tipo === "bug" ? "Bug" : "Sugestão";
+	const resumo = row.texto.length > 300 ? `${row.texto.slice(0, 300).trim()}…` : row.texto;
+
+	let texto =
+		`${icone} <b>${tipoLabel} #${row.id} — ${row.status === "atendida" ? "Atendida! ✅" : "Recusada ❌"}</b>\n\n` +
+		`Sua mensagem:\n"${resumo}"\n\n`;
+
+	if (row.status === "atendida") {
+		const prUrl = info.prUrl || row.pr_url;
+		const prTitulo = info.prTitulo || row.pr_titulo;
+		const prDescricao = info.prDescricao || row.pr_descricao;
+		if (prUrl) {
+			texto += "A equipe atendeu sua sugestão. Dá uma olhada no PR:\n";
+			texto += `${prUrl}\n`;
+			if (prTitulo) texto += `\n<b>${prTitulo}</b>\n`;
+			if (prDescricao) {
+				const desc =
+					prDescricao.length > 600 ? `${prDescricao.slice(0, 600).trim()}…` : prDescricao;
+				texto += `\n${desc}\n`;
+			}
+			texto += "\nToque no link para ver os detalhes completos.";
+		} else {
+			texto +=
+				"A equipe atendeu sua sugestão. O link do PR aparece aqui e no hub quando a equipe postar.";
+		}
+	} else {
+		texto += "Dessa vez a equipe não vai atender. Obrigado por mandar — toda ideia ajuda!";
+	}
+
+	texto += "\n\nAcompanhe suas sugestões em !sugestoes ou no hub (!hub).";
+	return texto;
 }
 
 const commands = [
@@ -325,7 +529,8 @@ const commands = [
 	}),
 	new Command({
 		name: "sugestao",
-		aliases: ["suggest"],
+		aliases: ["suggest", "sugestão"],
+		hiddenAliases: ["sugestão"],
 		cooldown: 30,
 		description: "Envia uma sugestão de melhoria para a Ravena",
 		usage: "!sugestao <sua sugestão (mín. 15 caracteres)>",
@@ -341,7 +546,22 @@ const commands = [
 					"Uso: `!sugestao <sua sugestão>`",
 				confirmacao: "💡 Sugestão enviada para a equipe! Obrigado pela ideia."
 			})
+	}),
+	new Command({
+		name: "sugestoes",
+		aliases: ["minhas-sugestoes", "meus-bugs"],
+		cooldown: 20,
+		description: "Lista suas sugestões e bugs com o status de cada um",
+		usage: "!sugestoes",
+		category: "geral",
+		method: handleListarFeedbacks
 	})
 ];
 
-module.exports = { commands };
+module.exports = {
+	commands,
+	findCommonGroups,
+	buildFeedbackTelegramText,
+	buildResolutionUserText,
+	statusLabel
+};

@@ -1,16 +1,27 @@
 // src/testing/test_feedback_commands.js
-// Testes unitários dos comandos !bug e !sugestao (FeedbackCommands):
+// Testes unitários dos comandos !bug, !sugestao e !sugestoes (FeedbackCommands):
 // validação de tamanho mínimo, formato da mensagem enviada ao Telegram,
-// presença/ausência da seção de configurações do grupo e variante de PV.
+// presença/ausência da seção de configurações do grupo, variante de PV,
+// gravação no feedback.db, botões no grupo de sugestões e listagem do !sugestoes.
 
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 process.env.NOTIFICATIONS_TELEGRAM_BOT_TOKEN = "test-token";
 process.env.HEALTH_CHECK_TELEGRAM_CHAT_ID = "-100222333444";
 
+delete process.env.TELEGRAM_GRUPO_SUGESTOES;
+
 const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const axios = require("axios");
+const Database = require("../utils/Database");
 const { commands } = require("../functions/FeedbackCommands");
+
+// Banco dedicado para os testes: aponta o diretório de sqlite para um tmp
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ravena-feedback-test-"));
+Database.getInstance().mappers.databasePath = tmpDir;
 
 // Stub do axios para capturar as chamadas ao Telegram sem rede
 const telegramCalls = [];
@@ -171,6 +182,88 @@ async function runTests() {
 	);
 	assert.match(telegramCalls[0].data.text, /&lt;script&gt;/, "Tags escapadas com entidades");
 
+	// 7. Sem TELEGRAM_GRUPO_SUGESTOES: cai no chat admin atual, sem botões
+	console.log("▶️ Teste 7: sem grupo de sugestões configurado, vai pro chat admin sem botões");
+	telegramCalls.length = 0;
+	resp = await sugestao.method(
+		botFake,
+		msgGrupo("!sugestao"),
+		"ideia de melhoria bem legal aqui ok".split(" "),
+		groupTeste
+	);
+	assert.strictEqual(telegramCalls.length, 1, "Uma chamada ao Telegram");
+	assert.strictEqual(
+		String(telegramCalls[0].data.chat_id),
+		"-100222333444",
+		"Sem grupo configurado, usa o chat admin (HEALTH_CHECK_TELEGRAM_CHAT_ID)"
+	);
+	assert.strictEqual(telegramCalls[0].data.reply_markup, undefined, "Sem botões no fallback");
+	const idFallback = /#(\d+)/.exec(telegramCalls[0].data.text);
+	assert.ok(idFallback, "Mensagem leva o id do feedback (#id)");
+
+	// 8. Com TELEGRAM_GRUPO_SUGESTOES: vai pro grupo com botões Atendido/Recusado
+	console.log("▶️ Teste 8: com grupo de sugestões, envia pro grupo com botões");
+	process.env.TELEGRAM_GRUPO_SUGESTOES = "-1009988776655";
+	telegramCalls.length = 0;
+	resp = await sugestao.method(
+		botFake,
+		msgGrupo("!sugestao"),
+		"criem um comando de lista de tarefas no grupo".split(" "),
+		groupTeste
+	);
+	assert.strictEqual(telegramCalls.length, 1, "Uma chamada ao Telegram");
+	assert.strictEqual(
+		String(telegramCalls[0].data.chat_id),
+		"-1009988776655",
+		"Com grupo configurado, envia para ele"
+	);
+	const keyboard = telegramCalls[0].data.reply_markup?.inline_keyboard;
+	assert.ok(Array.isArray(keyboard), "Mensagem no grupo leva teclado inline");
+	assert.strictEqual(keyboard.length, 1, "Uma linha de botões");
+	assert.match(keyboard[0][0].callback_data, /^fb_atender:\d+$/, "Botão Atendido");
+	assert.match(keyboard[0][1].callback_data, /^fb_rejeitar:\d+$/, "Botão Recusado");
+	const idGrupo = Number(keyboard[0][0].callback_data.split(":")[1]);
+	delete process.env.TELEGRAM_GRUPO_SUGESTOES;
+
+	// 9. Feedback gravado no feedback.db e listável pelo !sugestoes
+	console.log("▶️ Teste 9: !sugestoes lista os feedbacks do usuário com status");
+	const FeedbackStore = require("../services/FeedbackStore");
+	const store = FeedbackStore.getInstance();
+	const row = await store.getById(idGrupo);
+	assert.ok(row, "Feedback gravado no banco");
+	assert.strictEqual(row.tipo, "sugestao");
+	assert.strictEqual(row.status, "aberta");
+	assert.strictEqual(row.user_key, "5511999990001", "user_key normalizado (só dígitos)");
+	assert.strictEqual(row.grupo_jid, groupTeste.id, "grupo de origem gravado");
+
+	telegramCalls.length = 0;
+	resp = await commands
+		.find((c) => c.name === "sugestoes")
+		.method(botFake, msgPv("!sugestoes"), [], null);
+	assert.match(resp.content, /Suas sugestões e bugs/, "Cabeçalho da listagem");
+	assert.match(resp.content, new RegExp(`#${idGrupo}`), "Lista o feedback enviado");
+	assert.match(resp.content, /Em análise/, "Status em análise");
+
+	// 10. !sugestoes vazio
+	console.log("▶️ Teste 10: !sugestoes sem feedbacks avisa");
+	const outroUser = { ...msgPv("!sugestoes"), author: "5511999992222@s.whatsapp.net" };
+	resp = await commands.find((c) => c.name === "sugestoes").method(botFake, outroUser, [], null);
+	assert.match(resp.content, /ainda não enviou/, "Aviso de vazio");
+
+	// 11. Alias escondido !sugestão e comando !sugestoes registrados
+	console.log("▶️ Teste 11: alias escondido e comandos registrados");
+	const sugCmd = getCommand("sugestao");
+	assert.ok(sugCmd.aliases.includes("sugestão"), "Alias !sugestão funciona");
+	assert.ok(sugCmd.hiddenAliases.includes("sugestão"), "Alias !sugestão é escondido das listagens");
+	assert.ok(getCommand("sugestoes"), "Comando !sugestoes existe");
+
+	// 12. findCommonGroups inclui o grupo de origem mesmo sem snapshot/API
+	console.log("▶️ Teste 12: grupo de origem sempre entra em grupos em comum");
+	const { findCommonGroups } = require("../functions/FeedbackCommands");
+	const grupos = await findCommonGroups({ id: "bot-sem-api" }, msgGrupo("qualquer"));
+	assert.ok(grupos.includes(groupTeste.id), "Grupo de origem incluído");
+
+	fs.rmSync(tmpDir, { recursive: true, force: true });
 	axios.post = originalPost;
 	console.log("✅ Todos os testes de FeedbackCommands passaram com sucesso!");
 	process.exit(0);
