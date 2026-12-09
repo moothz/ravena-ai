@@ -1021,6 +1021,20 @@ Estes comandos e utilitários são carregados dinamicamente e podem ser usados p
 
 ---
 
+### 📁 Módulo: `PokedexCommands.js`
+**Sobre:** Consulta de Pokémon na Pokédex via PokéAPI, com tipos, altura, peso, habilidades e arte oficial
+
+**Tags:** `pokemon,pokedex,pokeapi,consulta,ficha,jogo,cultura`
+
+**Detalhes Técnicos:** Busca o Pokémon por nome ou número na PokéAPI (com cache em memória) e monta a ficha com tipos traduzidos para PT-BR, altura, peso, habilidades e sprite oficial; sem argumento ou com 'random' sorteia um Pokémon aleatório
+
+#### Comandos:
+- **`!pokedex`**: Busca a ficha de um Pokémon (tipos, altura, peso, habilidades e imagem)
+  - *Categoria:* cultura
+  - *Uso/Exemplos:* `!pokedex pikachu`, `!pokedex 25`, `!pokedex random`
+
+---
+
 ### 📁 Módulo: `PsnCommands.js`
 **Sobre:** Consulta de platinas públicas na PlayStation Network
 
