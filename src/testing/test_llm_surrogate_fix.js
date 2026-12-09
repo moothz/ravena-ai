@@ -4,6 +4,8 @@ const LLMService = require("../services/LLMService");
 async function main() {
 	console.log("=== Testando resiliência de LLMService contra surrogates isolados ===");
 	const llm = LLMService.getInstance();
+	// Testes não devem gravar em usage_stats/request_outcomes (evita poluir o relatório diário real)
+	llm.database.testMode = true;
 
 	// 1. Testa _sanitizeUtf8 diretamente
 	console.log("\n[1] Testando _sanitizeUtf8...");

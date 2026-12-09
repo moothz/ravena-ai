@@ -9,6 +9,8 @@ async function runTests() {
 	console.log("=== Iniciando testes de retry e posicionamento de fila no LLMService ===");
 
 	const llmService = LLMService.getInstance();
+	// Testes não devem gravar em usage_stats/request_outcomes (evita poluir o relatório diário real)
+	llmService.database.testMode = true;
 
 	// Salva métodos e propriedades originais para restauração posterior
 	const originalProviderQueue = [...llmService.providerQueue];

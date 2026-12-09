@@ -59,7 +59,11 @@ async function main() {
 	bot.resetCapture();
 	const res1 = await commandHandler.processCommand(bot, msg1, "setup-puro", [], group);
 
-	assert.strictEqual(executou, 3, `Os 3 comandos embutidos deveriam executar. Executou: ${executou}`);
+	assert.strictEqual(
+		executou,
+		3,
+		`Os 3 comandos embutidos deveriam executar. Executou: ${executou}`
+	);
 	const content1 = Array.isArray(res1) ? res1.map((r) => r.content).join(" | ") : res1?.content;
 	assert.ok(
 		!String(content1).includes("[Comando embutido"),
@@ -79,7 +83,11 @@ async function main() {
 	bot.resetCapture();
 	const res2 = await commandHandler.processCommand(bot, msg2, "setup-misto", [], group);
 
-	assert.strictEqual(executou, 5, `Os 5 comandos embutidos deveriam executar. Executou: ${executou}`);
+	assert.strictEqual(
+		executou,
+		5,
+		`Os 5 comandos embutidos deveriam executar. Executou: ${executou}`
+	);
 	const content2 = Array.isArray(res2) ? res2.map((r) => r.content).join(" | ") : res2?.content;
 	assert.ok(
 		!String(content2).includes("[Comando embutido"),
@@ -100,7 +108,11 @@ async function main() {
 	bot.resetCapture();
 	const res3 = await commandHandler.processCommand(bot, msg3, "teste-cd", [], group);
 
-	assert.strictEqual(executou, 6, `Primeira chamada direta deveria executar. Executou: ${executou}`);
+	assert.strictEqual(
+		executou,
+		6,
+		`Primeira chamada direta deveria executar. Executou: ${executou}`
+	);
 	assert.ok(res3, `Primeira chamada direta deveria retornar mensagem. Recebido: ${res3}`);
 
 	const msg3b = createMessage({
@@ -116,7 +128,11 @@ async function main() {
 		6,
 		`Segunda chamada direta deveria ser barrada pelo cooldown. Executou: ${executou}`
 	);
-	assert.strictEqual(res3b, null, `Chamada direta em cooldown deveria retornar null. Recebido: ${res3b}`);
+	assert.strictEqual(
+		res3b,
+		null,
+		`Chamada direta em cooldown deveria retornar null. Recebido: ${res3b}`
+	);
 	console.log("✓ Teste 3 passou: chamada direta ainda é bloqueada pelo cooldown.");
 
 	// -------------------------------------------------------------

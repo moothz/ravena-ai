@@ -1823,6 +1823,9 @@ class LLMService {
 	 * @private
 	 */
 	async _trackUsage(provider, response, model, options, isSuccess = true) {
+		// Testes (testMode) não poluem as estatísticas reais de uso
+		if (this.database.testMode) return;
+
 		let promptTokens = 0;
 		let completionTokens = 0;
 
@@ -1903,6 +1906,9 @@ class LLMService {
 	 * @private
 	 */
 	async _recordRequestOutcome(options, outcome, meta = {}) {
+		// Testes (testMode) não poluem os desfechos reais de requisição
+		if (this.database.testMode) return;
+
 		let requestType = "text";
 		if (options?.images && options.images.length > 1) {
 			requestType = "video";
@@ -1963,15 +1969,35 @@ class LLMService {
 	 * Retrieves aggregated usage statistics from the database.
 	 * @returns {Promise<Object>} - Aggregated stats.
 	 */
-	async getStats(timeframeMs = null) {
+	async getStats(timeframeMs = null, options = {}) {
 		try {
+			// Provedores a excluir da agregação (ex.: mocks de teste e provedores não reais)
+			const excludeProviders = Array.isArray(options.excludeProviders)
+				? options.excludeProviders
+						.filter((p) => typeof p === "string" && p.trim())
+						.map((p) => p.trim().toLowerCase())
+				: [];
+			const excludeMockProviders = Boolean(options.excludeMockProviders);
+			const placeholders = excludeProviders.map(() => "?").join(",");
+
 			// --- LLM Stats ---
 			let query =
 				"SELECT provider, request_type, COUNT(*) as total, SUM(CASE WHEN is_success = 1 THEN 1 ELSE 0 END) as requests, SUM(CASE WHEN is_success = 0 THEN 1 ELSE 0 END) as failures, SUM(input_tokens) as input_tokens, SUM(output_tokens) as output_tokens, MIN(timestamp) as min_ts FROM usage_stats";
 			const params = [];
+			const conditions = [];
 			if (timeframeMs) {
-				query += " WHERE timestamp > ?";
+				conditions.push("timestamp > ?");
 				params.push(Date.now() - timeframeMs);
+			}
+			if (excludeProviders.length > 0) {
+				conditions.push(`(provider IS NULL OR LOWER(provider) NOT IN (${placeholders}))`);
+				params.push(...excludeProviders);
+			}
+			if (excludeMockProviders) {
+				conditions.push(`(provider IS NULL OR LOWER(provider) NOT LIKE 'mock%')`);
+			}
+			if (conditions.length > 0) {
+				query += ` WHERE ${conditions.join(" AND ")}`;
 			}
 			query += " GROUP BY provider, request_type";
 
@@ -2028,6 +2054,15 @@ class LLMService {
 				const type = row.request_type || "text";
 				const provider = row.provider || "Unknown";
 
+				// Defesa extra: descarta linhas de provedores excluídos (case-insensitive)
+				if (
+					excludeProviders.length > 0 &&
+					row.provider &&
+					excludeProviders.includes(String(row.provider).toLowerCase())
+				) {
+					continue;
+				}
+
 				stats.total_requests += row.requests;
 				stats.total_failures += row.failures;
 				stats.total_input_tokens += row.input_tokens;
@@ -2073,9 +2108,24 @@ class LLMService {
 			try {
 				let outcomesQuery = "SELECT request_type, outcome, COUNT(*) as cnt FROM request_outcomes";
 				const outcomesParams = [];
+				const outcomeConditions = [];
 				if (timeframeMs) {
-					outcomesQuery += " WHERE timestamp > ?";
+					outcomeConditions.push("timestamp > ?");
 					outcomesParams.push(Date.now() - timeframeMs);
+				}
+				if (excludeProviders.length > 0) {
+					outcomeConditions.push(
+						`(final_provider IS NULL OR LOWER(final_provider) NOT IN (${placeholders}))`
+					);
+					outcomesParams.push(...excludeProviders);
+				}
+				if (excludeMockProviders) {
+					outcomeConditions.push(
+						`(final_provider IS NULL OR LOWER(final_provider) NOT LIKE 'mock%')`
+					);
+				}
+				if (outcomeConditions.length > 0) {
+					outcomesQuery += ` WHERE ${outcomeConditions.join(" AND ")}`;
 				}
 				outcomesQuery += " GROUP BY request_type, outcome";
 				const outcomeRows = await this.database.dbAll(this.DB_NAME, outcomesQuery, outcomesParams);

@@ -185,9 +185,84 @@ async function runTests() {
 		assert.strictEqual(legacyData.summary.totalFailures, 5);
 		assert.strictEqual(legacyData.summary.failureRate, "5.00");
 		console.log("✓ fallback legado de collectReportData passou");
+
+		// 7b. collectReportData passa a lista de provedores ignorados para getStats
+		let capturedStatsOptions = null;
+		reportService.llmService.getStats = async (timeframeArg, opts) => {
+			capturedStatsOptions = opts;
+			return {
+				total_requests: 1,
+				total_failures: 0,
+				total_input_tokens: 0,
+				total_output_tokens: 0,
+				outcomes: { total: 0, direct_success: 0, recovered: 0, failed: 0, by_type: {} },
+				by_type: {},
+				by_provider: {}
+			};
+		};
+		await reportService.collectReportData();
+		assert.ok(capturedStatsOptions, "getStats deve receber options");
+		assert.ok(
+			Array.isArray(capturedStatsOptions.excludeProviders) &&
+				capturedStatsOptions.excludeProviders.includes("OpenAI") &&
+				capturedStatsOptions.excludeProviders.includes("OpenRouter"),
+			"getStats deve receber excludeProviders com OpenAI e OpenRouter"
+		);
+		console.log("✓ collectReportData repassa excludeProviders passou");
 	} finally {
 		reportService.llmService.getStats = origGetStats;
 	}
+
+	// 7c. isIgnoredProvider e filtragem de provedores mock/ignorados no relatório
+	assert.strictEqual(reportService.isIgnoredProvider("mock-primary"), true);
+	assert.strictEqual(reportService.isIgnoredProvider("mock-always-failing"), true);
+	assert.strictEqual(reportService.isIgnoredProvider("OpenAI"), true);
+	assert.strictEqual(reportService.isIgnoredProvider("openrouter"), true);
+	assert.strictEqual(reportService.isIgnoredProvider("hyperion-ai"), false);
+	assert.strictEqual(reportService.isIgnoredProvider("Bonsai"), false);
+	assert.strictEqual(reportService.isIgnoredProvider(null), false);
+	console.log("✓ isIgnoredProvider passou");
+
+	const ignoreData = {
+		stats: {
+			total_requests: 100,
+			total_failures: 12,
+			total_input_tokens: 1000,
+			total_output_tokens: 500,
+			by_type: {},
+			by_provider: {
+				"mock-primary": { requests: 4, failures: 4 },
+				"mock-always-failing": { requests: 0, failures: 6 },
+				OpenAI: { requests: 6, failures: 0 },
+				OpenRouter: { requests: 2, failures: 0 },
+				"hyperion-ai": { requests: 100, failures: 2 }
+			}
+		},
+		queueStatus: {},
+		summary: {
+			hasOutcomeBreakdown: false,
+			totalRequests: 100,
+			successfulRequests: 100,
+			recoveredRequests: 0,
+			totalFailures: 12,
+			failureRate: "12.00",
+			recoveredRate: "0.00",
+			anyFailureRate: "12.00",
+			totalInputTokens: 1000,
+			totalOutputTokens: 500,
+			queuePending: 0,
+			queueProcessing: 0,
+			queueFulfilled: 0,
+			queueFailed: 0
+		}
+	};
+	const ignoreMsg = reportService.buildReportMessage(ignoreData);
+	assert.ok(!ignoreMsg.includes("mock-primary"), "Não deve exibir mock-primary");
+	assert.ok(!ignoreMsg.includes("mock-always-failing"), "Não deve exibir mock-always-failing");
+	assert.ok(!ignoreMsg.includes("OpenAI"), "Não deve exibir OpenAI");
+	assert.ok(!ignoreMsg.includes("OpenRouter"), "Não deve exibir OpenRouter");
+	assert.ok(ignoreMsg.includes("hyperion-ai"), "Deve exibir provedor real hyperion-ai");
+	console.log("✓ buildReportMessage ignora mocks e provedores ignorados passou");
 
 	// 8. Teste de collectReportData real
 	const realData = await reportService.collectReportData();
