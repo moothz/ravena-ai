@@ -182,8 +182,11 @@ function buildEditor(item, { onSaved, onCancel }) {
 		.filter(Boolean)
 		.join(" · ");
 
-	return card(`Editar #${item.id}`, form, {
-		sub: meta
+	return card({
+		title: `Editar #${item.id}`,
+		pill: pill(meta),
+		padded: true,
+		body: form
 	});
 }
 
@@ -427,15 +430,16 @@ export default {
 		);
 
 		root.append(
-			card(
-				"Filtros",
-				h(
+			card({
+				title: "Filtros",
+				padded: true,
+				body: h(
 					"div",
 					{ style: "display: grid; gap: 10px;" },
 					h("div", { style: "display: flex; gap: 6px; flex-wrap: wrap;" }, statusButtons),
 					searchForm
 				)
-			)
+			})
 		);
 
 		const listBody = items.length
@@ -446,6 +450,6 @@ export default {
 				)
 			: empty("Nenhum feedback encontrado com esses filtros.");
 
-		root.append(card(`Registros (${items.length})`, listBody));
+		root.append(card({ title: `Registros (${items.length})`, padded: true, body: listBody }));
 	}
 };
