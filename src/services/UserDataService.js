@@ -25,6 +25,7 @@ const STORES = [
 	["correios", "tracks", "user_id", MOVE],
 	["fazenda", "fazenda_cart_items", "user_id", MOVE],
 	["fazenda", "fazenda_player_snapshots", "player_id", ERASE],
+	["feedback", "feedback", "user_key", ERASE],
 	["fishing", "fishing_users", "user_id", MOVE],
 	["fishing", "fishing_inventory", "user_id", MOVE],
 	["fishing", "fishing_group_stats", "user_id", MOVE],

@@ -277,6 +277,16 @@ function updatePublicCommandsCache(api) {
 					if (cmd.aliases) aliases = cmd.aliases;
 				}
 
+				// Aliases escondidos (hiddenAliases) funcionam mas não saem no catálogo público
+				const hiddenSet = new Set();
+				const collectHidden = (c) => {
+					if (Array.isArray(c.hiddenAliases))
+						c.hiddenAliases.forEach((a) => hiddenSet.add(String(a || "").toLowerCase()));
+				};
+				if (Array.isArray(item)) item.forEach(collectHidden);
+				else collectHidden(cmd);
+				aliases = aliases.filter((a) => !hiddenSet.has(String(a || "").toLowerCase()));
+
 				aliases = [...new Set(aliases)];
 				// Apenas correspondência exata: o fallback por tag devolveria uso/descrição de outro comando
 				const meta = commandsHelper.findCommandMeta(cmd.name, { exactOnly: true });

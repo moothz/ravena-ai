@@ -97,6 +97,32 @@ function registerHubRoutes(api, { service, overview, openers, jobs, groups } = {
 		}
 	});
 
+	app.get("/api/hub/feedback", api.generalLimiter, requireSession, async (req, res) => {
+		try {
+			const identities = await accounts().identities(req.account.accountId);
+			const FeedbackStore = require("../../services/FeedbackStore");
+			const rows = await FeedbackStore.getInstance().listByUserKeys(
+				identities.map((i) => i.platformId),
+				30
+			);
+			const feedback = rows.map((row) => ({
+				id: row.id,
+				tipo: row.tipo,
+				status: row.status,
+				texto: row.texto,
+				prUrl: row.pr_url || null,
+				prTitulo: row.pr_titulo || null,
+				prDescricao: row.pr_descricao || null,
+				criadoEm: row.criado_em,
+				resolvidaEm: row.resolvida_em
+			}));
+			res.setHeader("Cache-Control", "no-store");
+			return res.json({ feedback });
+		} catch (err) {
+			return fail(res, err);
+		}
+	});
+
 	app.post(
 		"/api/hub/groups/open",
 		api.strictLimiter,

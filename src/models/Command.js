@@ -10,6 +10,7 @@ class Command {
 		// Propriedades identificadoras
 		this.name = data.name ?? ""; // Nome do comando (obrigatório)
 		this.aliases = data.aliases ?? []; // Nomes alternativos para o comando
+		this.hiddenAliases = data.hiddenAliases ?? []; // Aliases que funcionam mas não aparecem nas listagens (menu, site)
 		this.description = data.description ?? ""; // Descrição do comando
 		this.usage = data.usage ?? ""; // Exemplo de uso do comando
 		this.category = data.category ?? "general"; // Categoria do comando
@@ -118,6 +119,7 @@ class Command {
 		return {
 			name: this.name,
 			aliases: this.aliases,
+			hiddenAliases: this.hiddenAliases,
 			description: this.description,
 			usage: this.usage,
 			category: this.category,

@@ -1,0 +1,288 @@
+"use strict";
+
+/**
+ * FeedbackStore — persistência de bugs e sugestões da comunidade.
+ *
+ * SQLite dedicado (`data/sqlites/feedback.db`, tabela `feedback`), no padrão
+ * dos stores por banco nomeado (mesmo mecanismo de PvSafetyService/MemoryService).
+ *
+ * Cada registro guarda o feedback original, o contexto de origem (grupo/PV, bot,
+ * plataforma), a mensagem correspondente no grupo de sugestões do Telegram
+ * (chat + message_id, para os botões e para casar replies manuais) e o desfecho
+ * (status, quem resolveu, link/título/descrição do PR).
+ */
+
+const Database = require("../utils/Database");
+const Logger = require("../utils/Logger");
+const telemetry = require("../telemetry");
+
+const DB_NAME = "feedback";
+const MAX_PR_DESCRICAO = 4000;
+
+const SCHEMA = `
+	CREATE TABLE IF NOT EXISTS feedback (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		tipo TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'aberta',
+		user_key TEXT NOT NULL,
+		user_alt TEXT,
+		user_jid TEXT,
+		user_name TEXT,
+		platform TEXT,
+		bot_id TEXT,
+		grupo_jid TEXT,
+		grupo_titulo TEXT,
+		contexto TEXT,
+		texto TEXT NOT NULL,
+		telegram_chat_id TEXT,
+		telegram_message_id INTEGER,
+		user_notified INTEGER NOT NULL DEFAULT 0,
+		pr_url TEXT,
+		pr_titulo TEXT,
+		pr_descricao TEXT,
+		resolvida_por TEXT,
+		resolvida_em INTEGER,
+		criado_em INTEGER NOT NULL,
+		atualizado_em INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_key);
+	CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status);
+	CREATE INDEX IF NOT EXISTS idx_feedback_tg_msg ON feedback(telegram_message_id);
+`;
+
+const STATUS = {
+	ABERTA: "aberta",
+	ATENDIDA: "atendida",
+	RECUSADA: "recusada"
+};
+
+/**
+ * Normaliza um id de plataforma para comparação no hub: só dígitos, sem domínio.
+ * @param {string} id
+ * @returns {string}
+ */
+function normalizeKey(id) {
+	if (!id) return "";
+	return String(id).replace(/\D/g, "");
+}
+
+/**
+ * Trunca a descrição do PR para não estourar a coluna nem o texto enviado ao usuário.
+ * @param {string} text
+ * @returns {string}
+ */
+function truncatePrDescricao(text) {
+	const clean = String(text || "").trim();
+	if (clean.length <= MAX_PR_DESCRICAO) return clean;
+	return `${clean.slice(0, MAX_PR_DESCRICAO - 1)}…`;
+}
+
+class FeedbackStore {
+	constructor(database) {
+		this.database = database || Database.getInstance();
+		this.logger = new Logger("feedback-store");
+		this.database.getSQLiteDb(DB_NAME, SCHEMA);
+	}
+
+	/**
+	 * Cria um registro de feedback e devolve a linha completa (com id).
+	 * @param {Object} data
+	 * @returns {Promise<Object|null>}
+	 */
+	async create(data) {
+		const now = Date.now();
+		return telemetry.withSpan(
+			"feedback store.create",
+			{ attributes: { "ravena.feedback.tipo": data.tipo || "" } },
+			async () => {
+				try {
+					const result = await this.database.dbRun(
+						DB_NAME,
+						`INSERT INTO feedback (
+							tipo, status, user_key, user_alt, user_jid, user_name, platform, bot_id,
+							grupo_jid, grupo_titulo, contexto, texto,
+							telegram_chat_id, telegram_message_id, user_notified,
+							criado_em, atualizado_em
+						) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+						[
+							data.tipo || "sugestao",
+							STATUS.ABERTA,
+							normalizeKey(data.userKey),
+							data.userAlt ? normalizeKey(data.userAlt) : null,
+							data.userJid || null,
+							data.userName || null,
+							data.platform || null,
+							data.botId || null,
+							data.grupoJid || null,
+							data.grupoTitulo || null,
+							data.contexto || null,
+							data.texto || "",
+							data.telegramChatId != null ? String(data.telegramChatId) : null,
+							data.telegramMessageId || null,
+							now,
+							now
+						]
+					);
+					const id = result?.lastID;
+					if (!id) return null;
+					return await this.getById(id);
+				} catch (err) {
+					this.logger.error(`[create] Erro ao salvar feedback: ${err.message}`);
+					return null;
+				}
+			}
+		);
+	}
+
+	/**
+	 * Grava chat/message_id da mensagem no grupo de sugestões do Telegram.
+	 * @param {number} id
+	 * @param {string|number} chatId
+	 * @param {number} messageId
+	 */
+	async setTelegramMessage(id, chatId, messageId) {
+		try {
+			await this.database.dbRun(
+				DB_NAME,
+				"UPDATE feedback SET telegram_chat_id = ?, telegram_message_id = ?, atualizado_em = ? WHERE id = ?",
+				[String(chatId), messageId, Date.now(), id]
+			);
+		} catch (err) {
+			this.logger.error(
+				`[setTelegramMessage] Erro ao gravar msg do Telegram #${id}: ${err.message}`
+			);
+		}
+	}
+
+	/**
+	 * Busca um feedback pelo id.
+	 * @param {number} id
+	 * @returns {Promise<Object|null>}
+	 */
+	async getById(id) {
+		try {
+			return (
+				(await this.database.dbGet(DB_NAME, "SELECT * FROM feedback WHERE id = ?", [id])) || null
+			);
+		} catch (err) {
+			this.logger.error(`[getById] Erro ao buscar feedback #${id}: ${err.message}`);
+			return null;
+		}
+	}
+
+	/**
+	 * Busca um feedback pela message_id no Telegram (casa replies manuais do operador).
+	 * @param {number} messageId
+	 * @returns {Promise<Object|null>}
+	 */
+	async getByTelegramMessageId(messageId) {
+		try {
+			return (
+				(await this.database.dbGet(
+					DB_NAME,
+					"SELECT * FROM feedback WHERE telegram_message_id = ? ORDER BY id DESC LIMIT 1",
+					[messageId]
+				)) || null
+			);
+		} catch (err) {
+			this.logger.error(
+				`[getByTelegramMessageId] Erro ao buscar feedback pela msg ${messageId}: ${err.message}`
+			);
+			return null;
+		}
+	}
+
+	/**
+	 * Lista feedbacks de um usuário, casando user_key ou user_alt com as chaves
+	 * informadas (o hub e o !sugestoes passam os ids de todas as plataformas da conta).
+	 * @param {Array<string>} keys chaves já normalizadas (só dígitos)
+	 * @param {number} [limit]
+	 * @returns {Promise<Array<Object>>}
+	 */
+	async listByUserKeys(keys, limit = 20) {
+		const clean = (Array.isArray(keys) ? keys : []).map((k) => normalizeKey(k)).filter(Boolean);
+		if (clean.length === 0) return [];
+		const placeholders = clean.map(() => "?").join(", ");
+		try {
+			return (
+				(await this.database.dbAll(
+					DB_NAME,
+					`SELECT * FROM feedback
+					 WHERE user_key IN (${placeholders}) OR user_alt IN (${placeholders})
+					 ORDER BY id DESC LIMIT ?`,
+					[...clean, ...clean, limit]
+				)) || []
+			);
+		} catch (err) {
+			this.logger.error(`[listByUserKeys] Erro ao listar feedbacks: ${err.message}`);
+			return [];
+		}
+	}
+
+	/**
+	 * Marca como atendida ou recusada, com desfecho opcional de PR.
+	 * @param {number} id
+	 * @param {"atendida"|"recusada"} status
+	 * @param {Object} [extra]
+	 * @param {string} [extra.resolvidaPor]
+	 * @param {string} [extra.prUrl]
+	 * @param {string} [extra.prTitulo]
+	 * @param {string} [extra.prDescricao]
+	 * @returns {Promise<Object|null>} linha atualizada
+	 */
+	async resolve(id, status, extra = {}) {
+		const now = Date.now();
+		const sets = ["status = ?", "resolvida_por = ?", "resolvida_em = ?", "atualizado_em = ?"];
+		const params = [status, extra.resolvidaPor || null, now, now];
+		if (extra.prUrl) {
+			sets.push("pr_url = ?", "pr_titulo = ?", "pr_descricao = ?");
+			params.push(
+				extra.prUrl,
+				extra.prTitulo || null,
+				extra.prDescricao ? truncatePrDescricao(extra.prDescricao) : null
+			);
+		}
+		params.push(id);
+		try {
+			await this.database.dbRun(
+				DB_NAME,
+				`UPDATE feedback SET ${sets.join(", ")} WHERE id = ?`,
+				params
+			);
+		} catch (err) {
+			this.logger.error(`[resolve] Erro ao resolver feedback #${id}: ${err.message}`);
+		}
+		return await this.getById(id);
+	}
+
+	/**
+	 * Marca que o usuário já foi avisado do desfecho (evita duplicar notificação
+	 * quando o desfecho chega por botão e depois por reply manual com o PR).
+	 * @param {number} id
+	 */
+	async markUserNotified(id) {
+		try {
+			await this.database.dbRun(
+				DB_NAME,
+				"UPDATE feedback SET user_notified = 1, atualizado_em = ? WHERE id = ?",
+				[Date.now(), id]
+			);
+		} catch (err) {
+			this.logger.error(`[markUserNotified] Erro ao marcar aviso #${id}: ${err.message}`);
+		}
+	}
+}
+
+let instance = null;
+
+/**
+ * Singleton do store (o schema é aplicado na primeira instanciação).
+ * @param {Object} [database]
+ * @returns {FeedbackStore}
+ */
+function getInstance(database) {
+	if (!instance) instance = new FeedbackStore(database);
+	return instance;
+}
+
+module.exports = { getInstance, FeedbackStore, STATUS, normalizeKey };

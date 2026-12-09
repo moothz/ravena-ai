@@ -588,15 +588,23 @@ function formatCommandGroup(cmdGroup, prefix) {
 	// Usando o primeiro comando para a descrição
 	const mainCmd = cmdGroup[0];
 
-	// Formata os nomes de comando com prefixo (sem duplicar aliases já listados no grupo)
+	// Formata os nomes de comando com prefixo (sem duplicar aliases já listados no grupo,
+	// e sem os aliases escondidos via hiddenAliases)
 	const seenTokens = new Set();
+	const hidden = new Set(
+		(cmdGroup[0].hiddenAliases || []).map((a) =>
+			String(a || "")
+				.trim()
+				.toLowerCase()
+		)
+	);
 	const cmdNames = [];
 	for (const cmd of cmdGroup) {
 		const tokens = [cmd.name, ...(Array.isArray(cmd.aliases) ? cmd.aliases : [])];
 		for (const token of tokens) {
 			const clean = String(token || "").trim();
 			const lower = clean.toLowerCase();
-			if (clean && !seenTokens.has(lower)) {
+			if (clean && !hidden.has(lower) && !seenTokens.has(lower)) {
 				seenTokens.add(lower);
 				cmdNames.push(`${prefix}${clean}`);
 			}
@@ -628,9 +636,24 @@ function formatCommandGroup(cmdGroup, prefix) {
 function formatSingleCommand(cmd, prefix) {
 	let result = `• *${prefix}${cmd.name}*`;
 
-	// Adiciona aliases se disponíveis
-	if (cmd.aliases && Array.isArray(cmd.aliases) && cmd.aliases.length > 0) {
-		result += `, *${prefix}${cmd.aliases.join(`*, *${prefix}`)}*`;
+	// Adiciona aliases se disponíveis (sem os escondidos via hiddenAliases)
+	const hiddenSingle = new Set(
+		(cmd.hiddenAliases || []).map((a) =>
+			String(a || "")
+				.trim()
+				.toLowerCase()
+		)
+	);
+	const visibleAliases = (cmd.aliases || []).filter(
+		(a) =>
+			!hiddenSingle.has(
+				String(a || "")
+					.trim()
+					.toLowerCase()
+			)
+	);
+	if (visibleAliases.length > 0) {
+		result += `, *${prefix}${visibleAliases.join(`*, *${prefix}`)}*`;
 	}
 
 	// Adiciona reação se disponível
