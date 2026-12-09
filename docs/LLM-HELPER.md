@@ -505,6 +505,20 @@ Estes comandos e utilitários são carregados dinamicamente e podem ser usados p
 
 ---
 
+### 📁 Módulo: `FipeCommands.js`
+**Sobre:** Consulta de preço de veículos na Tabela FIPE por modelo, ano e combustível
+
+**Tags:** `fipe,tabela,preco,veiculo,carro,modelo,consulta,avaliacao`
+
+**Detalhes Técnicos:** Busca marca, modelo e ano na API FIPE (fipe.parallelum), lista as versões encontradas por ordem de relevância com preço atual, mês de referência, histórico mensal acumulado em SQLite e comparações (mês anterior e mesmo mês do ano passado)
+
+#### Comandos:
+- **`!fipe`**: Busca o preço FIPE de um veículo por modelo e ano, com histórico e comparações
+  - *Categoria:* busca
+  - *Uso/Exemplos:* `!fipe palio`, `!fipe palio elx 2005 fire 1.0`, `!fipe volvo s60 2011`
+
+---
+
 ### 📁 Módulo: `FishingGame.js`
 **Sobre:** Jogo de pescaria completo com iscas, varas, peixes lendários, inventário e rankings
 

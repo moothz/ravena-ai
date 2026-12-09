@@ -827,5 +827,6 @@ module.exports = {
 	formatarRetornoPlaca,
 	consultarFipeHistory,
 	fetchVehicleInfo,
-	validarPlaca
+	validarPlaca,
+	getFromFipeApi
 };
