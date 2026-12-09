@@ -7,6 +7,7 @@ const {
 	formatarPeso,
 	formatarNumeroPokedex,
 	montarMensagemPokedex,
+	fetchPokemon,
 	TIPOS_PT
 } = require("../functions/PokedexCommands");
 
@@ -98,9 +99,18 @@ async function runTests() {
 	const msgRandom = montarMensagemPokedex(PIKACHU_FAKE, true);
 	assert.ok(msgRandom.includes("Pokémon aleatório"), "Título de sorteio");
 
-	// 8. montarMensagemPokedex: pokemon incompleto não quebra
-	const msgVazia = montarMensagemPokedex({});
+	// 8. montarMensagemPokedex: pokemon incompleto não quebra e ignora habilidade sem nome
+	const msgVazia = montarMensagemPokedex({
+		abilities: [{ ability: { name: "" }, is_hidden: true }]
+	});
 	assert.ok(msgVazia.includes("?"), "Campos faltantes viram ?");
+	assert.ok(!msgVazia.includes("(oculta)"), "Habilidade sem nome não deve aparecer");
+
+	// 9. fetchPokemon: consultas vazias ou id <= 0 retornam null sem chamar a API
+	assert.strictEqual(await fetchPokemon(""), null);
+	assert.strictEqual(await fetchPokemon("   "), null);
+	assert.strictEqual(await fetchPokemon(0), null);
+	assert.strictEqual(await fetchPokemon("000"), null);
 
 	console.log("--- pokedexCommands tests: OK ---");
 	process.exit(0);

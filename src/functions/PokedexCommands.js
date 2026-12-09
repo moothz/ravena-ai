@@ -136,7 +136,11 @@ function formatarNumeroPokedex(id) {
  * @returns {Promise<Object|null>} - Objeto da API ou null se não encontrado
  */
 async function fetchPokemon(query) {
-	const chave = String(query).trim().toLowerCase();
+	const chave = String(query ?? "")
+		.trim()
+		.toLowerCase();
+	if (!chave) return null;
+	if (/^\d+$/.test(chave) && Number.parseInt(chave, 10) <= 0) return null;
 	if (cachePokemon.has(chave)) return cachePokemon.get(chave);
 
 	return telemetry.withSpan(
@@ -151,7 +155,10 @@ async function fetchPokemon(query) {
 					}
 				);
 				const data = response.data ?? null;
-				if (data) cachePokemon.set(chave, data);
+				if (!data || (!data.id && !data.name)) return null;
+				cachePokemon.set(chave, data);
+				if (data.id !== undefined && data.id !== null) cachePokemon.set(String(data.id), data);
+				if (data.name) cachePokemon.set(String(data.name).toLowerCase(), data);
 				return data;
 			} catch (err) {
 				if (err?.response?.status === 404) return null;
@@ -205,7 +212,7 @@ async function fetchSprite(pokemon) {
 		return {
 			mimetype,
 			data: Buffer.from(response.data).toString("base64"),
-			filename: `${pokemon.name}.png`,
+			filename: `${pokemon?.name || "pokemon"}.png`,
 			isMessageMedia: true
 		};
 	} catch (err) {
@@ -227,12 +234,11 @@ function montarMensagemPokedex(pokemon, aleatorio = false) {
 	const altura = formatarAltura(pokemon?.height);
 	const peso = formatarPeso(pokemon?.weight);
 	const habilidades = (pokemon?.abilities ?? [])
+		.filter((a) => a?.ability?.name)
 		.map(
 			(a) =>
-				capitalizar(String(a?.ability?.name ?? "").replaceAll("-", " ")) +
-				(a?.is_hidden ? " (oculta)" : "")
-		)
-		.filter(Boolean);
+				capitalizar(String(a.ability.name).replaceAll("-", " ")) + (a.is_hidden ? " (oculta)" : "")
+		);
 
 	const linhas = [
 		aleatorio ? `🎲 *Pokémon aleatório:* ${nome} ${numero}` : `📕 *Pokédex:* ${nome} ${numero}`,
@@ -255,20 +261,24 @@ function montarMensagemPokedex(pokemon, aleatorio = false) {
 async function consultarPokedex(bot, message, args) {
 	const chatId = message.group ?? message.author;
 	const query = args.join(" ").trim();
+	const querySemHash = query.replace(/^#/, "");
 	const aleatorio = !query || /^(random|aleatorio|aleatório|sorteio)$/i.test(query);
+	const quotedMessageId = message.origin?.id?._serialized;
 
 	try {
 		let pokemon = null;
 		if (aleatorio) {
 			pokemon = await fetchPokemonAleatorio();
-		} else if (/^\d+$/.test(query)) {
-			pokemon = await fetchPokemon(Number.parseInt(query, 10));
+		} else if (/^\d+$/.test(querySemHash)) {
+			pokemon = await fetchPokemon(Number.parseInt(querySemHash, 10));
 		} else {
 			pokemon = await fetchPokemon(normalizarNome(query));
 		}
 
 		if (!pokemon) {
 			telemetry.setAttrs({
+				"ravena.pokedex.found": false,
+				"ravena.pokedex.random": aleatorio,
 				"app.outcome": "rejected",
 				"app.reject.reason": "pokemon_nao_encontrado"
 			});
@@ -278,7 +288,7 @@ async function consultarPokedex(bot, message, args) {
 					? "❌ A PokéAPI caiu fora. Tenta de novo em instantes!"
 					: `❌ Não achei nenhum Pokémon chamado _"${query}"_. Confere o nome ou tenta pelo número, ex.: \`!pokedex 25\``,
 				options: {
-					quotedMessageId: message.origin.id._serialized,
+					quotedMessageId,
 					goReply: message.origin
 				}
 			});
@@ -295,7 +305,7 @@ async function consultarPokedex(bot, message, args) {
 				content: sprite,
 				options: {
 					caption,
-					quotedMessageId: message.origin.id._serialized,
+					quotedMessageId,
 					goReply: message.origin
 				},
 				reaction: "📕"
@@ -307,18 +317,19 @@ async function consultarPokedex(bot, message, args) {
 			chatId,
 			content: `${caption}\n\n_🖼️ (sem imagem disponível)_`,
 			options: {
-				quotedMessageId: message.origin.id._serialized,
+				quotedMessageId,
 				goReply: message.origin
 			},
 			reaction: "📕"
 		});
 	} catch (error) {
 		logger.error("Erro ao consultar Pokédex:", error);
+		telemetry.recordError(telemetry.activeSpan(), error);
 		return new ReturnMessage({
 			chatId,
 			content: "❌ Deu ruim ao consultar a Pokédex. Tenta de novo em instantes!",
 			options: {
-				quotedMessageId: message.origin.id._serialized,
+				quotedMessageId,
 				goReply: message.origin
 			}
 		});
