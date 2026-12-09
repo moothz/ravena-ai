@@ -42,11 +42,11 @@ const MESES_PT = [
 ];
 
 const FUEL_KEYWORDS = [
-	{ key: "flex", words: ["flex", "fflex", "flex"] },
-	{ key: "gasolina", words: ["gasolina", "gas"] },
-	{ key: "alcool", words: ["alcool", "etanol", "alcool", "etanolica"] },
+	{ key: "flex", words: ["flex"] },
+	{ key: "gasolina", words: ["gasolina"] },
+	{ key: "alcool", words: ["alcool", "etanol"] },
 	{ key: "diesel", words: ["diesel"] },
-	{ key: "eletrico", words: ["eletrico", "eletrico", "eletrico"] }
+	{ key: "eletrico", words: ["eletrico"] }
 ];
 
 const MAX_RESULTADOS = 6;
@@ -164,6 +164,7 @@ function parseFipeQuery(query) {
 
 	for (const token of tokens) {
 		const norm = normalizar(token);
+		if (!norm) continue;
 
 		const anoMatch = norm.match(/^(19|20)(\d{2})$/);
 		if (anoMatch && ano === null) {
@@ -172,8 +173,8 @@ function parseFipeQuery(query) {
 		}
 
 		if (combustivel === null) {
-			const fuel = FUEL_KEYWORDS.find((f) => f.words.some((w) => norm === w || norm.includes(w)));
-			if (fuel && norm.length >= 4) {
+			const fuel = FUEL_KEYWORDS.find((f) => f.words.includes(norm));
+			if (fuel) {
 				combustivel = fuel.key;
 				continue;
 			}
@@ -205,10 +206,6 @@ function forcaTermo(termo, nome) {
 	}
 	if (termo.length >= 3 && tokensNome.some((t) => t.length >= 3 && termo.startsWith(t))) return 1;
 	return 0;
-}
-
-function termoCasa(termo, nome) {
-	return forcaTermo(termo, nome) > 0;
 }
 
 /**
@@ -375,7 +372,6 @@ async function buscarCandidatosFipeInterno(consulta, maxResultados) {
 			brands.map((b) => async () => {
 				const models = await getFromFipeApi(`/cars/brands/${b.code}/models`);
 				if (!Array.isArray(models)) return null;
-				const score = coberturaTermos(termos, normalizar(b.name)) || 0;
 				const modelosCasa = models
 					.map((m) => ({ model: m, score: coberturaTermos(termos, normalizar(m.name)) }))
 					.filter((m) => m.score > 0)
@@ -387,70 +383,70 @@ async function buscarCandidatosFipeInterno(consulta, maxResultados) {
 		);
 		marcasCasa = scans
 			.filter(Boolean)
-			.sort((a, b) => b.modelosCasa[0].score - a.modelosCasa[0].score);
+			.sort((a, b) => b.modelosCasa[0].score - a.modelosCasa[0].score)
+			.slice(0, 6);
 	}
 
 	if (marcasCasa.length === 0) return [];
 
-	// 2. Modelos: para marcas casadas direto pelo nome, busca a lista de modelos
-	const pares = [];
-	for (const { brand } of marcasCasa) {
-		let modelos;
-		if (Array.isArray(brand.modelosCasa)) {
-			modelos = brand.modelosCasa;
-		} else {
-			const models = await getFromFipeApi(`/cars/brands/${brand.code}/models`);
-			if (!Array.isArray(models)) continue;
-			modelos = models
-				.map((m) => ({ model: m, score: coberturaTermos(termos, normalizar(m.name)) }))
-				.filter((m) => m.score > 0)
-				.sort((a, b) => b.score - a.score)
-				.slice(0, MAX_MODELOS_POR_MARCA);
-		}
-		for (const { model, score } of modelos) {
-			pares.push({ brand, model, score });
-		}
-	}
+	// 2. Modelos: para marcas casadas direto pelo nome, busca a lista de modelos em paralelo
+	const paresPorMarca = await mapLimit(
+		marcasCasa.map(({ brand, modelosCasa }) => async () => {
+			let modelos;
+			if (Array.isArray(modelosCasa)) {
+				modelos = modelosCasa;
+			} else {
+				const models = await getFromFipeApi(`/cars/brands/${brand.code}/models`);
+				if (!Array.isArray(models)) return [];
+				modelos = models
+					.map((m) => ({ model: m, score: coberturaTermos(termos, normalizar(m.name)) }))
+					.filter((m) => m.score > 0)
+					.sort((a, b) => b.score - a.score)
+					.slice(0, MAX_MODELOS_POR_MARCA);
+			}
+			return modelos.map(({ model, score }) => ({ brand, model, score }));
+		}),
+		CONCURRENCY
+	);
+	const pares = paresPorMarca.flat();
 
 	if (!pares.length) return [];
 
-	// 3. Anos: filtra por ano/combustível informados
-	const candidatos = [];
-	for (const par of pares) {
-		const years = await getFromFipeApi(
-			`/cars/brands/${par.brand.code}/models/${par.model.code}/years`,
-			true
-		);
-		if (!Array.isArray(years) || years.length === 0) continue;
-
-		let anosFiltrados = years;
-		if (ano !== null) {
-			anosFiltrados = years.filter(
-				(y) => String(y.code).startsWith(`${ano}-`) || String(y.name).startsWith(String(ano))
+	// 3. Anos: filtra por ano/combustível informados (em paralelo)
+	const candidatosPorPar = await mapLimit(
+		pares.map((par) => async () => {
+			const years = await getFromFipeApi(
+				`/cars/brands/${par.brand.code}/models/${par.model.code}/years`,
+				true
 			);
-			if (!anosFiltrados.length) continue; // modelo não tem o ano pedido
-		}
+			if (!Array.isArray(years) || years.length === 0) return [];
 
-		if (combustivel !== null) {
-			const comFuel = anosFiltrados.filter((y) =>
-				normalizar(y.name).includes(combustivel === "alcool" ? "alcool" : combustivel)
-			);
-			if (comFuel.length) anosFiltrados = comFuel;
-		}
+			let anosFiltrados = years;
+			if (ano !== null) {
+				anosFiltrados = years.filter(
+					(y) => String(y.code).startsWith(`${ano}-`) || String(y.name).startsWith(String(ano))
+				);
+				if (!anosFiltrados.length) return []; // modelo não tem o ano pedido
+			}
 
-		const escolhidos = ano === null ? anosFiltrados.slice(-2).reverse() : anosFiltrados.slice(0, 4);
+			if (combustivel !== null) {
+				const comFuel = anosFiltrados.filter((y) => normalizar(y.name).includes(combustivel));
+				if (comFuel.length) anosFiltrados = comFuel;
+			}
 
-		for (const year of escolhidos) {
-			let score = par.score * 10;
-			if (ano !== null) score += 8;
-			if (
-				combustivel !== null &&
-				normalizar(year.name).includes(combustivel === "alcool" ? "alcool" : combustivel)
-			)
-				score += 4;
-			candidatos.push({ ...par, year, score });
-		}
-	}
+			const escolhidos =
+				ano === null ? anosFiltrados.slice(-2).reverse() : anosFiltrados.slice(0, 4);
+
+			return escolhidos.map((year) => {
+				let score = par.score * 10;
+				if (ano !== null) score += 8;
+				if (combustivel !== null && normalizar(year.name).includes(combustivel)) score += 4;
+				return { ...par, year, score };
+			});
+		}),
+		CONCURRENCY
+	);
+	const candidatos = candidatosPorPar.flat();
 
 	if (!candidatos.length) return [];
 
