@@ -1977,6 +1977,7 @@ class LLMService {
 						.filter((p) => typeof p === "string" && p.trim())
 						.map((p) => p.trim().toLowerCase())
 				: [];
+			const excludeMockProviders = Boolean(options.excludeMockProviders);
 			const placeholders = excludeProviders.map(() => "?").join(",");
 
 			// --- LLM Stats ---
@@ -1989,8 +1990,11 @@ class LLMService {
 				params.push(Date.now() - timeframeMs);
 			}
 			if (excludeProviders.length > 0) {
-				conditions.push(`(provider IS NULL OR provider NOT IN (${placeholders}))`);
+				conditions.push(`(provider IS NULL OR LOWER(provider) NOT IN (${placeholders}))`);
 				params.push(...excludeProviders);
+			}
+			if (excludeMockProviders) {
+				conditions.push(`(provider IS NULL OR LOWER(provider) NOT LIKE 'mock%')`);
 			}
 			if (conditions.length > 0) {
 				query += ` WHERE ${conditions.join(" AND ")}`;
@@ -2111,9 +2115,14 @@ class LLMService {
 				}
 				if (excludeProviders.length > 0) {
 					outcomeConditions.push(
-						`(final_provider IS NULL OR final_provider NOT IN (${placeholders}))`
+						`(final_provider IS NULL OR LOWER(final_provider) NOT IN (${placeholders}))`
 					);
 					outcomesParams.push(...excludeProviders);
+				}
+				if (excludeMockProviders) {
+					outcomeConditions.push(
+						`(final_provider IS NULL OR LOWER(final_provider) NOT LIKE 'mock%')`
+					);
 				}
 				if (outcomeConditions.length > 0) {
 					outcomesQuery += ` WHERE ${outcomeConditions.join(" AND ")}`;

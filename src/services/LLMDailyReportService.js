@@ -26,6 +26,9 @@ class LLMDailyReportService {
 		this.ignoredProviders = Array.isArray(options.ignoredProviders)
 			? options.ignoredProviders
 			: ["OpenAI", "OpenRouter"];
+		this.ignoredProvidersSet = new Set(
+			this.ignoredProviders.map((p) => String(p).trim().toLowerCase()).filter(Boolean)
+		);
 
 		this.timer = null;
 		this.isRunning = false;
@@ -67,7 +70,7 @@ class LLMDailyReportService {
 		const lower = name.trim().toLowerCase();
 		if (!lower) return false;
 		if (lower.startsWith("mock")) return true;
-		return this.ignoredProviders.some((p) => String(p).trim().toLowerCase() === lower);
+		return this.ignoredProvidersSet.has(lower);
 	}
 
 	/**
@@ -77,7 +80,8 @@ class LLMDailyReportService {
 	async collectReportData() {
 		const timeframe = 24 * 60 * 60 * 1000; // 24 horas
 		const stats = await this.llmService.getStats(timeframe, {
-			excludeProviders: this.ignoredProviders
+			excludeProviders: this.ignoredProviders,
+			excludeMockProviders: true
 		});
 		const queueStatus = this.llmService.getQueueStatus();
 
