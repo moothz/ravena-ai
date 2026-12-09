@@ -291,6 +291,158 @@ class FeedbackStore {
 			this.logger.error(`[markUserNotified] Erro ao marcar aviso #${id}: ${err.message}`);
 		}
 	}
+
+	/**
+	 * Lista feedbacks para o painel /admin com filtros opcionais e contadores por status.
+	 * @param {Object} [opts]
+	 * @param {string} [opts.status] aberta | atendida | recusada
+	 * @param {string} [opts.tipo] bug | sugestao
+	 * @param {string} [opts.search] busca livre em texto, autor, grupo, comentário, PR ou #id
+	 * @param {number} [opts.limit]
+	 * @param {number} [opts.offset]
+	 * @returns {Promise<{items: Array<Object>, counts: {total: number, aberta: number, atendida: number, recusada: number}}>}
+	 */
+	async listAll({ status, tipo, search, limit = 100, offset = 0 } = {}) {
+		const where = [];
+		const params = [];
+
+		if (status && Object.values(STATUS).includes(status)) {
+			where.push("status = ?");
+			params.push(status);
+		}
+		if (tipo === "bug" || tipo === "sugestao") {
+			where.push("tipo = ?");
+			params.push(tipo);
+		}
+		const q = String(search || "").trim();
+		if (q) {
+			const idNum = /^#?(\d+)$/.exec(q);
+			if (idNum) {
+				where.push("id = ?");
+				params.push(Number(idNum[1]));
+			} else {
+				const like = `%${q.toLowerCase()}%`;
+				where.push(
+					`(LOWER(COALESCE(texto, '')) LIKE ? OR LOWER(COALESCE(user_name, '')) LIKE ? OR LOWER(COALESCE(grupo_titulo, '')) LIKE ? OR LOWER(COALESCE(comentario, '')) LIKE ? OR LOWER(COALESCE(pr_url, '')) LIKE ? OR LOWER(COALESCE(pr_titulo, '')) LIKE ?)`
+				);
+				params.push(like, like, like, like, like, like);
+			}
+		}
+
+		const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+		const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 500);
+		const safeOffset = Math.max(Number(offset) || 0, 0);
+
+		try {
+			const [items, countRows] = await Promise.all([
+				this.database.dbAll(
+					DB_NAME,
+					`SELECT * FROM feedback ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`,
+					[...params, safeLimit, safeOffset]
+				),
+				this.database.dbAll(
+					DB_NAME,
+					"SELECT status, COUNT(*) AS n FROM feedback GROUP BY status",
+					[]
+				)
+			]);
+			const counts = { total: 0, aberta: 0, atendida: 0, recusada: 0 };
+			for (const row of countRows || []) {
+				const n = Number(row.n) || 0;
+				counts.total += n;
+				if (row.status in counts) counts[row.status] = n;
+			}
+			return { items: items || [], counts };
+		} catch (err) {
+			this.logger.error(`[listAll] Erro ao listar feedbacks: ${err.message}`);
+			return { items: [], counts: { total: 0, aberta: 0, atendida: 0, recusada: 0 } };
+		}
+	}
+
+	/**
+	 * Atualiza campos editáveis de um feedback pelo painel /admin.
+	 * Campos omitidos (undefined) não são alterados; string vazia limpa campos opcionais.
+	 * @param {number} id
+	 * @param {Object} patch
+	 * @returns {Promise<Object|null>}
+	 */
+	async updateAdmin(id, patch = {}) {
+		const current = await this.getById(id);
+		if (!current) return null;
+
+		const now = Date.now();
+		const sets = ["atualizado_em = ?"];
+		const params = [now];
+
+		if (patch.tipo === "bug" || patch.tipo === "sugestao") {
+			sets.push("tipo = ?");
+			params.push(patch.tipo);
+		}
+		if (patch.status && Object.values(STATUS).includes(patch.status)) {
+			sets.push("status = ?");
+			params.push(patch.status);
+			if (patch.status === STATUS.ABERTA) {
+				sets.push("resolvida_por = NULL", "resolvida_em = NULL");
+			} else if (current.status === STATUS.ABERTA || !current.resolvida_em) {
+				sets.push("resolvida_por = ?", "resolvida_em = ?");
+				params.push(patch.resolvidaPor || "admin", now);
+			}
+		}
+		if (patch.texto !== undefined) {
+			const cleanText = String(patch.texto || "").trim();
+			if (cleanText) {
+				sets.push("texto = ?");
+				params.push(cleanText);
+			}
+		}
+		if (patch.comentario !== undefined) {
+			const clean = String(patch.comentario || "").trim();
+			sets.push("comentario = ?");
+			params.push(clean ? truncateComentario(clean) : null);
+		}
+		if (patch.prUrl !== undefined) {
+			const clean = String(patch.prUrl || "").trim();
+			sets.push("pr_url = ?");
+			params.push(clean || null);
+		}
+		if (patch.prTitulo !== undefined) {
+			const clean = String(patch.prTitulo || "").trim();
+			sets.push("pr_titulo = ?");
+			params.push(clean || null);
+		}
+		if (patch.prDescricao !== undefined) {
+			const clean = String(patch.prDescricao || "").trim();
+			sets.push("pr_descricao = ?");
+			params.push(clean ? truncatePrDescricao(clean) : null);
+		}
+
+		params.push(id);
+		try {
+			await this.database.dbRun(
+				DB_NAME,
+				`UPDATE feedback SET ${sets.join(", ")} WHERE id = ?`,
+				params
+			);
+		} catch (err) {
+			this.logger.error(`[updateAdmin] Erro ao atualizar feedback #${id}: ${err.message}`);
+		}
+		return await this.getById(id);
+	}
+
+	/**
+	 * Remove um feedback pelo id.
+	 * @param {number} id
+	 * @returns {Promise<boolean>}
+	 */
+	async deleteById(id) {
+		try {
+			const res = await this.database.dbRun(DB_NAME, "DELETE FROM feedback WHERE id = ?", [id]);
+			return Boolean(res?.changes > 0);
+		} catch (err) {
+			this.logger.error(`[deleteById] Erro ao remover feedback #${id}: ${err.message}`);
+			return false;
+		}
+	}
 }
 
 let instance = null;
