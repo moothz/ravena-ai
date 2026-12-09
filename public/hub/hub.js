@@ -1445,6 +1445,9 @@ function feedbackCard(data) {
 			h("p", { text: resumo }),
 			h("small", { text: new Date(f.criadoEm).toLocaleDateString("pt-BR") })
 		];
+		if (f.comentario) {
+			linhas.push(h("p", { class: "field-hint", text: `💬 ${f.comentario}` }));
+		}
 		if (f.prUrl) {
 			linhas.push(
 				h("a", {

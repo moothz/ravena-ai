@@ -450,6 +450,7 @@ async function handleListarFeedbacks(bot, message) {
 		const icone = row.tipo === "bug" ? "🐞" : "💡";
 		const resumo = row.texto.length > 60 ? `${row.texto.slice(0, 60).trim()}…` : row.texto;
 		let linha = `#${row.id} ${icone} "${resumo}" — ${statusLabel(row)}`;
+		if (row.comentario) linha += `\n   💬 ${row.comentario}`;
 		if (row.status === "atendida" && row.pr_url) linha += `\n   🔗 PR: ${row.pr_url}`;
 		return linha;
 	});
@@ -481,6 +482,8 @@ function buildResolutionUserText(row, info = {}) {
 		`${icone} <b>${tipoLabel} #${row.id} — ${row.status === "atendida" ? "Atendida! ✅" : "Recusada ❌"}</b>\n\n` +
 		`Sua mensagem:\n"${resumo}"\n\n`;
 
+	const comentario = info.comentario || row.comentario;
+
 	if (row.status === "atendida") {
 		const prUrl = info.prUrl || row.pr_url;
 		const prTitulo = info.prTitulo || row.pr_titulo;
@@ -499,8 +502,10 @@ function buildResolutionUserText(row, info = {}) {
 			texto +=
 				"A equipe atendeu sua sugestão. O link do PR aparece aqui e no hub quando a equipe postar.";
 		}
+		if (comentario) texto += `\n\n💬 <b>Comentário da equipe:</b> ${comentario}`;
 	} else {
 		texto += "Dessa vez a equipe não vai atender. Obrigado por mandar — toda ideia ajuda!";
+		if (comentario) texto += `\n\n💬 <b>Motivo:</b> ${comentario}`;
 	}
 
 	texto += "\n\nAcompanhe suas sugestões em !sugestoes ou no hub (!hub).";

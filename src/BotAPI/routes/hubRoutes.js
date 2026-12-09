@@ -110,6 +110,7 @@ function registerHubRoutes(api, { service, overview, openers, jobs, groups } = {
 				tipo: row.tipo,
 				status: row.status,
 				texto: row.texto,
+				comentario: row.comentario || null,
 				prUrl: row.pr_url || null,
 				prTitulo: row.pr_titulo || null,
 				prDescricao: row.pr_descricao || null,
