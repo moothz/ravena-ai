@@ -18,6 +18,7 @@ const telemetry = require("../telemetry");
 
 const DB_NAME = "feedback";
 const MAX_PR_DESCRICAO = 4000;
+const MAX_COMENTARIO = 1000;
 
 const SCHEMA = `
 	CREATE TABLE IF NOT EXISTS feedback (
@@ -40,6 +41,7 @@ const SCHEMA = `
 		pr_url TEXT,
 		pr_titulo TEXT,
 		pr_descricao TEXT,
+		comentario TEXT,
 		resolvida_por TEXT,
 		resolvida_em INTEGER,
 		criado_em INTEGER NOT NULL,
@@ -77,11 +79,25 @@ function truncatePrDescricao(text) {
 	return `${clean.slice(0, MAX_PR_DESCRICAO - 1)}…`;
 }
 
+/**
+ * Trunca o comentário da equipe para evitar textos gigantes no banco e no WhatsApp.
+ * @param {string} text
+ * @returns {string}
+ */
+function truncateComentario(text) {
+	const clean = String(text || "").trim();
+	if (clean.length <= MAX_COMENTARIO) return clean;
+	return `${clean.slice(0, MAX_COMENTARIO - 1)}…`;
+}
+
 class FeedbackStore {
 	constructor(database) {
 		this.database = database || Database.getInstance();
 		this.logger = new Logger("feedback-store");
-		this.database.getSQLiteDb(DB_NAME, SCHEMA);
+		const db = this.database.getSQLiteDb(DB_NAME, SCHEMA);
+		if (db && typeof db.run === "function") {
+			db.run("ALTER TABLE feedback ADD COLUMN comentario TEXT", () => {});
+		}
 	}
 
 	/**
@@ -241,6 +257,10 @@ class FeedbackStore {
 				extra.prTitulo || null,
 				extra.prDescricao ? truncatePrDescricao(extra.prDescricao) : null
 			);
+		}
+		if (extra.comentario && String(extra.comentario).trim()) {
+			sets.push("comentario = ?");
+			params.push(truncateComentario(extra.comentario));
 		}
 		params.push(id);
 		try {

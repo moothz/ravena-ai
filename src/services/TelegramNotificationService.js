@@ -573,6 +573,25 @@ class TelegramNotificationService {
 	}
 
 	/**
+	 * Extrai comentário/motivo opcional de uma mensagem manual do operador no grupo de sugestões.
+	 * Ex.: "#12 recusada Já existe via !g-semPrefixo" -> "Já existe via !g-semPrefixo"
+	 * @param {string} text
+	 * @returns {string|null}
+	 */
+	extractFeedbackComment(text) {
+		const cleaned = String(text || "")
+			.replace(/#\d+/g, " ")
+			.replace(/https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\S*/g, " ")
+			.replace(
+				/^\s*(?:atendid[oa]s?|atender|recusad[oa]s?|recusar|rejeitad[oa]s?|rejeitar)\b[\s:—–-]*/i,
+				""
+			)
+			.replace(/\s+/g, " ")
+			.trim();
+		return cleaned || null;
+	}
+
+	/**
 	 * Avisa o usuário (na plataforma de origem) que seu feedback foi atendido/recusado.
 	 * @param {Object} row linha do feedback.db
 	 * @param {Object} [prInfo] { url, titulo, descricao } do PR, quando houver
@@ -594,7 +613,8 @@ class TelegramNotificationService {
 		let text = buildResolutionUserText(row, {
 			prUrl: prInfo?.url || row.pr_url,
 			prTitulo: prInfo?.titulo || row.pr_titulo,
-			prDescricao: prInfo?.descricao || row.pr_descricao
+			prDescricao: prInfo?.descricao || row.pr_descricao,
+			comentario: row.comentario || null
 		});
 		if (row.platform !== "telegram" && row.platform !== "discord") {
 			text = this.feedbackTextToWhatsApp(text);
@@ -661,12 +681,14 @@ class TelegramNotificationService {
 				async () => {
 					let prInfo = null;
 					if (prMatch) prInfo = await this.fetchPullRequestInfo(prMatch[0]);
+					const comentario = this.extractFeedbackComment(text);
 
 					const updated = await store.resolve(row.id, status, {
 						resolvidaPor: modUser,
 						prUrl: prMatch ? prMatch[0] : null,
 						prTitulo: prInfo?.titulo || null,
-						prDescricao: prInfo?.descricao || null
+						prDescricao: prInfo?.descricao || null,
+						comentario
 					});
 
 					// Avisa o usuário só se ele ainda não foi avisado (botão já pode ter avisado)
