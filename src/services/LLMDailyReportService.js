@@ -21,6 +21,12 @@ class LLMDailyReportService {
 		this.targetMinute = options.targetMinute ?? 0;
 		this.timeZone = options.timeZone || "America/Sao_Paulo";
 
+		// Provedores ignorados no relatório (não são tráfego real deste deploy):
+		// além desta lista, nomes que começam com "mock" (mocks de testes) são sempre descartados.
+		this.ignoredProviders = Array.isArray(options.ignoredProviders)
+			? options.ignoredProviders
+			: ["OpenAI", "OpenRouter"];
+
 		this.timer = null;
 		this.isRunning = false;
 		this.lastSentDate = null;
@@ -50,12 +56,29 @@ class LLMDailyReportService {
 	}
 
 	/**
+	 * Verifica se um provedor deve ser ignorado no relatório:
+	 * mocks de teste (nome iniciado por "mock") e provedores da lista de ignorados
+	 * (padrão: OpenAI e OpenRouter, que não são usados de fato neste deploy).
+	 * @param {string} name
+	 * @returns {boolean}
+	 */
+	isIgnoredProvider(name) {
+		if (!name || typeof name !== "string") return false;
+		const lower = name.trim().toLowerCase();
+		if (!lower) return false;
+		if (lower.startsWith("mock")) return true;
+		return this.ignoredProviders.some((p) => String(p).trim().toLowerCase() === lower);
+	}
+
+	/**
 	 * Coleta os dados de estatísticas e status da fila das últimas 24h
 	 * @returns {Promise<Object>}
 	 */
 	async collectReportData() {
 		const timeframe = 24 * 60 * 60 * 1000; // 24 horas
-		const stats = await this.llmService.getStats(timeframe);
+		const stats = await this.llmService.getStats(timeframe, {
+			excludeProviders: this.ignoredProviders
+		});
 		const queueStatus = this.llmService.getQueueStatus();
 
 		const outcomes = stats.outcomes;
@@ -208,7 +231,8 @@ class LLMDailyReportService {
 
 		if (stats.by_provider && typeof stats.by_provider === "object") {
 			const providerEntries = Object.entries(stats.by_provider).filter(
-				([, p]) => (p.requests || 0) > 0 || (p.failures || 0) > 0
+				([pName, p]) =>
+					((p.requests || 0) > 0 || (p.failures || 0) > 0) && !this.isIgnoredProvider(pName)
 			);
 
 			if (providerEntries.length > 0) {
