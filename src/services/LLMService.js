@@ -310,6 +310,25 @@ class LLMService {
 			{
 				type: "function",
 				function: {
+					name: "query_fipe_price",
+					description:
+						"Consulta o preço de veículos na Tabela FIPE (Brasil) por modelo, ano e combustível. Retorna as versões encontradas por ordem de relevância, com preço atual, mês de referência, histórico mensal e comparações (mês anterior e mesmo mês do ano passado). Use quando o usuário quiser saber quanto vale um carro/moto/caminhão por modelo, ex: 'Fiat Palio ELX 2005' ou 'Volvo S60 T5 Dynamic 2011'.",
+					parameters: {
+						type: "object",
+						properties: {
+							query: {
+								type: "string",
+								description:
+									"Descrição do veículo com marca, modelo e opcionalmente ano/versão/combustível (ex: 'palio elx 2005 fire 1.0', 'volvo s60 t5 dynamic 2011')"
+							}
+						},
+						required: ["query"]
+					}
+				}
+			},
+			{
+				type: "function",
+				function: {
 					name: "check_live_streams",
 					description:
 						"Verifica o status em tempo real das transmissões e canais de streamers monitorados pelo bot (Twitch, Kick, YouTube e TikTok), exibindo quem está ao vivo, jogo, título e espectadores.",
@@ -1020,6 +1039,14 @@ class LLMService {
 				return res;
 			}
 
+			if (normalizedName === "query_fipe_price" || normalizedName === "query_fipe") {
+				const fipeQuery = args.query || args.veiculo || args.modelo || args.model;
+				this.logger.info(`[LLMService] Executando query_fipe_price para: "${fipeQuery}"`);
+				const res = await this.queryFipePrice(fipeQuery);
+				this.logger.info(`[LLMService] Resultado de query_fipe_price (${res.length} caracteres)`);
+				return res;
+			}
+
 			if (normalizedName === "check_live_streams") {
 				const platform = args.platform || "all";
 				this.logger.info(`[LLMService] Executando check_live_streams para platform: "${platform}"`);
@@ -1437,6 +1464,24 @@ class LLMService {
 		} catch (error) {
 			this.logger.error(`[queryVehiclePlate] Erro ao consultar placa ${plate}:`, error.message);
 			return `Erro ao consultar veículo: ${error.message}`;
+		}
+	}
+
+	/**
+	 * Consulta preço de veículos na Tabela FIPE via FipeCommands
+	 * @param {string} query - Descrição do veículo (ex: 'Fiat Palio ELX 2005')
+	 * @returns {Promise<string>}
+	 */
+	async queryFipePrice(query) {
+		try {
+			if (!query || typeof query !== "string" || query.trim().length === 0) {
+				return "Por favor, informe o modelo do veículo para buscar na Tabela FIPE.";
+			}
+			const { fetchFipeInfo } = require("../functions/FipeCommands");
+			return await fetchFipeInfo(query);
+		} catch (error) {
+			this.logger.error(`[queryFipePrice] Erro ao consultar FIPE para ${query}:`, error.message);
+			return `Erro ao consultar a Tabela FIPE: ${error.message}`;
 		}
 	}
 
