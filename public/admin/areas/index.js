@@ -15,6 +15,7 @@ import carga from "./carga.js";
 import bicho from "./bicho.js";
 import pessoas from "./pessoas.js";
 import hub from "./hub.js";
+import feedback from "./feedback.js";
 import mais from "./mais.js";
 
 export const AREAS = [
@@ -29,6 +30,7 @@ export const AREAS = [
 	bicho,
 	pessoas,
 	hub,
+	feedback,
 	mais
 ];
 
