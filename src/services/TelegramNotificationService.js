@@ -539,6 +539,7 @@ class TelegramNotificationService {
 		const match = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/.exec(String(url || ""));
 		if (!match) return null;
 		const [, owner, repo, number] = match;
+		const prUrl = `https://github.com/${owner}/${repo}/pull/${number}`;
 		try {
 			const response = await axios.get(
 				`https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,
@@ -548,15 +549,15 @@ class TelegramNotificationService {
 				}
 			);
 			return {
-				url: match[0],
+				url: prUrl,
 				titulo: response.data?.title || "",
 				descricao: response.data?.body || ""
 			};
 		} catch (err) {
 			this.logger.warn(
-				`[fetchPullRequestInfo] Falha ao buscar PR ${match[0]}: ${err.response?.data?.message || err.message}`
+				`[fetchPullRequestInfo] Falha ao buscar PR ${prUrl}: ${err.response?.data?.message || err.message}`
 			);
-			return { url: match[0], titulo: "", descricao: "" };
+			return { url: prUrl, titulo: "", descricao: "" };
 		}
 	}
 
