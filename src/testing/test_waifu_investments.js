@@ -368,7 +368,9 @@ async function runTests() {
 		console.log("✅ [TESTE 6 PASSOU] Casamento instantâneo no roll validado com sucesso!");
 
 		// ─── TESTE 7: Compra de cotas para waifu casada (+1 chave) ───────────────
-		console.log("\n[TESTE 7] Compra de 4 cotas para waifu casada (+1 Chave com desconto de cônjuge)");
+		console.log(
+			"\n[TESTE 7] Compra de 4 cotas para waifu casada (+1 Chave com desconto de cônjuge)"
+		);
 		WaifuCommands.api.post = async (url, data) => {
 			if (url === "/user/ensure") return { data: { success: true } };
 			if (url === "/market/invest") {

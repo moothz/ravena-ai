@@ -9075,7 +9075,9 @@ async function investirWaifuCmd(bot, message, args) {
 			const displayName = await getUserName(message);
 			if (res.keyEarned) {
 				let text = `🔑 *CHAVE ADQUIRIDA COM COTAS!* 🔑\n\n`;
-				const keyDiscountText = res.discountPercent ? ` com ${res.discountPercent}% de desconto` : "";
+				const keyDiscountText = res.discountPercent
+					? ` com ${res.discountPercent}% de desconto`
+					: "";
 				text += `💍 Parabéns, ${displayName}! Você completou as 4 cotas da sua esposa *${character.name}*${keyDiscountText}!\n`;
 				text += `🔑 Total de Chaves: *${res.currentKeys}/10*\n`;
 				text += `💰 Valor pago: *${res.cost.toLocaleString("pt-BR")} Zinthos*\n`;
