@@ -68,7 +68,7 @@ class WhatsgoClient {
 			this.logger.error(`\tDetalhes:`, JSON.stringify(data).substring(0, 200));
 		}
 
-		throw { status, message, data }; // originalError: error
+		throw { status, code: error.code, message, data }; // originalError: error
 	}
 
 	/**

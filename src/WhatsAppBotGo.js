@@ -63,23 +63,35 @@ const WHATSGO_SUBSCRIBED_EVENTS = [
 	"QRCODE"
 ];
 
+const TRANSIENT_SEND_ERROR_CODES = new Set([
+	"ECONNABORTED",
+	"ETIMEDOUT",
+	"ECONNRESET",
+	"EAI_AGAIN",
+	"EPIPE"
+]);
+
+/**
+ * Verifica se um erro de envio é transitório e merece retry antes de tratar como falha
+ * (ex.: stall momentâneo no serviço de mídia da whatsgoapi, que estornava rolls sem o
+ * usuário ver nada). Timeout de cliente, reset de conexão e 5xx do Go.
+ * @param {any} err
+ * @returns {boolean}
+ */
+function isTransientSendError(err) {
+	if (!err || err.notInGroup || isNotInGroupError(err)) return false;
+	const status = Number(err.status ?? err.response?.status);
+	if (Number.isFinite(status) && status >= 500) return true;
+	const code = String(err.code || "");
+	if (TRANSIENT_SEND_ERROR_CODES.has(code)) return true;
+	return /timeout|socket hang up|network error/i.test(String(err.message || ""));
+}
+
 /**
  * Verifica se um erro indica que o bot não participa do grupo ou o grupo não existe
  * @param {any} err
  * @returns {boolean}
  */
-// Erros transitórios de envio: vale tentar de novo antes de tratar como falha
-// (ex.: stall momentâneo no queles serviço de mídia, que estornava rolls sem o
-// usuário ver nada). Timeout de cliente, reset de conexão e 5xx do Go.
-function isTransientSendError(err) {
-	if (!err) return false;
-	const status = Number(err.status);
-	if (Number.isFinite(status) && status >= 500) return true;
-	const code = String(err.code || "");
-	if (["ECONNABORTED", "ETIMEDOUT", "ECONNRESET", "EAI_AGAIN", "EPIPE"].includes(code)) return true;
-	return /timeout|socket hang up|network error/i.test(String(err.message || ""));
-}
-
 function isNotInGroupError(err) {
 	if (!err) return false;
 	if (err.notInGroup) return true;
