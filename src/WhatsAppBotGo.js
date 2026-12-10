@@ -68,6 +68,18 @@ const WHATSGO_SUBSCRIBED_EVENTS = [
  * @param {any} err
  * @returns {boolean}
  */
+// Erros transitórios de envio: vale tentar de novo antes de tratar como falha
+// (ex.: stall momentâneo no queles serviço de mídia, que estornava rolls sem o
+// usuário ver nada). Timeout de cliente, reset de conexão e 5xx do Go.
+function isTransientSendError(err) {
+	if (!err) return false;
+	const status = Number(err.status);
+	if (Number.isFinite(status) && status >= 500) return true;
+	const code = String(err.code || "");
+	if (["ECONNABORTED", "ETIMEDOUT", "ECONNRESET", "EAI_AGAIN", "EPIPE"].includes(code)) return true;
+	return /timeout|socket hang up|network error/i.test(String(err.message || ""));
+}
+
 function isNotInGroupError(err) {
 	if (!err) return false;
 	if (err.notInGroup) return true;
@@ -1874,7 +1886,32 @@ class WhatsAppBotGo {
 			}
 
 			try {
-				const result = await this.sendMessage(message.chatId, contentToSend, options);
+				let result;
+				try {
+					result = await this.sendMessage(message.chatId, contentToSend, options);
+				} catch (firstSendErr) {
+					if (!isTransientSendError(firstSendErr)) throw firstSendErr;
+					// Um retry curto antes de marcar como falha: evita estornar roll
+					// (ou perder a resposta) por oscilação momentânea de rede.
+					this.logger.warn(
+						`[${this.id}] Falha transitória ao enviar para ${message.chatId} (${firstSendErr?.message || "erro"}). Tentando de novo em 2s.`
+					);
+					telemetry.setAttrs({ "ravena.whatsapp.send.retry": true });
+					telemetry.addEvent?.("whatsapp send retry", {
+						"ravena.whatsapp.send.retry_reason": String(firstSendErr?.message || "unknown").slice(
+							0,
+							120
+						)
+					});
+					await sleep(2000);
+					// skipDedup: a tentativa anterior já registrou o checksum (como
+					// timed_out ou o removeu no catch), então o retry seria bloqueado
+					// pelo DEDUP-FAILSAFE e viraria um sucesso falso.
+					result = await this.sendMessage(message.chatId, contentToSend, {
+						...options,
+						skipDedup: true
+					});
+				}
 				results.push(result);
 				if (wantsVcard) {
 					pvVcardChats.set(message.chatId, options);
