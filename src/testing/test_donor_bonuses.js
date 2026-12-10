@@ -223,12 +223,13 @@ async function runTests() {
 		"R$1970 -> R$1980: 1 bloco restante * ceil(206 * 0.5) = 103 rolls"
 	);
 
-	// Incremental totalmente acima do teto (R$1990 -> R$3900): 0 blocos novos
+	// Incremental totalmente acima do teto (R$1990 -> R$3900): blocos contam sem truncar,
+	// o teto de 207 só limita o maxRolls. 191 blocos * ceil(207 * 0.5) = 191 * 104 = 19864
 	const incAcimaTeto = DonorBonusService.calculateIncrementalBonuses(3900, 1990);
 	assert.strictEqual(
 		incAcimaTeto.deltaBonusRolls,
-		0,
-		"Acima do teto (R$1990 -> R$3900) nao deve gerar blocos de rolls extras"
+		19864,
+		"Acima do teto (R$1990 -> R$3900) a recarga continua: 191 blocos * 104 = 19864 rolls"
 	);
 	console.log("✓ Cálculo incremental e teto de 207 rolls OK");
 
@@ -499,7 +500,8 @@ async function runTests() {
 	);
 	assert.ok(resNovo.bonusMsg.includes("+15 rolls no Waifuletes"), "bonusMsg deve conter +15 rolls");
 
-	// Cenário C: Doador acima do teto de 207 rolls (R$1990 -> R$2090) não recebe blocos de rolls extras
+	// Cenário C: Doador acima do teto de 207 rolls (R$1990 -> R$2090) continua recebendo
+	// recarga: 10 blocos * ceil(207 * 0.5) = 10 * 104 = 1040 rolls (maxRolls stays 207)
 	const donorAcimaTeto = {
 		nome: "DoadorTeto207",
 		numero: "5511999990009",
@@ -513,10 +515,14 @@ async function runTests() {
 	});
 	assert.strictEqual(
 		resAcimaTeto.delta.deltaBonusRolls,
-		0,
-		"Doador acima do teto nao deve ganhar blocos de bonusRolls no awardDonorBonuses"
+		1040,
+		"Doador acima do teto recebe recarga: 10 blocos * 104 = 1040 rolls no awardDonorBonuses"
 	);
-	console.log("✓ Concessão dinâmica de rolls (Cenários 120 rolls, 9 rolls e teto 207) OK");
+	assert.ok(
+		resAcimaTeto.bonusMsg.includes("+1040 rolls no Waifuletes"),
+		"bonusMsg deve conter +1040 rolls para doador acima do teto"
+	);
+	console.log("✓ Concessão dinâmica de rolls (Cenários 120 rolls, 9 rolls e recarga acima do teto 207) OK");
 
 	// 5. Teste da mensagem de notificação de donate em grupos logs/avisos
 	console.log("\n--- 5. Testando notifyGroupsAboutDonation com e sem número vinculado ---");

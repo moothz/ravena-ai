@@ -197,9 +197,13 @@ function calculateIncrementalBonuses(totalAmount, previousAmount = 0) {
 		0,
 		(current.waifu.mythicSlots || 0) - (previous.waifu.mythicSlots || 0)
 	);
+	// [RESET] Recarga de rolls por doação independente do teto de maxRolls: os blocos de
+	// R$ 10 contam sem truncar em MAX_EXTRA_MAX_ROLLS; o teto de 207 continua valendo só
+	// para o maxRolls do usuário. Remover este desvio no reset da season (voltar a
+	// truncar os blocos com extraMaxRollsFromTotal).
 	const deltaRollsBlocks = Math.max(
 		0,
-		extraMaxRollsFromTotal(totalAmount) - extraMaxRollsFromTotal(previousAmount)
+		Math.floor(totalAmount / 10) - Math.floor(previousAmount / 10)
 	);
 	const donorMaxRolls = 9 + extraMaxRollsFromTotal(previousAmount);
 	const deltaBonusRolls = deltaRollsBlocks * getRollsPer10Block(donorMaxRolls);
@@ -319,7 +323,10 @@ async function creditWaifuRolls(cleanNumber, amount, totalAmount, reason = "DONA
 	const payload = {
 		amount,
 		reason,
-		donateValue: totalAmount
+		donateValue: totalAmount,
+		// Persiste o teto de maxRolls no Waifuletes (rolls:max:<userId>) para que o
+		// usuário mantenha o teto mesmo em chamadas que não passem extraMaxRolls.
+		extraMaxRolls: extraMaxRollsFromTotal(totalAmount)
 	};
 	return await axios.post(url, payload, { headers, timeout: 10000 });
 }
@@ -462,9 +469,11 @@ async function awardDonorBonuses(
 		);
 		delta.deltaRunas = deltaRunas;
 
+		// [RESET] Mesma regra de calculateIncrementalBonuses: blocos de R$ 10 sem truncar
+		// pelo teto; o teto de 207 vale só para o maxRolls. Remover no reset da season.
 		const deltaRollsBlocks = Math.max(
 			0,
-			extraMaxRollsFromTotal(totalAmount) - extraMaxRollsFromTotal(previousRollsAmount)
+			Math.floor(totalAmount / 10) - Math.floor(previousRollsAmount / 10)
 		);
 		const baseMaxRolls = 9 + extraMaxRollsFromTotal(previousRollsAmount);
 		const deltaBonusRolls = deltaRollsBlocks * getRollsPer10Block(baseMaxRolls);
