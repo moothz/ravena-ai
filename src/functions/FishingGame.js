@@ -7,6 +7,7 @@ const Logger = require("../utils/Logger");
 const Command = require("../models/Command");
 const Database = require("../utils/Database");
 const AdminUtils = require("../utils/AdminUtils");
+const { normalizeFishName, fishMatchesAnyLockRule } = require("../utils/fishLock");
 const bonsaiModule = require("./BonsaiCommands");
 const ReturnMessage = require("../models/ReturnMessage");
 const ProfilePictureHelper = require("../utils/ProfilePictureHelper");
@@ -1043,14 +1044,15 @@ async function updateBuffUses(buffId, remainingUses) {
 async function addFishToInventory(userId, fish) {
 	let isLocked = 0;
 	try {
-		const matchingRule = await database.dbGet(
+		// Match em JS com nome normalizado: regras antigas gravadas com markdown
+		// (ex.: "*piracanjuba*") precisam travar o peixe pescado em seguida.
+		const rules = await database.dbAll(
 			dbName,
-			`SELECT id FROM fishing_locked_rules 
-			 WHERE (user_id = ? OR user_id = ?) AND LOWER(fish_name) = LOWER(?) 
-			 AND (weight IS NULL OR ABS(weight - ?) < 0.05) LIMIT 1`,
-			[userId, String(userId).replace(/@.*$/, ""), fish.name, fish.weight]
+			`SELECT fish_name, weight FROM fishing_locked_rules 
+			 WHERE (user_id = ? OR user_id = ?)`,
+			[userId, String(userId).replace(/@.*$/, "")]
 		);
-		if (matchingRule) isLocked = 1;
+		if (fishMatchesAnyLockRule(fish, rules)) isLocked = 1;
 	} catch (_) {}
 
 	const result = await database.dbRun(
@@ -1084,14 +1086,20 @@ async function removeFishFromInventory(userId, fishDbId) {
 }
 
 async function clearInventory(userId, keepRares = false) {
+	// Peixes bloqueados nunca saem do inventário por limpeza (abandonar, vela acessa).
+	const lockedFilter = "AND (is_locked = 0 OR is_locked IS NULL)";
 	if (keepRares) {
 		await database.dbRun(
 			dbName,
-			"DELETE FROM fishing_inventory WHERE user_id = ? AND (is_rare = 0 OR is_rare IS NULL)",
+			`DELETE FROM fishing_inventory WHERE user_id = ? AND (is_rare = 0 OR is_rare IS NULL) ${lockedFilter}`,
 			[userId]
 		);
 	} else {
-		await database.dbRun(dbName, "DELETE FROM fishing_inventory WHERE user_id = ?", [userId]);
+		await database.dbRun(
+			dbName,
+			`DELETE FROM fishing_inventory WHERE user_id = ? ${lockedFilter}`,
+			[userId]
+		);
 	}
 }
 
@@ -1789,8 +1797,8 @@ async function applyItemEffect(userData, item) {
 					break;
 				case "clear_inventory": {
 					await clearInventory(userData.userId, true);
-					const keptRares = (userData.fishes || []).filter((f) => f.isRare);
-					const lostFishes = (userData.fishes || []).filter((f) => !f.isRare);
+					const keptRares = (userData.fishes || []).filter((f) => f.isRare || f.isLocked);
+					const lostFishes = (userData.fishes || []).filter((f) => !f.isRare && !f.isLocked);
 					const lostWeight = lostFishes.reduce(
 						(sum, f) => sum + (f.weight <= 35000 ? f.weight : 0),
 						0
@@ -1801,9 +1809,12 @@ async function applyItemEffect(userData, item) {
 						(sum, f) => sum + (f.weight <= 35000 ? f.weight : 0),
 						0
 					);
-					const rareNote =
-						keptRares.length > 0 ? " Seus peixes raros sobreviveram à explosão! 🛡️" : "";
-					effectMessage = `\n\n${item.emoji} OH NÃO! Você encontrou uma ${item.name}! Seus peixes comuns foram destruídos!${rareNote}`;
+					const hasKeptRares = keptRares.some((f) => f.isRare);
+					const rareNote = hasKeptRares ? " Seus peixes raros sobreviveram à explosão! 🛡️" : "";
+					const lockedNote = keptRares.some((f) => f.isLocked && !f.isRare)
+						? " Peixes bloqueados 🔒 ficaram intactos."
+						: "";
+					effectMessage = `\n\n${item.emoji} OH NÃO! Você encontrou uma ${item.name}! Seus peixes comuns foram destruídos!${rareNote}${lockedNote}`;
 					break;
 				}
 				case "remove_baits":
@@ -1832,7 +1843,7 @@ async function applyItemEffect(userData, item) {
 				case "lose_smallest_fish": {
 					const candidates = [];
 					for (let i = 0; i < (userData.fishes || []).length; i++) {
-						if (!userData.fishes[i].isRare) {
+						if (!userData.fishes[i].isRare && !userData.fishes[i].isLocked) {
 							candidates.push({ index: i, fish: userData.fishes[i] });
 						}
 					}
@@ -2535,7 +2546,11 @@ async function fishCommand(bot, message, args, group) {
 			// Find candidates: prioritize old common fish (never rare)
 			const candidates = [];
 			for (let i = 0; i < userData.fishes.length; i++) {
-				if (!caughtFishes.includes(userData.fishes[i]) && !userData.fishes[i].isRare) {
+				if (
+					!caughtFishes.includes(userData.fishes[i]) &&
+					!userData.fishes[i].isRare &&
+					!userData.fishes[i].isLocked
+				) {
 					candidates.push({ index: i, fish: userData.fishes[i] });
 				}
 			}
@@ -2543,7 +2558,7 @@ async function fishCommand(bot, message, args, group) {
 			// If no old common fish, consider newly caught common fish
 			if (candidates.length === 0) {
 				for (let i = 0; i < userData.fishes.length; i++) {
-					if (!userData.fishes[i].isRare) {
+					if (!userData.fishes[i].isRare && !userData.fishes[i].isLocked) {
 						candidates.push({ index: i, fish: userData.fishes[i] });
 					}
 				}
@@ -3170,7 +3185,7 @@ async function netFishCommand(bot, message, args, group) {
 		while (userData.fishes.length > maxInventory) {
 			const candidates = [];
 			for (let i = 0; i < userData.fishes.length; i++) {
-				if (!userData.fishes[i].isRare) {
+				if (!userData.fishes[i].isRare && !userData.fishes[i].isLocked) {
 					candidates.push({ index: i, fish: userData.fishes[i] });
 				}
 			}
@@ -3503,16 +3518,25 @@ async function abandonFishCommand(bot, message, args, group) {
 		if (pendingTime && now <= pendingTime) {
 			abandonConfirmations.delete(userId);
 
-			const fishCount = userData.fishes.length;
+			const keptLocked = (userData.fishes || []).filter((f) => f.isLocked);
+			const fishCount = userData.fishes.length - keptLocked.length;
 			await clearInventory(userId);
-			userData.fishes = [];
-			userData.inventoryWeight = 0;
+			userData.fishes = keptLocked;
+			userData.inventoryWeight = keptLocked.reduce(
+				(sum, f) => sum + (f.weight <= 35000 ? f.weight : 0),
+				0
+			);
 			await saveUserData(userData);
+
+			const keptNote =
+				keptLocked.length > 0
+					? `\n\n🔒 *${keptLocked.length} peixe(s) bloqueado(s)* foram mantidos no inventário.`
+					: "";
 
 			return new ReturnMessage({
 				chatId,
 				reaction: "🗑️",
-				content: `🗑️ *Inventário Limpo com Sucesso!*\n\n${userName}, todos os seus *${fishCount} peixe(s)* foram abandonados.`,
+				content: `🗑️ *Inventário Limpo com Sucesso!*\n\n${userName}, ${fishCount} peixe(s) foram abandonados.${keptNote}`,
 				options: {
 					quotedMessageId: message.origin?.id?._serialized,
 					goReply: message.origin
@@ -3529,8 +3553,10 @@ async function abandonFishCommand(bot, message, args, group) {
 		sortedFishes.forEach((fish, index) => {
 			totalWeight += fish.weight;
 			const rareMark = fish.isRare ? ` ${fish.emoji ?? "✨"} RARO!` : "";
-			fishList += `${index + 1}. ${fish.name}: ${fish.weight.toFixed(2)} kg${rareMark}\n`;
+			const lockMark = fish.isLocked ? " 🔒 BLOQUEADO (será mantido)" : "";
+			fishList += `${index + 1}. ${fish.name}: ${fish.weight.toFixed(2)} kg${rareMark}${lockMark}\n`;
 		});
+		const lockedCount = sortedFishes.filter((f) => f.isLocked).length;
 
 		let msg = `⚠️ *CONFIRMAÇÃO: ABANDONAR PEIXES* ⚠️\n\n`;
 		msg += `Olá, ${userName}! Você solicitou o descarte do seu inventário de peixes.\n\n`;
@@ -3538,6 +3564,9 @@ async function abandonFishCommand(bot, message, args, group) {
 		msg += `${fishList}\n`;
 		msg += `⚖️ *Peso Total:* ${totalWeight.toFixed(2)} kg\n\n`;
 		msg += `🚨 *Atenção:* Essa ação é irreversível e removerá permanentemente todos os peixes listados acima!\n`;
+		if (lockedCount > 0) {
+			msg += `\n🔒 *${lockedCount} peixe(s) bloqueado(s)* serão mantidos no inventário.\n`;
+		}
 		msg += `⏳ Para confirmar, envie *!pesca-abandonar* novamente dentro de *1 minuto*.`;
 
 		return new ReturnMessage({
@@ -3641,7 +3670,21 @@ async function lockFishCommand(bot, message, args, group) {
 			});
 		}
 
-		const { fishName, weight } = parsed;
+		const { fishName: rawFishName, weight } = parsed;
+		// Nome digitado com markdown (*, _, ~, crase) não pode ir cru para o match:
+		// o inventário guarda "Piracanjuba", não "*piracanjuba*".
+		const fishName = normalizeFishName(rawFishName);
+		if (!fishName) {
+			return new ReturnMessage({
+				chatId,
+				content:
+					"🔒 Informe um nome de peixe válido (ex: `!peixe-bloquear Salmão` ou `!peixe-bloquear Tubarão 120.3`).",
+				options: {
+					quotedMessageId: message.origin?.id?._serialized,
+					goReply: message.origin
+				}
+			});
+		}
 
 		// 1. Atualiza peixes existentes no inventário
 		let updateRes;
@@ -3675,10 +3718,14 @@ async function lockFishCommand(bot, message, args, group) {
 		const weightStr = weight !== null ? ` com peso ~${weight} kg` : "";
 		const countStr =
 			count > 0 ? `\n📦 *${count} peixe(s)* já no seu inventário foram marcados com 🔒.` : "";
+		const noFishNote =
+			count === 0
+				? `\n⚠️ Nenhum peixe com esse nome${weight !== null ? " e peso" : ""} está no seu inventário agora. A regra fica salva e protege os peixes desse tipo que você pescar.`
+				: "";
 
 		return new ReturnMessage({
 			chatId,
-			content: `🔒 *Peixe Bloqueado com Sucesso!*\n\nPeixes do tipo *${fishName}*${weightStr} foram bloqueados contra venda.${countStr}\n\nPara desbloquear, envie:\n• \`!peixe-desbloquear ${fishName}${weight !== null ? " " + weight : ""}\``,
+			content: `🔒 *Peixe Bloqueado com Sucesso!*\n\nPeixes do tipo *${fishName}*${weightStr} foram bloqueados contra venda.${countStr}${noFishNote}\n\nPara desbloquear, envie:\n• \`!peixe-desbloquear ${fishName}${weight !== null ? " " + weight : ""}\``,
 			options: {
 				quotedMessageId: message.origin?.id?._serialized,
 				goReply: message.origin
@@ -3720,7 +3767,19 @@ async function unlockFishCommand(bot, message, args, group) {
 			});
 		}
 
-		const { fishName, weight } = parsed;
+		const { fishName: rawFishName, weight } = parsed;
+		const fishName = normalizeFishName(rawFishName);
+		if (!fishName) {
+			return new ReturnMessage({
+				chatId,
+				content:
+					"🔓 Informe um nome de peixe válido (ex: `!peixe-desbloquear Salmão` ou `!peixe-desbloquear Tubarão 120.3`).",
+				options: {
+					quotedMessageId: message.origin?.id?._serialized,
+					goReply: message.origin
+				}
+			});
+		}
 
 		// 1. Remove peixes travados no inventário
 		let updateRes;
@@ -3743,23 +3802,27 @@ async function unlockFishCommand(bot, message, args, group) {
 			);
 		}
 
-		// 2. Remove regra persistente
-		if (weight !== null) {
+		// 2. Remove regra persistente (match normalizado em JS para remover também regras antigas com markdown)
+		const existingRules = await database.dbAll(
+			dbName,
+			`SELECT id, fish_name, weight FROM fishing_locked_rules WHERE (user_id = ? OR user_id = ?)`,
+			[userId, cleanUser]
+		);
+		const normalizedTarget = fishName.toLowerCase();
+		const ruleIdsToDelete = (existingRules || [])
+			.filter((rule) => {
+				if (normalizeFishName(rule.fish_name).toLowerCase() !== normalizedTarget) return false;
+				if (weight === null) return true;
+				return rule.weight !== null && Math.abs(Number(rule.weight) - weight) < 0.05;
+			})
+			.map((rule) => rule.id);
+
+		if (ruleIdsToDelete.length > 0) {
+			const placeholders = ruleIdsToDelete.map(() => "?").join(",");
 			await database.dbRun(
 				dbName,
-				`DELETE FROM fishing_locked_rules 
-				 WHERE (user_id = ? OR user_id = ?) 
-				 AND LOWER(fish_name) = LOWER(?) 
-				 AND ABS(weight - ?) < 0.05`,
-				[userId, cleanUser, fishName, weight]
-			);
-		} else {
-			await database.dbRun(
-				dbName,
-				`DELETE FROM fishing_locked_rules 
-				 WHERE (user_id = ? OR user_id = ?) 
-				 AND LOWER(fish_name) = LOWER(?)`,
-				[userId, cleanUser, fishName]
+				`DELETE FROM fishing_locked_rules WHERE id IN (${placeholders})`,
+				ruleIdsToDelete
 			);
 		}
 

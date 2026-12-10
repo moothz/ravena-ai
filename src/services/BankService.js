@@ -12,6 +12,8 @@ const cron = require("node-cron");
 const Database = require("../utils/Database");
 const Logger = require("../utils/Logger");
 const ShadowGardenClient = require("./ShadowGardenClient");
+const telemetry = require("../telemetry");
+const { fishMatchesAnyLockRule } = require("../utils/fishLock");
 
 const logger = new Logger("bank-service");
 const database = Database.getInstance();
@@ -878,21 +880,49 @@ class BankService {
 	}
 
 	/**
+	 * Retorna os peixes comuns vendáveis do usuário (excluindo raros, is_locked=1 e
+	 * qualquer peixe coberto por regra em fishing_locked_rules, mesmo sem flag is_locked).
+	 */
+	async getSellableFish(userId) {
+		const cleanUser = String(userId).replace(/\D/g, "") || String(userId);
+		const jidUser = `${cleanUser}@s.whatsapp.net`;
+
+		const candidates = await database.dbAll(
+			"fishing",
+			"SELECT id, name, weight, is_rare, emoji FROM fishing_inventory WHERE (user_id = ? OR user_id = ? OR user_id = ?) AND (is_rare = 0 OR is_rare IS NULL) AND (is_locked = 0 OR is_locked IS NULL) ORDER BY weight DESC",
+			[userId, cleanUser, jidUser]
+		);
+
+		const lockRules = await database.dbAll(
+			"fishing",
+			"SELECT fish_name, weight FROM fishing_locked_rules WHERE (user_id = ? OR user_id = ? OR user_id = ?)",
+			[userId, cleanUser, jidUser]
+		);
+
+		const sellable = (candidates || []).filter((fish) => !fishMatchesAnyLockRule(fish, lockRules));
+		const skippedByRules = (candidates || []).length - sellable.length;
+		return { sellable, skippedByRules };
+	}
+
+	/**
 	 * Venda de peixes com algoritmo knapsack arredondando para baixo
-	 * Apenas peixes comuns (is_rare = 0) são considerados. Peixes lendários NUNCA são vendidos.
+	 * Apenas peixes comuns (is_rare = 0) são considerados. Peixes lendários e bloqueados NUNCA são vendidos.
 	 */
 	async depositFish(userId, targetKgInput) {
 		const cleanUser = String(userId).replace(/\D/g, "") || String(userId);
 		const quota = await this.getDailyQuota(cleanUser);
 
-		// 1. Busca peixes comuns do usuário (desconsiderando peixes bloqueados contra venda)
-		const allFishes = await database.dbAll(
-			"fishing",
-			"SELECT id, name, weight, is_rare, emoji FROM fishing_inventory WHERE (user_id = ? OR user_id = ?) AND (is_rare = 0 OR is_rare IS NULL) AND (is_locked = 0 OR is_locked IS NULL) ORDER BY weight DESC",
-			[userId, cleanUser]
-		);
+		// 1. Busca peixes comuns vendáveis do usuário (desconsiderando peixes bloqueados por flag ou regra)
+		const { sellable: allFishes, skippedByRules } = await this.getSellableFish(userId);
+		if (skippedByRules > 0) {
+			telemetry.setAttrs({ "ravena.bank.fish_locked_skipped": skippedByRules });
+		}
 
-		if (!allFishes || allFishes.length === 0) {
+		if (allFishes.length === 0) {
+			telemetry.setAttrs({
+				"app.outcome": "rejected",
+				"app.reject.reason": "no_sellable_fish"
+			});
 			throw new Error("Você não possui peixes comuns no inventário para vender.");
 		}
 

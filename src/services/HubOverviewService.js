@@ -33,12 +33,11 @@ function defaultSources() {
 	return {
 		bankAccount: (userId) => bank().getAccount(userId),
 		fishTotals: async (userId) => {
-			const row = await database.dbGet(
-				"fishing",
-				"SELECT COUNT(*) as c, SUM(weight) as w FROM fishing_inventory WHERE user_id = ? AND (is_rare = 0 OR is_rare IS NULL) AND (is_locked = 0 OR is_locked IS NULL)",
-				[userId]
-			);
-			return { count: row?.c || 0, weight: row?.w || 0 };
+			const { sellable } = await bank().getSellableFish(userId);
+			return {
+				count: sellable.length,
+				weight: sellable.reduce((sum, f) => sum + (Number(f.weight) || 0), 0)
+			};
 		},
 		baits: (userId) => require("../functions/FishingGame").getUserBaitsInfo(userId),
 		slotsCoins: (userId) => require("../functions/SlotsGame").getUserCoins(userId),
