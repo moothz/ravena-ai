@@ -19,13 +19,13 @@ const SIMPLE_ITEMS = ["Anzol de Titânio", "Bolso de Pesca", "Pochete de Iscas"]
 const MEDIUM_ITEMS = ["Calça de Pesca", "Caixa de Iscas"];
 const HIGH_ITEMS = ["Mochilão", "Viveiro Portátil"];
 
-// Teto total de rolls por doação: 9 (base) + até MAX_EXTRA_MAX_ROLLS extras = 200 rolls
-const MAX_ROLLS_CAP = 200;
-const MAX_EXTRA_MAX_ROLLS = MAX_ROLLS_CAP - 9; // 191
+// Teto total de rolls por doação: 9 (base) + até MAX_EXTRA_MAX_ROLLS extras = 207 rolls
+const MAX_ROLLS_CAP = 207;
+const MAX_EXTRA_MAX_ROLLS = MAX_ROLLS_CAP - 9; // 198
 
 /**
  * Returns the number of extra rolls granted by donations, capped at MAX_EXTRA_MAX_ROLLS
- * (total ceiling: 9 base + 191 extras = 200 rolls).
+ * (total ceiling: 9 base + 198 extras = 207 rolls).
  * @param {number} totalAmount - Donation amount in R$
  * @returns {number}
  */
