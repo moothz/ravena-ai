@@ -522,7 +522,9 @@ async function runTests() {
 		resAcimaTeto.bonusMsg.includes("+1040 rolls no Waifuletes"),
 		"bonusMsg deve conter +1040 rolls para doador acima do teto"
 	);
-	console.log("✓ Concessão dinâmica de rolls (Cenários 120 rolls, 9 rolls e recarga acima do teto 207) OK");
+	console.log(
+		"✓ Concessão dinâmica de rolls (Cenários 120 rolls, 9 rolls e recarga acima do teto 207) OK"
+	);
 
 	// 5. Teste da mensagem de notificação de donate em grupos logs/avisos
 	console.log("\n--- 5. Testando notifyGroupsAboutDonation com e sem número vinculado ---");

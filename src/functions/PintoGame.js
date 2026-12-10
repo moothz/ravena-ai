@@ -6,6 +6,7 @@ const Command = require("../models/Command");
 const Database = require("../utils/Database");
 const DonorBonusService = require("../services/DonorBonusService");
 const GroupContextHelper = require("../utils/GroupContextHelper");
+const telemetry = require("../telemetry");
 
 const logger = new Logger("pinto-game");
 const database = Database.getInstance();
@@ -36,6 +37,32 @@ database.getSQLiteDb(
       erect REAL,
       girth REAL,
       curvature REAL,
+      score INTEGER,
+      timestamp INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS xereca_scores (
+      group_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      user_name TEXT,
+      profundidade REAL,
+      abertura INTEGER,
+      umidade INTEGER,
+      formato_nivel INTEGER,
+      formato_texto TEXT,
+      score INTEGER,
+      last_updated INTEGER,
+      PRIMARY KEY (group_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS xereca_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      group_id TEXT,
+      user_id TEXT,
+      user_name TEXT,
+      profundidade REAL,
+      abertura INTEGER,
+      umidade INTEGER,
+      formato_nivel INTEGER,
+      formato_texto TEXT,
       score INTEGER,
       timestamp INTEGER
     );
@@ -602,7 +629,7 @@ async function pintoRankingCommand(bot, message, args, group) {
 		}
 
 		return new ReturnMessage({
-			chatId: groupId,
+			chatId,
 			content: rankingMessage
 		});
 	} catch (error) {
@@ -700,6 +727,648 @@ async function pintoResetCommand(bot, message, args, group) {
 	}
 }
 
+// ============================================================================
+// JOGO !XERECA — avaliação do órgão feminino, mesmo esquema do !pinto
+// ============================================================================
+
+const XERECA_MIN_PROF = 2.0; // cm
+const XERECA_MAX_PROF = 20.0; // cm
+const XERECA_MIN_ABERTURA = 20; // mm
+const XERECA_MAX_ABERTURA = 50; // mm
+const XERECA_MAX_UMIDADE = 100; // %
+const XERECA_MAX_FORMATO = 10; // nível 1 a 10
+const XERECA_MAX_SCORE = 1000;
+const XERECA_COOLDOWN_DAYS = 3; // 3 dias de cooldown
+
+/**
+ * Palavras que descrevem o formato do órgão. Não afetam o score —
+ * são puramente flavor. O score usa apenas o nível numérico (1 a 10).
+ */
+const XERECA_FORMATOS = [
+	"Discreto",
+	"Proeminente",
+	"Assimétrico",
+	"Simétrico",
+	"Volumoso",
+	"Alongado",
+	"Compacto",
+	"Curvado pra cima",
+	"Curvado pra baixo",
+	"Em arco suave",
+	"Bulboso",
+	"Esguio e fininho",
+	"Robusto",
+	"Minimalista",
+	"Escultural",
+	"Arquitetônico",
+	"Duplo",
+	"Trino",
+	"Com rebordo",
+	"Em pétala"
+];
+
+/**
+ * Palavras de cor, combinadas ao formato com 50% de chance.
+ * Também não afetam o score.
+ */
+const XERECA_CORES = [
+	"rosado",
+	"rosado-claro",
+	"arroxeado",
+	"avermelhado",
+	"tom de ameixa",
+	"tom de morango",
+	"cor de pêssego",
+	"vinho",
+	"ruborizado",
+	"carmim intenso"
+];
+
+/**
+ * Calcula o score do !xereca (máx. 1000 pontos).
+ * Profundidade: maior = mais ponto. Abertura: menor = mais ponto.
+ * Umidade: maior = mais ponto. Formato (nível 1-10): maior = mais ponto.
+ * @param {number} profundidade - Profundidade em cm (2 a 20)
+ * @param {number} abertura - Abertura em mm (20 a 50)
+ * @param {number} umidade - Umidade em % (0 a 100)
+ * @param {number} formatoNivel - Nível de formato (1 a 10)
+ * @returns {number} - Score calculado (0 a 1000)
+ */
+function calculateXerecaScore(profundidade, abertura, umidade, formatoNivel) {
+	// Normaliza os valores (0 a 1)
+	const normProf = (profundidade - XERECA_MIN_PROF) / (XERECA_MAX_PROF - XERECA_MIN_PROF);
+	// Abertura normalizada invertida: 20mm vale 1, 50mm vale 0
+	const normAbertura =
+		1 - (abertura - XERECA_MIN_ABERTURA) / (XERECA_MAX_ABERTURA - XERECA_MIN_ABERTURA);
+	const normUmidade = umidade / XERECA_MAX_UMIDADE;
+	const normFormato = (formatoNivel - 1) / (XERECA_MAX_FORMATO - 1);
+
+	// Média ponderada (profundidade pesa mais)
+	const weightedAvg = normProf * 0.35 + normAbertura * 0.25 + normUmidade * 0.2 + normFormato * 0.2;
+
+	return Math.round(weightedAvg * XERECA_MAX_SCORE);
+}
+
+/**
+ * Sorteia o formato: nível numérico (1 a 10, entra no score) e uma
+ * descrição em palavras (não afeta o score). Com 50% de chance,
+ * combina formato + cor (ex.: "Volumoso, tom de ameixa").
+ * @returns {{ nivel: number, texto: string }}
+ */
+function generateXerecaFormato() {
+	const nivel = Math.floor(Math.random() * XERECA_MAX_FORMATO) + 1;
+	let texto = XERECA_FORMATOS[Math.floor(Math.random() * XERECA_FORMATOS.length)];
+	if (Math.random() < 0.5) {
+		const cor = XERECA_CORES[Math.floor(Math.random() * XERECA_CORES.length)];
+		texto += `, ${cor}`;
+	}
+	return { nivel, texto };
+}
+
+const XERECA_INTRO_A = [
+	"Olá {pessoa}, seja bem-vindo(a) ao consultório ginecológico da {doutora}! 🩺",
+	"Entre, {pessoa}, pode fechar a porta e relaxar. Exame rápido! 🛋️",
+	"{pessoa}, que bom te ver por aqui! A {doutora} já separou a prancha. 🦩",
+	"Bom dia, {pessoa}! Pronto(a) para o check-up de rotina? 📝",
+	"Ora ora, se não é o(a) {pessoa}. Veio finalmente mostrar a mercadoria? 🔍",
+	"Saudações, {pessoa}! A {doutora} vai fazer a eco do dia. 🎩",
+	"Oi {pessoa}, hoje o dia é de ultrassom com toque de qualidade. 💉",
+	"{pessoa}, você de novo? Veio ver se cresceu? 🔄",
+	"Bem-vindo(a) à clínica da {doutora}, {pessoa}! Deita aí na maca. ✨",
+	"Olha só quem apareceu... Pode ir tirando a roupa, {pessoa}. 🚪",
+	"Sente-se, {pessoa}. O estetoscópio já está quente (é de borracha mesmo). 🩱",
+	"Preparado(a) para o veredito, {pessoa}? A ciência não mente! 🔬",
+	"Finalmente você criou coragem, {pessoa}! Vamos ao que interessa. 🧪",
+	"{pessoa}, já vi de tudo neste consultório. Mas confio, nunca é demais ver. 🏥",
+	"Aproxime-se, {pessoa}. Vamos medir com o calibrador de precisão. 📏"
+];
+
+const XERECA_INTRO_B = [
+	"Hmm, vejo que hoje o dia está... 'fértil' por aqui. 🌡️",
+	"Nossa, parece que alguém veio bem preparada para a avaliação! 😋",
+	"Interessante... A anatomia me parece bem peculiar. 📐",
+	"Pelos meus cálculos iniciais, temos algo digno de nota aqui. 📊",
+	"Rapaz, a genética é mesmo uma caixa de surpresas... 🎁",
+	"Calma, deixe-me ajustar meus óculos... Agora sim. 👓",
+	"É... Digamos que eu esperava algo diferente, mas vamos prosseguir. 😶",
+	"Uau! Acho que o café de hoje foi forte demais. ☕",
+	"Sinto uma energia... úmida vindo desta direção. 💧",
+	"O clima esquentou de repente ou é impressão minha? 🔥",
+	"De acordo com os manuais de anatomia, isso aqui é raro... 📚",
+	"Mantenha a calma. A {doutora} é profissional. 🧤",
+	"Sempre fico surpreso com o que encontro nesta profissão... 😮",
+	"Tudo bem, respire fundo. O processo de medição vai começar. ⏱️",
+	"Já pedi a maca extra? Essa aqui pede reforço. 🛏️"
+];
+
+const XERECA_INTRO_C = [
+	"Vamos lá, posição para a medição oficial. 📋",
+	"Iniciando o escaneamento biométrico em 3... 2... 1... 📡",
+	"Vou usar o paquímetro digital de precisão para não haver erros. 🛠️",
+	"Não se mova! Qualquer milímetro faz diferença no score final. 🎯",
+	"Pronto, agora relaxe enquanto o sistema processa os dados. 💾",
+	"Certo, já anotei os valores preliminares. Vamos ao cálculo! ✍️",
+	"O resultado vai te surpreender (ou não). 🎰",
+	"Lembrando que tamanho não é documento, mas o score é! 🏆",
+	"A ciência é absoluta. Veja o que descobrimos: 🧬",
+	"Terminei a inspeção visual. Agora, os números frios e calculistas: 🔢",
+	"Interessante... Muito interessante mesmo. Veja só: 🧐",
+	"Não precisa ficar vermelho(a)! Os dados são confidenciais. 🤫",
+	"Segura a emoção que lá vem o resultado! 🎢",
+	"Depois de cruzar os dados com o IBGE, chegamos a isto: 🌍",
+	"Prontinho! O laudo médico está saindo do forno: 🍞"
+];
+
+/**
+ * Retorna o nome da doutora para o jogo, usando o nome personalizado do bot se definido.
+ * @param {Object} bot - Instância do bot
+ * @returns {string} - Nome da doutora (ex: "Dra. Ravena")
+ */
+function getDoutoraName(bot) {
+	if (!bot?.nomeExibir) return "Dra. Ravena";
+	const nome = bot.nomeExibir.trim();
+	if (/^dra?[a-z]?\./i.test(nome)) {
+		return nome;
+	}
+	return `Dra. ${nome}`;
+}
+
+/**
+ * Gera comentário humorístico baseado no score do !xereca
+ * @param {number} score - Score calculado
+ * @param {string} [doutoraName] - Nome da doutora
+ * @returns {string} - Comentário engraçado
+ */
+function getXerecaComment(score, doutoraName = "Dra. Ravena") {
+	if (score >= 950)
+		return `🌋 *SUPERNOVA GINECOLÓGICA!* A ${doutoraName} já anotou nos anais da medicina!`;
+	if (score >= 900) return "👑 *IMPERATRIZ!* Este órgão merece trono e coroa!";
+	if (score >= 850)
+		return "🔥 *LENDÁRIA!* As lendas urbanas falavam de algo assim, mas eu não acreditava!";
+	if (score >= 800)
+		return `⚡ *ESPECULAR!* A ${doutoraName} pediu para arquivar o laudo no mural de destaque!`;
+	if (score >= 750) return "💎 *JOIA RARA!* Acima de qualquer expectativa razoável!";
+	if (score >= 700)
+		return "👏 *INCRÍVEL!* Um resultado que impõe respeito em qualquer consultório!";
+	if (score >= 650) return "✨ *BRILHANTE!* Você está muito bem servida, sem dúvidas!";
+	if (score >= 600) return "👍 *MUITO BOM!* Acima da média e com muito potencial!";
+	if (score >= 550) return "✅ *SÓLIDO!* Um resultado respeitável e equilibrado.";
+	if (score >= 500) return "😊 *NA MÉDIA!* O famoso 'padrão brasileiro' de qualidade.";
+	if (score >= 450) return "🙂 *ACEITÁVEL!* Não ganha medalha, mas também não passa vergonha.";
+	if (score >= 400) return "😐 *OK.* Cumpre o que promete, sem grandes firulas.";
+	if (score >= 350) return "📉 *UM POUCO ABAIXO.* Talvez seja o frio do consultório?";
+	if (score >= 300) return "😬 *EITA.* O importante é o que importa, certo?";
+	if (score >= 250) return "🔍 *ONDE ESTÁ?* Brincadeira! Mas uma lupinha ajudaria...";
+	if (score >= 200) return "🤏 *DISCRETO!* Ideal para quem gosta de mistério.";
+	if (score >= 150) return "🧸 *FOFINHO!* Pelo menos é fácil de cuidar.";
+	if (score >= 100) return "💀 *F NO CHAT.* A natureza esqueceu de passar na sua casa?";
+	if (score >= 50) return "🐜 *MICROSCÓPICO?* É... realmente... uma situação complicada.";
+	return "🔬 *ACHADO ARQUEOLÓGICO!* A ciência agradece por poder estudar algo tão raro!";
+}
+
+/**
+ * Verifica se o usuário está em cooldown do !xereca com base no lastUpdated salvo no banco
+ * @param {string} groupId - ID do grupo
+ * @param {string} userId - ID do usuário
+ * @returns {Promise<Object>} - Status do cooldown e próxima data disponível
+ */
+async function checkXerecaCooldown(groupId, userId) {
+	try {
+		const row = await database.dbGet(
+			dbName,
+			`
+      SELECT last_updated FROM xereca_scores
+      WHERE group_id = ? AND user_id = ?
+    `,
+			[groupId, userId]
+		);
+
+		if (row && row.last_updated) {
+			const now = Date.now();
+			const lastUsed = row.last_updated;
+			const cooldownMs = XERECA_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
+
+			if (now - lastUsed < cooldownMs) {
+				const nextAvailable = new Date(lastUsed + cooldownMs);
+				const timeUntil = nextAvailable - now;
+				const daysUntil = Math.ceil(timeUntil / (24 * 60 * 60 * 1000));
+
+				return {
+					inCooldown: true,
+					nextAvailable,
+					daysUntil
+				};
+			}
+		}
+	} catch (error) {
+		logger.error("Erro ao verificar cooldown do xereca:", error);
+	}
+
+	// Sem cooldown ativo
+	return {
+		inCooldown: false
+	};
+}
+
+/**
+ * Gera as frases de introdução aleatórias do !xereca
+ * @param {string} userName - Nome do usuário
+ * @param {string} [doutoraName] - Nome da doutora
+ * @param {string} [targetText] - Menção ao usuário
+ * @returns {string} - Frase combinada
+ */
+function generateXerecaFlavorText(userName, doutoraName = "Dra. Ravena", targetText = null) {
+	const a = XERECA_INTRO_A[Math.floor(Math.random() * XERECA_INTRO_A.length)]
+		.replace("{pessoa}", `*${userName}*`)
+		.replace("{doutora}", doutoraName)
+		.replace("{doutor}", doutoraName);
+	const b = XERECA_INTRO_B[Math.floor(Math.random() * XERECA_INTRO_B.length)]
+		.replace("{doutor}", doutoraName)
+		.replace("{doutora}", doutoraName);
+	const c = XERECA_INTRO_C[Math.floor(Math.random() * XERECA_INTRO_C.length)];
+
+	if (targetText) {
+		const mentionPhrases = [
+			`Ah, você trouxe ${targetText} junto pra consulta?`,
+			`${targetText}, pode ajudar a segurar a prancha aqui?`
+		];
+		const chosen = mentionPhrases[Math.floor(Math.random() * mentionPhrases.length)];
+		return `${a}\n${chosen}\n${b}\n${c}`;
+	}
+
+	return `${a}\n${b}\n${c}`;
+}
+
+/**
+ * Gera os resultados do comando !xereca
+ * @param {WhatsAppBot} bot - Instância do bot
+ * @param {Object} message - Dados da mensagem
+ * @param {Array} args - Argumentos do comando
+ * @param {Object} group - Dados do grupo
+ * @returns {Promise<ReturnMessage>} Mensagem de retorno
+ */
+async function xerecaCommand(bot, message, args, group) {
+	try {
+		// Verifica se está em um grupo
+		if (!message.group) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "no_group" });
+			return new ReturnMessage({
+				chatId: message.author,
+				content: "🌸 Esse jogo só rola em grupos!",
+				options: {
+					quotedMessageId: message.origin.id._serialized,
+					goReply: message.origin
+				}
+			});
+		}
+
+		// Obtém IDs e nome
+		const groupId = message.group;
+		const userId = message.author ?? message.authorAlt;
+		const userName =
+			message.name ?? message.pushName ?? message.pushname ?? message.authorName ?? "Fulana";
+
+		// Verifica o cooldown baseado no lastUpdated salvo no banco
+		const cooldownStatus = await checkXerecaCooldown(groupId, userId);
+
+		if (cooldownStatus.inCooldown) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "cooldown" });
+			return new ReturnMessage({
+				chatId: groupId,
+				content: `⌛️ Calma, ${userName}! Você já fez sua avaliação recentemente.\n\nPróxima consulta liberada em ${cooldownStatus.daysUntil} dia(s), no dia ${formatDate(cooldownStatus.nextAvailable)}.`,
+				options: {
+					quotedMessageId: message.origin.id._serialized,
+					goReply: message.origin
+				}
+			});
+		}
+
+		// Gera os valores aleatórios base
+		const profundidade = generateRandomValue(XERECA_MIN_PROF, XERECA_MAX_PROF);
+		const abertura =
+			Math.floor(Math.random() * (XERECA_MAX_ABERTURA - XERECA_MIN_ABERTURA + 1)) +
+			XERECA_MIN_ABERTURA;
+		const umidade = Math.floor(Math.random() * (XERECA_MAX_UMIDADE + 1));
+		const formato = generateXerecaFormato();
+
+		// Bônus para doadores (+1% por real doado, sem ultrapassar os extremos):
+		// profundidade e umidade sobem até o teto; abertura desce até o mínimo
+		const donorTotal = await DonorBonusService.getDonorTotal(userId);
+		let donorBonusText = "";
+		let donorMultiplier = 1;
+		let finalProfundidade = profundidade;
+		let finalAbertura = abertura;
+		let finalUmidade = umidade;
+		if (donorTotal > 0) {
+			donorMultiplier = 1 + donorTotal * 0.01;
+			finalProfundidade = Math.min(
+				XERECA_MAX_PROF,
+				Math.round(profundidade * donorMultiplier * 10) / 10
+			);
+			finalUmidade = Math.min(XERECA_MAX_UMIDADE, Math.round(umidade * donorMultiplier));
+			finalAbertura = Math.max(XERECA_MIN_ABERTURA, Math.round(abertura / donorMultiplier));
+			donorBonusText = `\n💎 *Benefício de Apoiador:* +${Math.round(donorTotal)}% de bônus estético aplicado!`;
+		}
+
+		// Calcula o score com os valores finais
+		const score = calculateXerecaScore(
+			finalProfundidade,
+			finalAbertura,
+			finalUmidade,
+			formato.nivel
+		);
+
+		telemetry.setAttrs({
+			"ravena.xereca.score": score,
+			"ravena.xereca.formato_nivel": formato.nivel,
+			"ravena.xereca.donor_bonus_pct": Math.round(donorTotal)
+		});
+
+		const doutoraName = getDoutoraName(bot);
+
+		// Obtém um comentário baseado no score
+		const comment = getXerecaComment(score, doutoraName);
+
+		// Timestamp atual
+		const currentTimestamp = Date.now();
+
+		// Salva os resultados no banco de dados
+		try {
+			// Salva ou atualiza os dados da jogadora para este grupo
+			await database.dbRun(
+				dbName,
+				`
+        INSERT INTO xereca_scores (group_id, user_id, user_name, profundidade, abertura, umidade, formato_nivel, formato_texto, score, last_updated)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(group_id, user_id) DO UPDATE SET
+          user_name = excluded.user_name,
+          profundidade = excluded.profundidade,
+          abertura = excluded.abertura,
+          umidade = excluded.umidade,
+          formato_nivel = excluded.formato_nivel,
+          formato_texto = excluded.formato_texto,
+          score = excluded.score,
+          last_updated = excluded.last_updated
+      `,
+				[
+					groupId,
+					userId,
+					userName,
+					finalProfundidade,
+					finalAbertura,
+					finalUmidade,
+					formato.nivel,
+					formato.texto,
+					score,
+					currentTimestamp
+				]
+			);
+
+			// Adiciona ao histórico geral
+			await database.dbRun(
+				dbName,
+				`
+        INSERT INTO xereca_history (group_id, user_id, user_name, profundidade, abertura, umidade, formato_nivel, formato_texto, score, timestamp)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+				[
+					groupId,
+					userId,
+					userName,
+					finalProfundidade,
+					finalAbertura,
+					finalUmidade,
+					formato.nivel,
+					formato.texto,
+					score,
+					currentTimestamp
+				]
+			);
+		} catch (dbError) {
+			logger.error("Erro ao salvar dados do jogo xereca:", dbError);
+			throw dbError; // Re-throw para cair no catch principal se falhar o banco
+		}
+
+		// Determina menção
+		const { targetJid, targetText } = extractFirstMention(message, args);
+
+		// Prepara a mensagem de resposta
+		const flavorText = generateXerecaFlavorText(userName, doutoraName, targetText);
+		const response =
+			`${flavorText}\n\n` +
+			`• *Profundidade:* ${finalProfundidade.toFixed(1)} cm\n` +
+			`• *Abertura:* ${finalAbertura} mm\n` +
+			`• *Umidade:* ${finalUmidade}%\n` +
+			`• *Formato:* ${formato.texto} (nível ${formato.nivel}/${XERECA_MAX_FORMATO})\n` +
+			`• *Score:* _${score} pontos_${donorBonusText}\n\n` +
+			`${comment}\n\n` +
+			`> Volta daqui a ${XERECA_COOLDOWN_DAYS} dias pra se consultar de novo!`;
+
+		const mentionsList = targetJid ? [targetJid] : [];
+
+		return new ReturnMessage({
+			chatId: groupId,
+			content: response,
+			options: {
+				quotedMessageId: message.origin?.id?._serialized,
+				goReply: message.origin,
+				mentions: mentionsList
+			}
+		});
+	} catch (error) {
+		logger.error("Erro no comando xereca:", error);
+		telemetry.recordError(telemetry.activeSpan(), error);
+
+		return new ReturnMessage({
+			chatId: message.group ?? message.author,
+			content: "❌ Deu ruim na consulta. Tenta de novo em instantes!",
+			options: {
+				quotedMessageId: message.origin?.id?._serialized,
+				goReply: message.origin
+			}
+		});
+	}
+}
+
+/**
+ * Mostra o ranking do jogo Xereca
+ * @param {WhatsAppBot} bot - Instância do bot
+ * @param {Object} message - Dados da mensagem
+ * @param {Array} args - Argumentos do comando
+ * @param {Object} group - Dados do grupo
+ * @returns {Promise<ReturnMessage>} Mensagem de retorno
+ */
+async function xerecaRankingCommand(bot, message, args, group) {
+	try {
+		const {
+			targetGroup,
+			responseChatId: chatId,
+			errorResponse
+		} = await GroupContextHelper.resolveGroup(bot, message, group, {
+			featureName: "o ranking do jogo"
+		});
+		if (errorResponse) return errorResponse;
+
+		const groupId = targetGroup.id;
+
+		// Obtém o ranking do banco de dados
+		const topPlayers = await database.dbAll(
+			dbName,
+			`
+      SELECT user_id, user_name, score
+      FROM xereca_scores
+      WHERE group_id = ?
+      ORDER BY score DESC
+      LIMIT 10
+    `,
+			[groupId]
+		);
+
+		if (topPlayers.length === 0) {
+			return new ReturnMessage({
+				chatId,
+				content: `🏆 Ninguém colocou o formato na mesa no grupo *${targetGroup.name || targetGroup.id}* ainda. Manda um \`!xereca\` pra estrear!`
+			});
+		}
+
+		// Prepara a mensagem de ranking
+		let rankingMessage = `🌸 *Ranking da Xereca - ${targetGroup.name || "Grupo"}*\n\n`;
+
+		topPlayers.forEach((player, index) => {
+			const medal = index === 0 ? "🥇" : index === 1 ? "🥈" : index === 2 ? "🥉" : `${index + 1}.`;
+			rankingMessage += `${medal} ${player.user_name}: ${player.score} pontos\n`;
+		});
+
+		// Verifica a posição do usuário se ele não estiver no top 10
+		const userId = message.author ?? message.authorAlt;
+		const userInTop10 = topPlayers.some((p) => p.user_id === userId);
+
+		if (!userInTop10) {
+			const userScore = await database.dbGet(
+				dbName,
+				`
+        SELECT score FROM xereca_scores
+        WHERE group_id = ? AND user_id = ?
+      `,
+				[groupId, userId]
+			);
+
+			if (userScore) {
+				const betterPlayers = await database.dbGet(
+					dbName,
+					`
+          SELECT COUNT(*) as count FROM xereca_scores
+          WHERE group_id = ? AND score > ?
+        `,
+					[groupId, userScore.score]
+				);
+
+				const rank = betterPlayers.count + 1;
+				rankingMessage += `\n...\n\n${rank}. Você: ${userScore.score} pontos`;
+			}
+		}
+
+		return new ReturnMessage({
+			chatId,
+			content: rankingMessage
+		});
+	} catch (error) {
+		logger.error("Erro ao mostrar ranking do jogo xereca:", error);
+
+		return new ReturnMessage({
+			chatId: message.group ?? message.author,
+			content: "❌ Falha ao carregar o ranking. Tenta de novo mais tarde!"
+		});
+	}
+}
+
+/**
+ * Reseta os dados do jogo Xereca para um grupo específico
+ * @param {WhatsAppBot} bot - Instância do bot
+ * @param {Object} message - Dados da mensagem
+ * @param {Array} args - Argumentos do comando
+ * @param {Object} group - Dados do grupo
+ * @returns {Promise<ReturnMessage[]>} Array de mensagens de retorno
+ */
+async function xerecaResetCommand(bot, message, args, group) {
+	try {
+		const {
+			targetGroup,
+			responseChatId: chatId,
+			errorResponse
+		} = await GroupContextHelper.resolveGroupAndAdmin(bot, message, group, {
+			featureName: "os dados do jogo"
+		});
+		if (errorResponse) return [errorResponse];
+
+		const groupId = targetGroup.id;
+
+		// Verifica quantas jogadoras existem antes de deletar
+		const countResult = await database.dbGet(
+			dbName,
+			`
+      SELECT COUNT(*) as count FROM xereca_scores WHERE group_id = ?
+    `,
+			[groupId]
+		);
+
+		const numJogadoras = countResult ? countResult.count : 0;
+
+		// Verifica se há dados para este grupo
+		if (numJogadoras === 0) {
+			return [
+				new ReturnMessage({
+					chatId,
+					content: `⚠️ Sem histórico de avaliações pro grupo *${targetGroup.name || targetGroup.id}*.`,
+					options: {
+						quotedMessageId: message.origin?.id?._serialized,
+						goReply: message.origin
+					}
+				})
+			];
+		}
+
+		// Obtém o ranking atual antes de resetar
+		const rankingMessage = await xerecaRankingCommand(bot, message, args, targetGroup);
+		if (rankingMessage && rankingMessage.chatId !== chatId) {
+			rankingMessage.chatId = chatId;
+		}
+
+		// Reseta os dados do grupo (Scores)
+		await database.dbRun(
+			dbName,
+			`
+      DELETE FROM xereca_scores WHERE group_id = ?
+    `,
+			[groupId]
+		);
+
+		// Retorna mensagens
+		return [
+			rankingMessage,
+			new ReturnMessage({
+				chatId,
+				content: `🔄 *Ranking da Xereca Zerado*\n\nHistórico removido para ${numJogadoras} jogadora(s) do grupo *${targetGroup.name || targetGroup.id}*.
+
+O ranking acima registra a foto final antes do reset.`,
+				options: {
+					quotedMessageId: message.origin?.id?._serialized,
+					goReply: message.origin
+				}
+			})
+		];
+	} catch (error) {
+		logger.error("Erro ao resetar dados do jogo xereca:", error);
+
+		return [
+			new ReturnMessage({
+				chatId: message.group ?? message.author,
+				content: "❌ Falha ao resetar o ranking. Tenta de novo!"
+			})
+		];
+	}
+}
+
 // Criar array de comandos usando a classe Command
 const commands = [
 	new Command({
@@ -738,6 +1407,44 @@ const commands = [
 			error: "❌"
 		},
 		method: pintoResetCommand
+	}),
+
+	new Command({
+		name: "xereca",
+		description: "Gera uma avaliação ginecológica aleatória",
+		category: "jogos",
+		cooldown: 20, // O cooldown é controlado internamente pelo lastUpdated
+		reactions: {
+			before: "🩺",
+			after: "🌸",
+			error: "❌"
+		},
+		method: xerecaCommand
+	}),
+
+	new Command({
+		name: "xereca-ranking",
+		description: "Mostra o ranking do jogo da xereca",
+		category: "jogos",
+		cooldown: 30,
+		reactions: {
+			after: "🏆",
+			error: "❌"
+		},
+		method: xerecaRankingCommand
+	}),
+
+	new Command({
+		name: "xereca-reset",
+		description: "Reseta os dados do jogo da xereca para este grupo",
+		category: "jogos",
+		adminOnly: true,
+		cooldown: 60,
+		reactions: {
+			after: "🔄",
+			error: "❌"
+		},
+		method: xerecaResetCommand
 	})
 ];
 
@@ -763,6 +1470,24 @@ const helper = {
 			cmd: "!pinto-reset",
 			desc: "Reseta os registros do jogo no grupo (Apenas Administradores)",
 			usage: ["!pinto-reset"],
+			category: "zoeira"
+		},
+		{
+			cmd: "!xereca",
+			desc: "Mede profundidade, abertura, umidade e formato do dia e exibe o resultado",
+			usage: ["!xereca"],
+			category: "zoeira"
+		},
+		{
+			cmd: "!xereca-ranking",
+			desc: "Exibe o ranking das melhores xerecas do grupo",
+			usage: ["!xereca-ranking"],
+			category: "zoeira"
+		},
+		{
+			cmd: "!xereca-reset",
+			desc: "Reseta os registros do jogo da xereca no grupo (Apenas Administradores)",
+			usage: ["!xereca-reset"],
 			category: "zoeira"
 		}
 	]
@@ -841,5 +1566,18 @@ module.exports = {
 	BASE_MAX_ERECT,
 	MAX_ERECT,
 	TOP_TIER_CHANCE,
-	MAX_SCORE
+	MAX_SCORE,
+	// Xereca
+	calculateXerecaScore,
+	getXerecaComment,
+	generateXerecaFormato,
+	XERECA_MIN_PROF,
+	XERECA_MAX_PROF,
+	XERECA_MIN_ABERTURA,
+	XERECA_MAX_ABERTURA,
+	XERECA_MAX_UMIDADE,
+	XERECA_MAX_FORMATO,
+	XERECA_MAX_SCORE,
+	XERECA_FORMATOS,
+	XERECA_CORES
 };
