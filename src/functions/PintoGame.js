@@ -629,7 +629,7 @@ async function pintoRankingCommand(bot, message, args, group) {
 		}
 
 		return new ReturnMessage({
-			chatId: groupId,
+			chatId,
 			content: rankingMessage
 		});
 	} catch (error) {
@@ -831,7 +831,7 @@ const XERECA_INTRO_A = [
 	"{pessoa}, que bom te ver por aqui! A {doutora} já separou a prancha. 🦩",
 	"Bom dia, {pessoa}! Pronto(a) para o check-up de rotina? 📝",
 	"Ora ora, se não é o(a) {pessoa}. Veio finalmente mostrar a mercadoria? 🔍",
-	"Saudações, {pessoa}! O {doutor} vai fazer a eco do dia. 🎩",
+	"Saudações, {pessoa}! A {doutora} vai fazer a eco do dia. 🎩",
 	"Oi {pessoa}, hoje o dia é de ultrassom com toque de qualidade. 💉",
 	"{pessoa}, você de novo? Veio ver se cresceu? 🔄",
 	"Bem-vindo(a) à clínica da {doutora}, {pessoa}! Deita aí na maca. ✨",
@@ -855,7 +855,7 @@ const XERECA_INTRO_B = [
 	"Sinto uma energia... úmida vindo desta direção. 💧",
 	"O clima esquentou de repente ou é impressão minha? 🔥",
 	"De acordo com os manuais de anatomia, isso aqui é raro... 📚",
-	"Mantenha a calma. O {doutor} é profissional. 🧤",
+	"Mantenha a calma. A {doutora} é profissional. 🧤",
 	"Sempre fico surpreso com o que encontro nesta profissão... 😮",
 	"Tudo bem, respire fundo. O processo de medição vai começar. ⏱️",
 	"Já pedi a maca extra? Essa aqui pede reforço. 🛏️"
@@ -901,12 +901,12 @@ function getDoutoraName(bot) {
  */
 function getXerecaComment(score, doutoraName = "Dra. Ravena") {
 	if (score >= 950)
-		return "🌋 *SUPERNOVA GINECOLÓGICA!* A {doutora} já anotou nos anais da medicina!";
+		return `🌋 *SUPERNOVA GINECOLÓGICA!* A ${doutoraName} já anotou nos anais da medicina!`;
 	if (score >= 900) return "👑 *IMPERATRIZ!* Este órgão merece trono e coroa!";
 	if (score >= 850)
 		return "🔥 *LENDÁRIA!* As lendas urbanas falavam de algo assim, mas eu não acreditava!";
 	if (score >= 800)
-		return "⚡ *ESPECULAR!* O {doutor} pediu para arquivar o laudo no mural de destaque!";
+		return `⚡ *ESPECULAR!* A ${doutoraName} pediu para arquivar o laudo no mural de destaque!`;
 	if (score >= 750) return "💎 *JOIA RARA!* Acima de qualquer expectativa razoável!";
 	if (score >= 700)
 		return "👏 *INCRÍVEL!* Um resultado que impõe respeito em qualquer consultório!";
@@ -1087,7 +1087,7 @@ async function xerecaCommand(bot, message, args, group) {
 		const doutoraName = getDoutoraName(bot);
 
 		// Obtém um comentário baseado no score
-		const comment = getXerecaComment(score, doutoraName).replace("{doutor}", doutoraName);
+		const comment = getXerecaComment(score, doutoraName);
 
 		// Timestamp atual
 		const currentTimestamp = Date.now();
@@ -1146,7 +1146,6 @@ async function xerecaCommand(bot, message, args, group) {
 			);
 		} catch (dbError) {
 			logger.error("Erro ao salvar dados do jogo xereca:", dbError);
-			telemetry.recordError(undefined, dbError);
 			throw dbError; // Re-throw para cair no catch principal se falhar o banco
 		}
 
@@ -1171,19 +1170,20 @@ async function xerecaCommand(bot, message, args, group) {
 			chatId: groupId,
 			content: response,
 			options: {
-				quotedMessageId: message.origin.id._serialized,
+				quotedMessageId: message.origin?.id?._serialized,
 				goReply: message.origin,
 				mentions: mentionsList
 			}
 		});
 	} catch (error) {
 		logger.error("Erro no comando xereca:", error);
+		telemetry.recordError(telemetry.activeSpan(), error);
 
 		return new ReturnMessage({
 			chatId: message.group ?? message.author,
 			content: "❌ Deu ruim na consulta. Tenta de novo em instantes!",
 			options: {
-				quotedMessageId: message.origin.id._serialized,
+				quotedMessageId: message.origin?.id?._serialized,
 				goReply: message.origin
 			}
 		});
@@ -1269,7 +1269,7 @@ async function xerecaRankingCommand(bot, message, args, group) {
 		}
 
 		return new ReturnMessage({
-			chatId: groupId,
+			chatId,
 			content: rankingMessage
 		});
 	} catch (error) {

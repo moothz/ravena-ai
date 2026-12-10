@@ -65,9 +65,16 @@ async function runTests() {
 
 	// 3. Comentários
 	console.log("\n--- 3. Validando comentários de score ---");
+	const topComment = getXerecaComment(1000, "Dra. Teste");
+	assert.ok(topComment.includes("SUPERNOVA"), "Score 1000 deve ter comentário de supernova");
 	assert.ok(
-		getXerecaComment(1000).includes("SUPERNOVA"),
-		"Score 1000 deve ter comentário de suprnova"
+		topComment.includes("Dra. Teste") && !topComment.includes("{doutor"),
+		`Score 1000 deve interpolar o nome da doutora, obtido: ${topComment}`
+	);
+	const comment800 = getXerecaComment(800, "Dra. Teste");
+	assert.ok(
+		comment800.includes("Dra. Teste") && !comment800.includes("{doutor"),
+		`Score 800 deve interpolar o nome da doutora, obtido: ${comment800}`
 	);
 	assert.ok(getXerecaComment(0).length > 0, "Score 0 deve ter comentário");
 	assert.ok(
