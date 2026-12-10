@@ -63,6 +63,30 @@ const WHATSGO_SUBSCRIBED_EVENTS = [
 	"QRCODE"
 ];
 
+const TRANSIENT_SEND_ERROR_CODES = new Set([
+	"ECONNABORTED",
+	"ETIMEDOUT",
+	"ECONNRESET",
+	"EAI_AGAIN",
+	"EPIPE"
+]);
+
+/**
+ * Verifica se um erro de envio é transitório e merece retry antes de tratar como falha
+ * (ex.: stall momentâneo no serviço de mídia da whatsgoapi, que estornava rolls sem o
+ * usuário ver nada). Timeout de cliente, reset de conexão e 5xx do Go.
+ * @param {any} err
+ * @returns {boolean}
+ */
+function isTransientSendError(err) {
+	if (!err || err.notInGroup || isNotInGroupError(err)) return false;
+	const status = Number(err.status ?? err.response?.status);
+	if (Number.isFinite(status) && status >= 500) return true;
+	const code = String(err.code || "");
+	if (TRANSIENT_SEND_ERROR_CODES.has(code)) return true;
+	return /timeout|socket hang up|network error/i.test(String(err.message || ""));
+}
+
 /**
  * Verifica se um erro indica que o bot não participa do grupo ou o grupo não existe
  * @param {any} err
@@ -1874,7 +1898,32 @@ class WhatsAppBotGo {
 			}
 
 			try {
-				const result = await this.sendMessage(message.chatId, contentToSend, options);
+				let result;
+				try {
+					result = await this.sendMessage(message.chatId, contentToSend, options);
+				} catch (firstSendErr) {
+					if (!isTransientSendError(firstSendErr)) throw firstSendErr;
+					// Um retry curto antes de marcar como falha: evita estornar roll
+					// (ou perder a resposta) por oscilação momentânea de rede.
+					this.logger.warn(
+						`[${this.id}] Falha transitória ao enviar para ${message.chatId} (${firstSendErr?.message || "erro"}). Tentando de novo em 2s.`
+					);
+					telemetry.setAttrs({ "ravena.whatsapp.send.retry": true });
+					telemetry.addEvent?.("whatsapp send retry", {
+						"ravena.whatsapp.send.retry_reason": String(firstSendErr?.message || "unknown").slice(
+							0,
+							120
+						)
+					});
+					await sleep(2000);
+					// skipDedup: a tentativa anterior já registrou o checksum (como
+					// timed_out ou o removeu no catch), então o retry seria bloqueado
+					// pelo DEDUP-FAILSAFE e viraria um sucesso falso.
+					result = await this.sendMessage(message.chatId, contentToSend, {
+						...options,
+						skipDedup: true
+					});
+				}
 				results.push(result);
 				if (wantsVcard) {
 					pvVcardChats.set(message.chatId, options);
