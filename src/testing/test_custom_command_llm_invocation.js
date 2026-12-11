@@ -5,6 +5,7 @@ const assert = require("assert");
 const FakeBot = require("./FakeBot");
 const EventHandler = require("../EventHandler");
 const LLMService = require("../services/LLMService");
+const LayaService = require("../services/LayaService");
 const ReturnMessage = require("../models/ReturnMessage");
 const { createMessage } = require("./FakeMessage");
 
@@ -17,7 +18,7 @@ async function main() {
 	const commandHandler = eventHandler.commandHandler;
 	commandHandler.cmdDebounceTime = 0;
 
-	const groupId = "123456789@g.us";
+	const groupId = `120363000000000099_${Date.now()}@g.us`;
 	const group = {
 		id: groupId,
 		prefix: "!",
@@ -91,6 +92,9 @@ async function main() {
 
 	console.log("\n[1] Testando inclusão de comandos personalizados em getCommandLists...");
 	const llmService = LLMService.getInstance();
+	const layaService = LayaService.getInstance();
+	const originalLayaEnabled = layaService.isEnabled.bind(layaService);
+	layaService.isEnabled = () => false;
 	let capturedPrompt = null;
 	const originalGetCompletion = llmService.getCompletion.bind(llmService);
 
@@ -233,6 +237,7 @@ async function main() {
 		);
 	} finally {
 		llmService.getCompletion = originalGetCompletion;
+		layaService.isEnabled = originalLayaEnabled;
 	}
 
 	console.log("\n🎉 TODOS OS TESTES DE COMANDO PERSONALIZADO NO LLM PASSARAM COM SUCESSO!");

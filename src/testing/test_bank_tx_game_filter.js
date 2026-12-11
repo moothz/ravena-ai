@@ -83,6 +83,7 @@ const GAME_BY_STORED_VALUE = {
 	bicho_refund: NO_GAME,
 	bonus: NO_GAME,
 	donor_bonus: NO_GAME,
+	hub_registration_bonus: NO_GAME,
 	market: NO_GAME
 };
 

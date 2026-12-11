@@ -42,6 +42,8 @@ const STORES = [
 	["msgranking", "ranking", "user_id", MOVE],
 	["pinto", "pinto_scores", "user_id", MOVE],
 	["pinto", "pinto_history", "user_id", MOVE],
+	["pinto", "xereca_scores", "user_id", MOVE],
+	["pinto", "xereca_history", "user_id", MOVE],
 	["roleta", "roleta_players", "user_id", MOVE],
 	["roleta", "roleta_history", "user_id", MOVE],
 	["slots", "slots_users", "user_id", MOVE],
@@ -72,7 +74,8 @@ const KEPT = {
 	"lists_v2.list_items": "item de lista compartilhada do grupo",
 	"cmd_usage.*": "estatística de uso de comandos",
 	"memory.*": "tratada à parte em eraseMemory/moveMemory",
-	"analytics.*": "painel da economia, em arquivo próprio e com retenção"
+	"analytics.*": "painel da economia, em arquivo próprio e com retenção",
+	"admin_audit.admin_audit_log": "auditoria de comandos de admin, com retenção própria de 60 dias"
 };
 
 const FORMS = (id) => {

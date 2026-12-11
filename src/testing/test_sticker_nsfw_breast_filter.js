@@ -1,5 +1,6 @@
 // O teste cobre o caminho que DISABLE_ACTIVITY=true desliga; não herda a variável do ambiente.
 process.env.DISABLE_ACTIVITY = "false";
+process.env.NSFW_PROVIDER = "nudenet";
 
 const assert = require("assert");
 const FakeBot = require("./FakeBot");
