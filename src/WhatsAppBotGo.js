@@ -194,6 +194,11 @@ class WhatsAppBotGo {
 		const userCacheTtlSec = parseInt(process.env.USER_CACHE_TTL_SEC, 10) || 60;
 		this.groupCache = new MemoryCache(groupCacheTtlSec * 1000, 500);
 		this.userCache = new MemoryCache(userCacheTtlSec * 1000, 5000);
+		// Disjuntor de /user/info por instância: após 429 rate-overlimit, pula rede por X ms
+		this.userInfoCircuitOpenUntil = 0;
+		this.userInfoCircuitCooldownMs =
+			parseInt(process.env.USER_INFO_RATE_LIMIT_COOLDOWN_MS, 10) || 60000;
+		this.userInfoNegativeCacheTtlMs = 60000;
 		// Cache de fallback de longa duração (12 horas) para metadados de grupos, usado APENAS quando a API falhar
 		this.groupFallbackCache = new MemoryCache(12 * 60 * 60 * 1000, 500);
 		// Failsafe de deduplicação de mensagens recebidas (webhook retries) e enviadas (checksum de saída)
@@ -4644,12 +4649,17 @@ class WhatsAppBotGo {
 			);
 			const groupName = groupDetails?.name ?? groupId;
 
+			// Pré-aquece participantes e remetente em um único lote de /user/info (evita rajadas 429)
+			await this.prefetchContactsDetails([...participants, groupData.Sender, groupData.SenderPN]);
+
+			// Resolve o responsável uma única vez fora do laço de participantes
+			const contactResp =
+				(groupData.Sender ? await this.getContactDetails(groupData.Sender) : null) ??
+				(groupData.SenderPN ? await this.getContactDetails(groupData.SenderPN) : null);
+
 			for (const participant of participants) {
 				// participant is JID string
 				const contact = await this.getContactDetails(participant);
-				const contactResp =
-					(await this.getContactDetails(groupData.Sender)) ??
-					(await this.getContactDetails(groupData.SenderPN));
 
 				let participantPhone = null;
 				if (participant && (participant.endsWith("@lid") || participant.includes("@lid"))) {
@@ -5293,6 +5303,176 @@ class WhatsAppBotGo {
 		return await this.cacheManager.getPushnameFromCache(id);
 	}
 
+	_isRateLimitError(err) {
+		if (!err) return false;
+		const status = err?.response?.status ?? err?.status;
+		if (status === 429) return true;
+		const payload =
+			typeof err?.response?.data === "string"
+				? err.response.data
+				: JSON.stringify(err?.response?.data || "");
+		const msg = `${err?.message || ""} ${payload}`.toLowerCase();
+		return msg.includes("429") || msg.includes("rate-overlimit") || msg.includes("rate limit");
+	}
+
+	_isUserInfoCircuitOpen() {
+		return Date.now() < (this.userInfoCircuitOpenUntil || 0);
+	}
+
+	_tripUserInfoCircuit() {
+		const now = Date.now();
+		const wasOpen = now < (this.userInfoCircuitOpenUntil || 0);
+		const cooldownMs = this.userInfoCircuitCooldownMs || 60000;
+		this.userInfoCircuitOpenUntil = now + cooldownMs;
+		if (!wasOpen) {
+			this.logger?.warn(
+				`[${this.id}] Disjuntor de /user/info aberto por ${Math.round(cooldownMs / 1000)}s após rate limit (429).`
+			);
+		}
+	}
+
+	_buildContactObject(id, prefetchedName, info = null) {
+		const isLid = id.endsWith("@lid");
+		const jidCom = isLid ? id : `${id.split("@")[0]}@s.whatsapp.net`;
+		return {
+			id: { _serialized: id },
+			number: isLid ? null : id.split("@")[0],
+			lid: info?.LID ?? (isLid ? id : null),
+			name: info?.VerifiedName ?? prefetchedName ?? id.split("@")[0],
+			picture: info?.PictureID,
+			block: async () => await this.setCttBlockStatus(id, "block"),
+			unblock: async () => await this.setCttBlockStatus(id, "unblock"),
+			getCommonGroups: async () => {
+				try {
+					const response = await this.apiClient.post(`/chat/commonGroups`, { jid: jidCom });
+					return response.data || [];
+				} catch (e) {
+					this.logger.error(`[getCommonGroups] Error fetching common groups for ${jidCom}`, e);
+					return [];
+				}
+			}
+		};
+	}
+
+	/**
+	 * Busca detalhes de múltiplos contatos em lote (um único POST /user/info por chunk),
+	 * populando o userCache e o cacheManager para evitar rajadas sequenciais.
+	 * @param {Array<string>} ids
+	 * @param {number} [chunkSize=50]
+	 * @returns {Promise<number>} Quantidade de contatos buscados via rede
+	 */
+	async prefetchContactsDetails(ids, chunkSize = 50) {
+		if (!Array.isArray(ids) || ids.length === 0) return 0;
+		if (this._isUserInfoCircuitOpen()) {
+			telemetry.setAttrs({ "ravena.whatsapp.user_info.circuit_open": true });
+			return 0;
+		}
+
+		// Mapeia numberToFetch -> lista de ids originais que pediram esse número
+		const toFetchMap = new Map();
+		for (const rawId of ids) {
+			if (!rawId || typeof rawId !== "string") continue;
+			const id = rawId.trim();
+			if (!id || id.endsWith("@g.us") || id.endsWith("@lid") || id === this.phoneNumber) continue;
+
+			const num = id.split("@")[0];
+			if (this.userCache && (this.userCache.get(id) || (num && this.userCache.get(num)))) {
+				continue;
+			}
+
+			let cacheName = null;
+			try {
+				const cacheObj = await this.fetchPushNameFromCache(id);
+				cacheName = cacheObj?.pushName ?? cacheObj;
+			} catch (e) {
+				// Ignore
+			}
+			if (cacheName) {
+				if (this.userCache) {
+					const cachedObj = this._buildContactObject(id, cacheName);
+					this.userCache.set(id, cachedObj);
+					if (cachedObj.number && cachedObj.number !== id) {
+						this.userCache.set(cachedObj.number, cachedObj);
+					}
+				}
+				continue;
+			}
+
+			const numberToFetch = id.includes("@") ? `${num}@s.whatsapp.net` : id;
+			if (!toFetchMap.has(numberToFetch)) {
+				toFetchMap.set(numberToFetch, new Set());
+			}
+			toFetchMap.get(numberToFetch).add(id);
+		}
+
+		const numbers = [...toFetchMap.keys()];
+		if (numbers.length === 0) return 0;
+
+		let fetchedCount = 0;
+		const negTtl = this.userInfoNegativeCacheTtlMs || 60000;
+
+		for (let i = 0; i < numbers.length; i += chunkSize) {
+			if (this._isUserInfoCircuitOpen()) break;
+			const chunk = numbers.slice(i, i + chunkSize);
+
+			try {
+				const infoResponse = await telemetry.withSpan(
+					"whatsapp user_info.batch",
+					{
+						attributes: {
+							"ravena.whatsapp.batch_size": chunk.length
+						}
+					},
+					() => this.apiClient.post("/user/info", { number: chunk })
+				);
+
+				const usersMap = infoResponse?.data?.Users || {};
+				fetchedCount += chunk.length;
+
+				for (const numberToFetch of chunk) {
+					const info = usersMap[numberToFetch] || null;
+					const origIds = toFetchMap.get(numberToFetch);
+					for (const origId of origIds) {
+						const contactObj = this._buildContactObject(origId, undefined, info);
+						if (info && this.cacheManager?.putPushnameInCache) {
+							this.cacheManager.putPushnameInCache({ id: origId, pushName: contactObj.name });
+							this.cacheManager.putPushnameInCache({
+								id: numberToFetch,
+								pushName: contactObj.name
+							});
+						}
+						if (this.userCache) {
+							this.userCache.set(origId, contactObj);
+							if (contactObj.number && contactObj.number !== origId) {
+								this.userCache.set(contactObj.number, contactObj);
+							}
+						}
+					}
+				}
+			} catch (e) {
+				if (this._isRateLimitError(e)) {
+					this._tripUserInfoCircuit();
+				}
+				// Negative cache temporário para evitar retentativas imediatas no mesmo lote
+				if (this.userCache) {
+					for (const numberToFetch of chunk) {
+						const origIds = toFetchMap.get(numberToFetch);
+						for (const origId of origIds) {
+							const fallbackObj = this._buildContactObject(origId);
+							this.userCache.set(origId, fallbackObj, negTtl);
+							if (fallbackObj.number && fallbackObj.number !== origId) {
+								this.userCache.set(fallbackObj.number, fallbackObj, negTtl);
+							}
+						}
+					}
+				}
+				break;
+			}
+		}
+
+		return fetchedCount;
+	}
+
 	async getContactDetails(id, prefetchedName, cacheDurationHours = 12) {
 		if (!id) return null;
 
@@ -5320,36 +5500,17 @@ class WhatsAppBotGo {
 			};
 		}
 
-		const now = Date.now();
-		const expirationMs = cacheDurationHours * 60 * 60 * 1000;
-
 		const isLid = id.endsWith("@lid");
-		const jidCom = isLid ? id : `${id.split("@")[0]}@s.whatsapp.net`;
+		const pureNum = id.split("@")[0];
 
 		if (this.userCache && !isLid) {
-			const cachedUser = this.userCache.get(id);
+			const cachedUser = this.userCache.get(id) || (pureNum ? this.userCache.get(pureNum) : null);
 			if (cachedUser) {
 				return cachedUser;
 			}
 		}
 
-		const returnData = {
-			id: { _serialized: id },
-			number: isLid ? null : id.split("@")[0],
-			lid: isLid ? id : null,
-			name: prefetchedName ?? id.split("@")[0],
-			block: async () => await this.setCttBlockStatus(id, "block"),
-			unblock: async () => await this.setCttBlockStatus(id, "unblock"),
-			getCommonGroups: async () => {
-				try {
-					const response = await this.apiClient.post(`/chat/commonGroups`, { jid: jidCom });
-					return response.data || [];
-				} catch (e) {
-					this.logger.error(`[getCommonGroups] Error fetching common groups for ${jidCom}`, e);
-					return [];
-				}
-			}
-		};
+		const returnData = this._buildContactObject(id, prefetchedName);
 
 		let cacheName;
 		try {
@@ -5360,39 +5521,45 @@ class WhatsAppBotGo {
 			// Ignore
 		}
 
+		let failedNetworkFetch = false;
+		const negTtl = this.userInfoNegativeCacheTtlMs || 60000;
+
 		try {
 			if (!cacheName && !isLid) {
-				// Não tem cache e não é LID
-				let numberToFetch = id;
-				if (numberToFetch.includes("@")) {
-					numberToFetch = numberToFetch.split("@")[0] + "@s.whatsapp.net";
-				}
-				const infoResponse = await this.apiClient.post("/user/info", { number: [numberToFetch] });
-				const info = infoResponse.data?.Users?.[numberToFetch];
-				// this.logger.debug(`[getContactDetails]`, { numberToFetch, userInfo: info.data ?? "" });
+				if (this._isUserInfoCircuitOpen()) {
+					telemetry.setAttrs({ "ravena.whatsapp.user_info.circuit_open": true });
+					failedNetworkFetch = true;
+				} else {
+					// Não tem cache e não é LID
+					let numberToFetch = id;
+					if (numberToFetch.includes("@")) {
+						numberToFetch = numberToFetch.split("@")[0] + "@s.whatsapp.net";
+					}
+					const infoResponse = await this.apiClient.post("/user/info", { number: [numberToFetch] });
+					const info = infoResponse.data?.Users?.[numberToFetch];
 
-				if (info) {
-					returnData.name = info.VerifiedName ?? returnData.name;
-					returnData.lid = info.LID;
-					returnData.picture = info.PictureID;
+					if (info) {
+						returnData.name = info.VerifiedName ?? returnData.name;
+						returnData.lid = info.LID;
+						returnData.picture = info.PictureID;
 
-					this.cacheManager.putPushnameInCache({ id, pushName: returnData.name });
-					this.cacheManager.putPushnameInCache({ id: numberToFetch, pushName: returnData.name });
+						this.cacheManager.putPushnameInCache({ id, pushName: returnData.name });
+						this.cacheManager.putPushnameInCache({ id: numberToFetch, pushName: returnData.name });
+					}
 				}
 			}
 		} catch (e) {
-			// Negative cache temporário (60s) para evitar bombardeio da API após falha/429
-			if (this.userCache) {
-				this.userCache.set(id, returnData, 60000);
+			failedNetworkFetch = true;
+			if (this._isRateLimitError(e)) {
+				this._tripUserInfoCircuit();
 			}
 		}
 
-		//this.logger.debug(`[getChatDetails] ${id}, ${prefetchedName}`, { returnData });
-
 		if (this.userCache) {
-			this.userCache.set(id, returnData);
+			const ttlOverride = failedNetworkFetch ? negTtl : undefined;
+			this.userCache.set(id, returnData, ttlOverride);
 			if (returnData.number && returnData.number !== id) {
-				this.userCache.set(returnData.number, returnData);
+				this.userCache.set(returnData.number, returnData, ttlOverride);
 			}
 		}
 
