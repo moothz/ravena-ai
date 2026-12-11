@@ -57,7 +57,7 @@ async function runTests() {
 							publicId: "u-1234-uuid",
 							token: "tok-abcd-5678",
 							url: "https://waifuletes.moothz.com/user/u-1234-uuid?token=tok-abcd-5678",
-							waifinderUrl: "https://waifuletes.moothz.com/catalogo?token=tok-abcd-5678",
+							waifinderUrl: "https://waifuletes.moothz.com/waifinder?token=tok-abcd-5678",
 							expiresIn: 1800
 						}
 					}
@@ -278,7 +278,7 @@ async function runTests() {
 		);
 		assert.ok(pvWaifinderMsg, "Mensagem no PV deve ter sido enviada");
 		assert.ok(
-			pvWaifinderMsg.content.includes("https://waifuletes.moothz.com/catalogo?token=tok-abcd-5678"),
+			pvWaifinderMsg.content.includes("https://waifuletes.moothz.com/waifinder?token=tok-abcd-5678"),
 			"Mensagem de PV deve conter a URL do Waifinder com o token"
 		);
 		assert.ok(
@@ -313,7 +313,7 @@ async function runTests() {
 		assert.strictEqual(capturedTinder.length, 1);
 		assert.ok(
 			capturedTinder[0].content.includes(
-				"https://waifuletes.moothz.com/catalogo?token=tok-abcd-5678"
+				"https://waifuletes.moothz.com/waifinder?token=tok-abcd-5678"
 			),
 			"Alias !mu-tinder deve gerar o mesmo link do Waifinder"
 		);

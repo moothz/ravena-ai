@@ -8625,7 +8625,7 @@ async function waifinderWeb(bot, message) {
 		const token = session.token;
 		const waifinderUrl = formatWebUrl(
 			session.waifinderUrl,
-			token ? `/catalogo?token=${token}` : "/catalogo"
+			token ? `/waifinder?token=${token}` : "/waifinder"
 		);
 
 		let pvText = `✨ *Waifinder — Descoberta de Waifus* ✨\n\n`;

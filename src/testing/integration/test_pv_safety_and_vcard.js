@@ -362,7 +362,7 @@ async function runTests() {
 					publicId: "u-test-1234",
 					token: "tok-test-5678",
 					url: "https://waifuletes.moothz.com/user/u-test-1234?token=tok-test-5678",
-					waifinderUrl: "https://waifuletes.moothz.com/catalogo?token=tok-test-5678",
+					waifinderUrl: "https://waifuletes.moothz.com/waifinder?token=tok-test-5678",
 					expiresIn: 1800
 				}
 			}
