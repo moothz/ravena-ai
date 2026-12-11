@@ -25,6 +25,8 @@ import {
 	preserveFocus,
 	serviceKind,
 	serviceEntries,
+	ignoredSets,
+	isBotIgnored,
 	isEventActive,
 	isEventUpcoming,
 	llmFailing,
@@ -92,9 +94,14 @@ function needsCard(p) {
 }
 
 function stateTiles(p, extra) {
-	const bots = Array.isArray(p.bots) ? p.bots.filter((b) => b.enabled !== false) : [];
+	const ign = ignoredSets(p.ignored);
+	const allBots = Array.isArray(p.bots) ? p.bots.filter((b) => b.enabled !== false) : [];
+	const bots = allBots.filter((b) => !isBotIgnored(b, ign.instances));
+	const ignBots = allBots.length - bots.length;
 	const on = bots.filter((b) => b.connected).length;
-	const services = serviceEntries(p.services).map(([, v]) => v);
+	const allServices = serviceEntries(p.services);
+	const services = allServices.filter(([k]) => !ign.services.has(k)).map(([, v]) => v);
+	const ignSvcs = allServices.length - services.length;
 	const svcDown = services.filter((v) => serviceKind(v) === "down").length;
 	const svcBackup = services.filter((v) => serviceKind(v) === "backup").length;
 	const svcUnknown = services.filter((v) => serviceKind(v) === "unknown").length;
@@ -105,11 +112,30 @@ function stateTiles(p, extra) {
 	const bank = extra.bank && extra.bank.data;
 	const econ = econHealth(p.econ);
 
+	const botsDetail = [
+		bots.length - on ? `${fmt(bots.length - on)} fora do ar` : "todas conectadas",
+		ignBots ? plural(ignBots, "ignorada", "ignoradas") : null
+	]
+		.filter(Boolean)
+		.join(" · ");
+	const svcDetail = [
+		svcDown
+			? `${fmt(svcDown)} fora do ar`
+			: svcBackup
+				? `${fmt(svcBackup)} na reserva`
+				: svcUnknown
+					? `no ar · ${fmt(svcUnknown)} sem dado`
+					: "todos no ar",
+		ignSvcs ? plural(ignSvcs, "ignorado", "ignorados") : null
+	]
+		.filter(Boolean)
+		.join(" · ");
+
 	return tiles([
 		{
 			label: "Instâncias",
 			value: `${fmt(on)} de ${fmt(bots.length)}`,
-			detail: bots.length - on ? `${fmt(bots.length - on)} fora do ar` : "todas conectadas",
+			detail: botsDetail,
 			attention: bots.length - on > 0,
 			href: "#/instancias",
 			error: p.botsError
@@ -117,13 +143,7 @@ function stateTiles(p, extra) {
 		{
 			label: "Serviços",
 			value: `${fmt(services.length - svcDown - svcUnknown)} de ${fmt(services.length)}`,
-			detail: svcDown
-				? `${fmt(svcDown)} fora do ar`
-				: svcBackup
-					? `${fmt(svcBackup)} na reserva`
-					: svcUnknown
-						? `no ar · ${fmt(svcUnknown)} sem dado`
-						: "todos no ar",
+			detail: svcDetail,
 			attention: svcDown + svcBackup > 0,
 			href: "#/provedores",
 			error: p.servicesError

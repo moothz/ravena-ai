@@ -207,7 +207,29 @@ async function runTests() {
 	assert.strictEqual(lib.serviceEntries({ ...eight, f5tts: "up" }).length, 8, "diferentes: dois");
 	assert.strictEqual(lib.serviceEntries({ f5tts: "up" }).length, 1, "f5tts sozinho fica");
 	assert.deepStrictEqual(lib.serviceEntries(null), []);
-	console.log("✓ deriveNeeds e countActionable.");
+
+	// Itens ignorados (serviços e instâncias) não entram em "Precisa de você"
+	const withIgnored = lib.deriveNeeds({
+		now,
+		bots: [
+			{ nome: "bot-ok", connected: true },
+			{ nome: "bot-ign", nomeExibir: "Bot Ignorado", connected: false, isLive: false },
+			{ nome: "bot-real", nomeExibir: "Bot Real", connected: false, isLive: true }
+		],
+		services: { sdwebui: "down", nudenet: "down", llm: "down", whisper: "online" },
+		ignored: { services: ["sdwebui", "nudenet"], instances: ["bot-ign"] }
+	});
+	assert.deepStrictEqual(
+		withIgnored.map((n) => n.title),
+		["Bot Real desconectada", "LLM fora do ar"],
+		"serviços e instâncias ignorados ficam fora de 'Precisa de você'"
+	);
+	assert.strictEqual(lib.countActionable(withIgnored), 2);
+	assert.strictEqual(lib.isBotIgnored({ nome: "bot-ign" }, { instances: ["bot-ign"] }), true);
+	assert.strictEqual(lib.isBotIgnored({ nome: "bot-real" }, { instances: ["bot-ign"] }), false);
+	assert.strictEqual(lib.isServiceIgnored("sdwebui", { services: ["sdwebui"] }), true);
+	assert.strictEqual(lib.isServiceIgnored("llm", { services: ["sdwebui"] }), false);
+	console.log("✓ deriveNeeds e countActionable (incluindo itens ignorados).");
 
 	await testLinks();
 }

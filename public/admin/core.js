@@ -1407,3 +1407,23 @@ export function themeSwitch() {
 		)
 	);
 }
+
+/* ── Itens ignorados (serviços/seções e instâncias) ────────────── */
+
+/** Lê a lista de serviços e instâncias ignorados nos avisos do /admin. */
+export async function loadIgnored(fresh = false) {
+	try {
+		const r = await api("/api/admin/ignored", { fresh });
+		return {
+			services: Array.isArray(r?.services) ? r.services : [],
+			instances: Array.isArray(r?.instances) ? r.instances : []
+		};
+	} catch {
+		return { services: [], instances: [] };
+	}
+}
+
+/** Marca ou desmarca um serviço ou instância como ignorado nos avisos do /admin. */
+export async function toggleIgnored(kind, id, ignored) {
+	return send("POST", "/api/admin/ignored/toggle", { kind, id, ignored: Boolean(ignored) });
+}

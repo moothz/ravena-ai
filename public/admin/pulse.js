@@ -36,15 +36,25 @@ export async function loadPulse({ fresh = false } = {}) {
 		econ: api("/api/economy/admin/status", o),
 		possible: api("/api/economy/admin/annotations?possiveis=1", o).then((r) =>
 			r && Array.isArray(r.annotations) ? r.annotations : []
+		),
+		ignored: api("/api/admin/ignored", o).then((r) =>
+			r && typeof r === "object"
+				? {
+						services: Array.isArray(r.services) ? r.services : [],
+						instances: Array.isArray(r.instances) ? r.instances : []
+					}
+				: { services: [], instances: [] }
 		)
 	});
+	const ignored = d.ignored || { services: [], instances: [] };
 	const needs = deriveNeeds({
 		bots: d.bots,
 		services: d.services,
 		llm: d.llm,
 		econ: d.econ,
 		possible: d.possible,
+		ignored,
 		grafana: (name, params) => grafanaLink(name, params)
 	});
-	return { ...d, needs, actionable: countActionable(needs), at: Date.now() };
+	return { ...d, ignored, needs, actionable: countActionable(needs), at: Date.now() };
 }

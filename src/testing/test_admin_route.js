@@ -8,9 +8,13 @@ process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const express = require("express");
 const { registerIndexRoutes, LEGACY_ADMIN_REDIRECTS } = require("../BotAPI/routes/indexRoutes");
 const { registerAdminRoutes, buildAdminLinks } = require("../BotAPI/routes/adminRoutes");
+const { AdminIgnoredStore } = require("../services/AdminIgnoredStore");
 
 const LINK_ENV = [
 	"ADMIN_GRAFANA_URL",
@@ -22,6 +26,7 @@ const LINK_ENV = [
 async function runTests() {
 	console.log("=== Teste da rota /admin ===");
 	const app = express();
+	app.use(express.json());
 	// Autenticação de mentira: só passa com o cabeçalho X-Test-Admin.
 	const authenticateBasic = (req, res, next) => {
 		if (req.headers["x-test-admin"] === "1") return next();
@@ -39,8 +44,10 @@ async function runTests() {
 		database: {},
 		serviceProviderService: {}
 	};
+	const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ravena-admin-ign-"));
+	const ignoredStore = new AdminIgnoredStore({ file: path.join(tmpDir, "admin-ignored.json") });
 	registerIndexRoutes(api);
-	registerAdminRoutes(api);
+	registerAdminRoutes(api, { ignoredStore });
 
 	const server = await new Promise((resolve) => {
 		const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -282,8 +289,64 @@ async function runTests() {
 			assert.strictEqual(res.status, 200, `${legacy} continua no ar`);
 		}
 		console.log("✓ Telas antigas continuam respondendo.");
+
+		// GET /api/admin/ignored e POST /api/admin/ignored/toggle
+		const ignAnon = await fetch(`${baseUrl}/api/admin/ignored`);
+		assert.strictEqual(ignAnon.status, 401, "/api/admin/ignored exige admin");
+
+		const ignEmpty = await (
+			await fetch(`${baseUrl}/api/admin/ignored`, { headers: { "X-Test-Admin": "1" } })
+		).json();
+		assert.deepStrictEqual(ignEmpty, { status: "ok", services: [], instances: [] });
+
+		const postHeaders = {
+			"X-Test-Admin": "1",
+			"Content-Type": "application/json",
+			Origin: baseUrl
+		};
+		const addSvc = await (
+			await fetch(`${baseUrl}/api/admin/ignored/toggle`, {
+				method: "POST",
+				headers: postHeaders,
+				body: JSON.stringify({ kind: "service", id: "sdwebui", ignored: true })
+			})
+		).json();
+		assert.deepStrictEqual(addSvc, { status: "ok", services: ["sdwebui"], instances: [] });
+
+		const addInst = await (
+			await fetch(`${baseUrl}/api/admin/ignored/toggle`, {
+				method: "POST",
+				headers: postHeaders,
+				body: JSON.stringify({ kind: "instance", id: "rav-teste", ignored: true })
+			})
+		).json();
+		assert.deepStrictEqual(addInst, {
+			status: "ok",
+			services: ["sdwebui"],
+			instances: ["rav-teste"]
+		});
+
+		const rmSvc = await (
+			await fetch(`${baseUrl}/api/admin/ignored/toggle`, {
+				method: "POST",
+				headers: postHeaders,
+				body: JSON.stringify({ kind: "service", id: "sdwebui", ignored: false })
+			})
+		).json();
+		assert.deepStrictEqual(rmSvc, { status: "ok", services: [], instances: ["rav-teste"] });
+
+		const badKind = await fetch(`${baseUrl}/api/admin/ignored/toggle`, {
+			method: "POST",
+			headers: postHeaders,
+			body: JSON.stringify({ kind: "outro", id: "x", ignored: true })
+		});
+		assert.strictEqual(badKind.status, 400, "tipo inválido responde 400");
+		console.log(
+			"✓ /api/admin/ignored e /api/admin/ignored/toggle (leitura, gravação e validação)."
+		);
 	} finally {
 		await new Promise((resolve) => server.close(resolve));
+		fs.rmSync(tmpDir, { recursive: true, force: true });
 	}
 }
 

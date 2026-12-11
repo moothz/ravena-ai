@@ -25,7 +25,11 @@ import {
 	fmt2,
 	plural,
 	relTime,
-	buildHash
+	buildHash,
+	ignoredSets,
+	isBotIgnored,
+	loadIgnored,
+	toggleIgnored
 } from "../../core.js";
 import {
 	FILTERS,
@@ -35,7 +39,8 @@ import {
 	platformOf,
 	filterBots,
 	summarize,
-	isEnabled
+	isEnabled,
+	isOnline
 } from "./modelo.js";
 import {
 	loadBots,
@@ -81,8 +86,9 @@ function detailLine(b) {
 	return parts.join(" · ");
 }
 
-function badges(b) {
+function badges(b, ignored = false) {
 	return [
+		ignored ? pill("ignorada") : null,
 		b.privado ? pill("privada") : null,
 		b.vip ? pill("VIP") : null,
 		b.comunitario ? pill("comunitária") : null,
@@ -94,8 +100,9 @@ function badges(b) {
 /** Último resultado de ação por instância (sobrevive ao redesenho da lista). */
 const rowMsgs = new Map();
 
-function instRow(b, ctx) {
+function instRow(b, ctx, ignSet) {
 	const st = botState(b);
+	const ignored = isBotIgnored(b, ignSet);
 	const name = b.nomeExibir || b.nome;
 	const busyBtn = (text, cls = "") => h("button", { type: "button", class: `btn ${cls}`, text });
 	const msgEl = h("p", { class: "inst-row-msg", role: "status", "aria-live": "polite" });
@@ -177,7 +184,29 @@ function instRow(b, ctx) {
 			})
 		);
 	}
+	const ignBtn = busyBtn(ignored ? "Reativar avisos" : "Ignorar", "btn-quiet");
+	ignBtn.dataset.key = `ign-${b.nome}`;
+	ignBtn.setAttribute(
+		"aria-label",
+		ignored ? `Reativar avisos de ${name}` : `Ignorar avisos de ${name}`
+	);
+	ignBtn.addEventListener(
+		"click",
+		run(async () => {
+			ignBtn.disabled = true;
+			try {
+				await toggleIgnored("instance", b.nome, !ignored);
+				toast(ignored ? `Avisos reativados para ${name}` : `${name} ignorada nos avisos`, {
+					kind: "ok"
+				});
+				ctx.refresh();
+			} finally {
+				ignBtn.disabled = false;
+			}
+		})
+	);
 	acts.append(
+		ignBtn,
 		h("a", {
 			class: "btn btn-quiet",
 			href: buildHash("logs", [b.nome]),
@@ -188,8 +217,8 @@ function instRow(b, ctx) {
 
 	return h(
 		"div",
-		{ class: "inst-row", "data-state": st.lamp },
-		lamp(st.lamp),
+		{ class: ignored ? "inst-row is-ignored" : "inst-row", "data-state": st.lamp },
+		lamp(ignored ? "off" : st.lamp),
 		h(
 			"div",
 			{ class: "inst-main" },
@@ -204,8 +233,8 @@ function instRow(b, ctx) {
 				b.nomeExibir && b.nomeExibir !== b.nome
 					? h("span", { class: "mono faint inst-id", text: b.nome })
 					: null,
-				lamp(st.lamp, st.word),
-				badges(b)
+				lamp(ignored ? "off" : st.lamp, st.word),
+				badges(b, ignored)
 			),
 			h("div", { class: "inst-sub", text: detailLine(b) }),
 			msgEl
@@ -292,8 +321,9 @@ export async function renderLista(root, ctx) {
 	);
 
 	let bots;
+	let ignored;
 	try {
-		bots = await loadBots();
+		[bots, ignored] = await Promise.all([loadBots(), loadIgnored()]);
 	} catch (err) {
 		root.append(
 			errorNotice(err, "as instâncias"),
@@ -369,15 +399,25 @@ export async function renderLista(root, ctx) {
 		);
 	}
 
-	function draw(list) {
+	function draw(list, ign) {
+		const ignSet = ignoredSets(ign).instances;
 		const s = summarize(list);
-		const down = s.enabled - s.online;
+		const down = list.filter(
+			(b) => isEnabled(b) && !isOnline(b) && !isBotIgnored(b, ignSet)
+		).length;
+		const ignCount = list.filter((b) => isBotIgnored(b, ignSet)).length;
 		sumBox.replaceChildren(
 			tiles([
 				{
 					label: "Instâncias",
 					value: fmt(s.total),
-					detail: `${plural(s.enabled, "ativa", "ativas")} · ${plural(s.disabled, "desativada", "desativadas")}`
+					detail: [
+						plural(s.enabled, "ativa", "ativas"),
+						plural(s.disabled, "desativada", "desativadas"),
+						ignCount ? plural(ignCount, "ignorada", "ignoradas") : null
+					]
+						.filter(Boolean)
+						.join(" · ")
 				},
 				{
 					label: "Online",
@@ -400,7 +440,7 @@ export async function renderLista(root, ctx) {
 						body: h(
 							"div",
 							{ class: "inst-rows" },
-							shown.map((b) => instRow(b, ctx))
+							shown.map((b) => instRow(b, ctx, ignSet))
 						)
 					})
 				: card({
@@ -422,12 +462,12 @@ export async function renderLista(root, ctx) {
 		listBox,
 		note(
 			"Desativar e Reativar gravam o campo enabled no bots.json, valendo na hora. ",
-			"Não há desativação por tempo: o servidor não tem esse recurso. Catálogo de comandos: ",
+			"Ignorar apenas silencia a instância dos avisos e contadores do painel. Catálogo de comandos: ",
 			h("a", { href: "/cmd", target: "_blank", rel: "noopener", text: "/cmd ↗" }),
 			"."
 		)
 	);
-	draw(bots);
+	draw(bots, ignored);
 
 	const onDirty = () => drawPending();
 	window.addEventListener("instancias:dirty", onDirty);
@@ -435,10 +475,10 @@ export async function renderLista(root, ctx) {
 	const stop = poll(async () => {
 		if (isEditing(root)) return;
 		try {
-			const fresh = await loadBots(true);
+			const [fresh, freshIgn] = await Promise.all([loadBots(true), loadIgnored(true)]);
 			// A confirmação pode ter aberto enquanto a leitura estava em voo.
 			if (ctx.signal.aborted || isEditing(root)) return;
-			await preserveFocus(root, () => draw(fresh));
+			await preserveFocus(root, () => draw(fresh, freshIgn));
 		} catch {
 			/* a próxima volta tenta de novo; o erro aparece no Atualizar */
 		}

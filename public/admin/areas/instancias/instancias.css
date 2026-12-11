@@ -67,6 +67,10 @@
 	background: var(--hover);
 }
 
+.inst-row.is-ignored {
+	opacity: 0.65;
+}
+
 .inst-row:focus-within:has(.inst-link:focus-visible) {
 	outline: 2px solid var(--focus);
 	outline-offset: -2px;

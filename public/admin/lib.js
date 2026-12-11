@@ -283,21 +283,47 @@ export function econGrafana(source, dtab) {
 	return { dtab, "var-moedas": coin || undefined };
 }
 
+/** Normaliza o objeto de itens ignorados ({ services: Set, instances: Set }). */
+export function ignoredSets(ignored) {
+	return {
+		services: new Set(Array.isArray(ignored?.services) ? ignored.services : []),
+		instances: new Set(Array.isArray(ignored?.instances) ? ignored.instances : [])
+	};
+}
+
+/** Verifica se uma instância (bot) está na lista de ignoradas. */
+export function isBotIgnored(bot, ignored) {
+	if (!bot || !ignored) return false;
+	const set = ignored instanceof Set ? ignored : ignoredSets(ignored).instances;
+	return Boolean((bot.nome && set.has(bot.nome)) || (bot.id && set.has(bot.id)));
+}
+
+/** Verifica se um serviço/seção está na lista de ignorados. */
+export function isServiceIgnored(key, ignored) {
+	if (!key || !ignored) return false;
+	const set = ignored instanceof Set ? ignored : ignoredSets(ignored).services;
+	return set.has(key);
+}
+
 /**
  * Lista do "Precisa de você" a partir das leituras do painel. Cada item:
  * { state: "down"|"attention"|"off", title, detail?, href (rota interna), where (nome da área),
  *   external?: { href, label } (atalho para outro painel) }.
  * Só "down" e "attention" contam como "precisam de você"; "off" (sem dado, pausado) aparece
- * no fim, sem contar.
+ * no fim, sem contar. Itens em `ignored` ({ services, instances }) não geram avisos.
  * @param {{ bots?: Array, services?: Object, llm?: Object, econ?: Object, possible?: Array,
+ *   ignored?: { services?: string[], instances?: string[] },
  *   grafana?: (name: string, params?: Object) => string|null, now?: number }} d
  */
 export function deriveNeeds(d = {}) {
 	const needs = [];
 	const now = d.now || Date.now();
 	const grafana = typeof d.grafana === "function" ? d.grafana : () => null;
+	const ign = ignoredSets(d.ignored);
 
-	const bots = Array.isArray(d.bots) ? d.bots.filter((b) => b && b.enabled !== false) : [];
+	const bots = Array.isArray(d.bots)
+		? d.bots.filter((b) => b && b.enabled !== false && !isBotIgnored(b, ign.instances))
+		: [];
 	for (const b of bots.filter((x) => !x.connected)) {
 		needs.push({
 			state: b.isLive ? "attention" : "down",
@@ -308,7 +334,7 @@ export function deriveNeeds(d = {}) {
 		});
 	}
 
-	const services = serviceEntries(d.services);
+	const services = serviceEntries(d.services).filter(([k]) => !ign.services.has(k));
 	const svcName = ([k]) => SERVICE_NAMES[k] || k;
 	const svcDown = services.filter(([, v]) => serviceKind(v) === "down");
 	const svcBackup = services.filter(([, v]) => serviceKind(v) === "backup");

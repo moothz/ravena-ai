@@ -31,7 +31,8 @@ import {
 	SERVICE_NAMES,
 	buildHash,
 	loadAreaCss,
-	serviceEntries
+	serviceEntries,
+	ignoredSets
 } from "../core.js";
 import { renderGestao } from "./provedores/gestao.js";
 import {
@@ -252,7 +253,8 @@ export default {
 	title: "Provedores de IA",
 	desc: "Estado dos serviços, cadastro e prioridade dos provedores, fila do LLM e uso de IA.",
 	summary(p) {
-		const services = serviceEntries(p.services);
+		const ign = ignoredSets(p.ignored);
+		const services = serviceEntries(p.services).filter(([k]) => !ign.services.has(k));
 		const down = services.filter(([, v]) => statusOf(v) === "down");
 		const backup = services.filter(([, v]) => statusOf(v) === "backup");
 		const failing = llmFailing(p.llm);
@@ -279,7 +281,7 @@ export default {
 		};
 	},
 	async render(root, ctx) {
-		loadAreaCss("provedores", "/admin/areas/provedores.css?v=1");
+		loadAreaCss("provedores", "/admin/areas/provedores.css?v=2");
 		const tab = tabOf(ctx);
 		ctx.head.append(
 			h(

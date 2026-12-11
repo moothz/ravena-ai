@@ -4,8 +4,8 @@
  * Um único lugar para cores, fontes, tamanhos e cantos. Os componentes (admin.css) só
  * leem var(--…); nenhuma cor é escrita fora deste arquivo.
  *
- * Inspirado no tema "Instrument" do Ara (painel de instrumentos: plano, quase neutro,
- * âmbar só para "precisa de você") e no "Paper" para o claro (o mesmo painel impresso).
+ * Paleta oficial da Ravena (roxo/violeta profundo no escuro, inspirado no !g-painel e site,
+ * e lavanda suave no claro).
  *
  * Cada cor é declarada uma vez com light-dark(claro, escuro). Quem escolhe o lado é o
  * color-scheme do <html>:
@@ -17,41 +17,41 @@
 	color-scheme: light dark;
 
 	/* Superfícies, do quadro da janela ao que fica acima de um painel. */
-	--chrome: light-dark(#e8e3d7, #0f0f0e);
-	--work: light-dark(#f8f5ee, #151514);
-	--panel: light-dark(#f0ece2, #1c1c1a);
-	--raised: light-dark(#fbf9f4, #232321);
-	--hover: light-dark(#e2dccd, #2c2c29);
+	--chrome: light-dark(#e6e0f5, #090617);
+	--work: light-dark(#f6f4fc, #0e0922);
+	--panel: light-dark(#ede8f8, #160f33);
+	--raised: light-dark(#fbfaff, #1f1647);
+	--hover: light-dark(#dfd7f2, #2a1f5c);
 
 	/* Linhas decorativas entre superfícies (não precisam de 3:1). */
-	--hairline: light-dark(rgba(52, 44, 30, 0.14), rgba(255, 255, 255, 0.08));
-	--hairline-strong: light-dark(rgba(52, 44, 30, 0.26), rgba(255, 255, 255, 0.14));
+	--hairline: light-dark(rgba(62, 14, 167, 0.13), rgba(155, 140, 235, 0.16));
+	--hairline-strong: light-dark(rgba(62, 14, 167, 0.25), rgba(155, 140, 235, 0.3));
 	/* Borda de controle (botão, campo, aba selecionada): pelo menos 3:1 contra work e panel. */
-	--control-border: light-dark(#857d70, #6e6b64);
+	--control-border: light-dark(#7c6fa6, #6e63a8);
 
 	/* Texto. */
-	--fg: light-dark(#24211c, #e6e4df);
-	--muted: light-dark(#57524a, #a8a59d);
-	--faint: light-dark(#605a50, #96938b);
-	--on-fg: light-dark(#f8f5ee, #151514); /* texto sobre um fundo var(--fg) */
+	--fg: light-dark(#1b1433, #eceaf7);
+	--muted: light-dark(#4e456e, #aba7c7);
+	--faint: light-dark(#5f5680, #8e89ae);
+	--on-fg: light-dark(#f6f4fc, #0e0922); /* texto sobre um fundo var(--fg) */
 
-	/* Estados: precisa de você (âmbar), falha, tudo certo. */
-	--attention: light-dark(#825200, #e3ad4f);
+	/* Estados: precisa de você (violeta/roxo), falha, tudo certo. */
+	--attention: light-dark(#6d28d9, #c084fc);
 	--attention-bg: light-dark(
-		rgba(130, 82, 0, 0.1),
-		rgba(227, 173, 79, 0.12)
+		rgba(109, 40, 217, 0.1),
+		rgba(168, 85, 247, 0.16)
 	); /* fundo de pílula/aviso */
-	--destructive: light-dark(#b02a20, #ff7a7a);
-	--ok: light-dark(#3b6620, #93b97f);
+	--destructive: light-dark(#b91c1c, #ff7a8a);
+	--ok: light-dark(#15803d, #5cd68d);
 
 	/* Letra dos "outros painéis" na página Mais: G Grafana, W Waifuletes, J Jardim. */
-	--panel-grafana: light-dark(#a0520f, #f0a35e);
-	--panel-waifuletes: light-dark(#8a3d62, #e08ab8);
-	--panel-jardim: light-dark(#3b6620, #93b97f);
+	--panel-grafana: light-dark(#7c3aed, #a78bfa);
+	--panel-waifuletes: light-dark(#9d174d, #f472b6);
+	--panel-jardim: light-dark(#15803d, #5cd68d);
 
-	/* Seleção neutra (nunca âmbar) e foco. */
-	--selected: var(--fg);
-	--focus: var(--fg);
+	/* Seleção e foco em violeta da paleta da Ravena. */
+	--selected: light-dark(#6d28d9, #a78bfa);
+	--focus: light-dark(#6d28d9, #c084fc);
 
 	/* Cantos: controles quase retos, linhas e abas levemente arredondadas. */
 	--radius-control: 0.125rem;
@@ -63,18 +63,32 @@
 	--font-mono:
 		"IBM Plex Mono", "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, "DejaVu Sans Mono",
 		monospace;
-	--text-xs: 0.6875rem; /* 11px: rótulos mono em caixa alta, números pequenos */
-	--text-sm: 0.75rem; /* 12px: detalhes */
-	--text-md: 0.8125rem; /* 13px: texto */
-	--text-base: 0.9375rem; /* 15px: título de linha (rowItem) */
-	--text-lg: 1.125rem; /* 18px: título da área */
-	--text-xl: 1.25rem; /* 20px: número de um bloco */
+	--text-xs: 0.75rem; /* 12px: rótulos mono em caixa alta, números pequenos */
+	--text-sm: 0.8125rem; /* 13px: detalhes */
+	--text-md: 0.875rem; /* 14px: texto */
+	--text-base: 0.96875rem; /* 15.5px: título de linha (rowItem) */
+	--text-lg: 1.1875rem; /* 19px: título da área */
+	--text-xl: 1.3125rem; /* 21px: número de um bloco */
 
 	/* Alturas. */
-	--topbar-h: 2.75rem;
-	--control-h: 1.75rem;
+	--topbar-h: 2.875rem;
+	--control-h: 1.875rem;
 	--touch-min: 2.75rem; /* alvo mínimo de toque no celular (44px, WCAG 2.5.5 / Apple HIG) */
 	--bottombar-h: 3.5rem; /* barra inferior do celular, sem a área segura */
+}
+
+/* Desktop: fontes e controles levemente maiores para leitura confortável. */
+@media (min-width: 48rem) {
+	:root {
+		--text-xs: 0.75rem; /* 12px */
+		--text-sm: 0.875rem; /* 14px */
+		--text-md: 0.9375rem; /* 15px */
+		--text-base: 1.0625rem; /* 17px */
+		--text-lg: 1.25rem; /* 20px */
+		--text-xl: 1.4375rem; /* 23px */
+		--topbar-h: 3rem;
+		--control-h: 2rem;
+	}
 }
 
 :root[data-theme="light"] {

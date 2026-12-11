@@ -30,10 +30,14 @@ import {
 	preserveFocus,
 	buildHash,
 	fmt,
-	SERVICE_NAMES
+	SERVICE_NAMES,
+	ignoredSets,
+	loadIgnored,
+	toggleIgnored
 } from "../../core.js";
 import {
 	categoriesOf,
+	CATEGORY_SERVICE,
 	providerStates,
 	categorySummary,
 	describeProvider,
@@ -53,13 +57,14 @@ import {
 const CONFIG = "/api/service-providers";
 const HOME = "#/provedores";
 
-/** Lê a config, o estado dos serviços e a fila. */
+/** Lê a config, o estado dos serviços, a fila e os itens ignorados. */
 async function load(fresh = false) {
 	const o = { fresh };
 	return settle({
 		config: api(CONFIG, o),
 		services: api("/api/services/status", o),
 		queue: api("/api/llm/queue", o).then((r) => (r && r.queues) || {}),
+		ignored: loadIgnored(fresh),
 		at: Promise.resolve(Date.now())
 	});
 }
@@ -132,37 +137,48 @@ const SVC_STATE = {
 	unknown: { state: "off", word: "sem dado" }
 };
 
-function servicesCard(services, err) {
+function servicesCard(ctx, services, err, ignSet) {
 	if (err) return card({ title: "Serviços", body: errorNotice(err, "o estado dos serviços") });
-	const list = serviceRows(services, SERVICE_NAMES);
-	const down = list.filter((s) => s.status === "down").length;
-	const backup = list.filter((s) => s.status === "backup").length;
+	const rawList = serviceRows(services, SERVICE_NAMES);
+	const list = [...rawList].sort((a, b) => Number(ignSet.has(a.key)) - Number(ignSet.has(b.key)));
+	const activeList = list.filter((s) => !ignSet.has(s.key));
+	const down = activeList.filter((s) => s.status === "down").length;
+	const backup = activeList.filter((s) => s.status === "backup").length;
 	const badge = down
 		? pill(`${fmt(down)} fora do ar`, "bad")
 		: backup
 			? pill(`${fmt(backup)} na reserva`, "att")
-			: list.length
+			: activeList.length
 				? pill("todos no ar", "ok")
-				: null;
+				: list.length
+					? pill("todos ignorados", "")
+					: null;
 	const items = list.map((s) => {
-		const st = SVC_STATE[s.status];
+		const isIgn = ignSet.has(s.key);
+		const st = isIgn ? { state: "off", word: "ignorado" } : SVC_STATE[s.status];
 		const detail = [];
-		if (s.model && s.model !== "Nenhum") detail.push(`atendendo: ${s.model}`);
-		if (s.resetSeconds) detail.push(`volta ao principal em ${fmt(s.resetSeconds)} s`);
-		if (s.status === "backup" && !s.model)
-			detail.push("o principal não respondeu; um reserva atende");
-		if (s.status === "down") {
-			detail.push(
-				s.category
-					? "nenhum provedor respondeu na última verificação"
-					: "não respondeu na última verificação"
-			);
+		if (isIgn) {
+			detail.push("oculto dos avisos e contadores");
+		} else {
+			if (s.model && s.model !== "Nenhum") detail.push(`atendendo: ${s.model}`);
+			if (s.resetSeconds) detail.push(`volta ao principal em ${fmt(s.resetSeconds)} s`);
+			if (s.status === "backup" && !s.model)
+				detail.push("o principal não respondeu; um reserva atende");
+			if (s.status === "down") {
+				detail.push(
+					s.category
+						? "nenhum provedor respondeu na última verificação"
+						: "não respondeu na última verificação"
+				);
+			}
 		}
 		const href =
 			s.key === "whatsgoapi" ? "#/instancias" : s.category ? `${HOME}?grupo=${s.category}` : null;
 		const sub = h(
 			"span",
-			{ class: `rw-sub${s.status === "down" ? " bad" : s.status === "backup" ? " att" : ""}` },
+			{
+				class: `rw-sub${!isIgn && s.status === "down" ? " bad" : !isIgn && s.status === "backup" ? " att" : ""}`
+			},
 			h("span", { class: "state-word", "data-state": st.state, text: st.word }),
 			detail.length ? ` · ${detail.join(" · ")}` : null
 		);
@@ -172,15 +188,39 @@ function servicesCard(services, err) {
 			h("span", { class: "lamp", "data-state": st.state, "aria-hidden": "true" })
 		);
 		const tx = h("span", { class: "tx" }, h("b", { text: s.name }), sub);
-		if (!href) {
-			return h("div", { class: "prov-svc-static", "data-state": st.state }, ic, tx);
-		}
+		const mainEl = href
+			? h(
+					"a",
+					{ class: "prov-svc-main", href, "data-key": `svc-${s.key}` },
+					ic,
+					tx,
+					h("span", { class: "chev", "aria-hidden": "true", text: "›" })
+				)
+			: h("div", { class: "prov-svc-main" }, ic, tx);
+		const ignBtn = actionButton(
+			isIgn ? "Reativar" : "Ignorar",
+			{
+				class: "btn btn-quiet prov-ign-btn",
+				"data-key": `ign-svc-${s.key}`,
+				"aria-label": isIgn ? `Reativar avisos de ${s.name}` : `Ignorar avisos de ${s.name}`
+			},
+			async () => {
+				await toggleIgnored("service", s.key, !isIgn);
+				toast(isIgn ? `Avisos reativados para ${s.name}` : `${s.name} ignorado nos avisos`, {
+					kind: "ok"
+				});
+				ctx.refresh();
+			}
+		);
 		return h(
-			"a",
-			{ class: "rw", href, "data-state": st.state, "data-key": `svc-${s.key}` },
-			ic,
-			tx,
-			h("span", { class: "chev", "aria-hidden": "true", text: "›" })
+			"div",
+			{
+				class: `prov-svc-row${isIgn ? " is-ignored" : ""}`,
+				"data-state": st.state,
+				role: "listitem"
+			},
+			mainEl,
+			ignBtn
 		);
 	});
 	return card({
@@ -544,47 +584,72 @@ function joinDots(parts) {
 	return parts.flatMap((p, i) => (i ? [" · ", p] : [p]));
 }
 
-function groupCard(ctx, c, config, services, mode, queueBusy) {
+function groupCard(ctx, c, config, services, mode, queueBusy, ignSet) {
+	const ignKey = CATEGORY_SERVICE[c.id] || c.id;
+	const isIgn = ignSet.has(ignKey);
 	const list = Array.isArray(config[c.id]) ? config[c.id] : [];
 	const states = providerStates(c.id, list, services);
 	const sum = categorySummary(c.id, list, services);
-	const adding = mode.kind === "novo" && mode.cat === c.id;
+	const adding = !isIgn && mode.kind === "novo" && mode.cat === c.id;
 	const items = list.map((_, i) => providerRow(ctx, c.id, list, i, states[i], mode, queueBusy));
-	const add = adding
-		? h("a", { class: "btn btn-quiet", href: HOME, "data-key": `add-${c.id}` }, "Fechar")
-		: h(
-				"a",
-				{
-					class: "btn",
-					href: buildHash("provedores", ["novo", c.id]),
-					"data-key": `add-${c.id}`,
-					"aria-label": `Adicionar provedor de ${c.name}`
-				},
-				"Adicionar"
-			);
-	const body = h(
-		"div",
-		{ class: "prov-list", role: "list", "aria-label": c.name },
-		adding
-			? h(
-					"div",
-					{ class: "prov-new", role: "listitem" },
-					h("h3", { text: "Novo provedor" }),
-					providerForm(ctx, c.id, -1, null)
-				)
-			: null,
-		items.length
-			? items
-			: adding
-				? null
-				: h("p", { class: "prov-empty", text: "Nenhum provedor cadastrado." })
+	const ignBtn = actionButton(
+		isIgn ? "Reativar avisos" : "Ignorar",
+		{
+			class: "btn btn-quiet",
+			"data-key": `ign-cat-${c.id}`,
+			"aria-label": isIgn ? `Reativar avisos de ${c.name}` : `Ignorar seção ${c.name}`
+		},
+		async () => {
+			await toggleIgnored("service", ignKey, !isIgn);
+			toast(isIgn ? `Avisos reativados para ${c.name}` : `${c.name} ignorada nos avisos`, {
+				kind: "ok"
+			});
+			ctx.refresh();
+		}
 	);
+	const add = isIgn
+		? null
+		: adding
+			? h("a", { class: "btn btn-quiet", href: HOME, "data-key": `add-${c.id}` }, "Fechar")
+			: h(
+					"a",
+					{
+						class: "btn",
+						href: buildHash("provedores", ["novo", c.id]),
+						"data-key": `add-${c.id}`,
+						"aria-label": `Adicionar provedor de ${c.name}`
+					},
+					"Adicionar"
+				);
+	const body = isIgn
+		? h("p", {
+				class: "prov-empty",
+				text: "Seção ignorada nos avisos e contadores do painel."
+			})
+		: h(
+				"div",
+				{ class: "prov-list", role: "list", "aria-label": c.name },
+				adding
+					? h(
+							"div",
+							{ class: "prov-new", role: "listitem" },
+							h("h3", { text: "Novo provedor" }),
+							providerForm(ctx, c.id, -1, null)
+						)
+					: null,
+				items.length
+					? items
+					: adding
+						? null
+						: h("p", { class: "prov-empty", text: "Nenhum provedor cadastrado." })
+			);
 	const el = card({
 		title: c.name,
-		pill: pill(sum.text, sum.kind),
-		actions: add,
+		pill: isIgn ? pill("ignorado", "") : pill(sum.text, sum.kind),
+		actions: h("div", { class: "prov-group-acts" }, ignBtn, add),
 		body,
-		padded: false
+		padded: false,
+		class: isIgn ? "prov-group-ignored" : ""
 	});
 	el.id = `prov-grupo-${c.id}`;
 	el.dataset.grupo = c.id;
@@ -612,6 +677,7 @@ function draw(ctx, d) {
 	}
 	const config = d.config || {};
 	const services = d.servicesError ? null : d.services;
+	const ignSet = ignoredSets(d.ignored).services;
 	const busy = queueRows(d.queue).reduce((a, r) => a + r.pending + r.processing, 0);
 	const cats = categoriesOf(config);
 	if ((mode.kind === "novo" || mode.kind === "editar") && !cats.some((c) => c.id === mode.cat)) {
@@ -619,8 +685,13 @@ function draw(ctx, d) {
 	}
 	const missing =
 		mode.kind === "editar" && !(Array.isArray(config[mode.cat]) && config[mode.cat][mode.index]);
+	const sortedCats = [...cats].sort(
+		(a, b) =>
+			Number(ignSet.has(CATEGORY_SERVICE[a.id] || a.id)) -
+			Number(ignSet.has(CATEGORY_SERVICE[b.id] || b.id))
+	);
 	return [
-		servicesCard(d.services, d.servicesError),
+		servicesCard(ctx, d.services, d.servicesError, ignSet),
 		missing
 			? h(
 					"div",
@@ -632,7 +703,7 @@ function draw(ctx, d) {
 		note(
 			"A ordem decide quem atende: o primeiro ligado de cada tipo é o principal; os outros são reserva, nessa ordem. Um provedor fora é pulado até voltar. Cada mudança grava na hora."
 		),
-		...cats.map((c) => groupCard(ctx, c, config, services, mode, busy)),
+		...sortedCats.map((c) => groupCard(ctx, c, config, services, mode, busy, ignSet)),
 		queueCard(d.queue, d.queueError, d.at)
 	];
 }

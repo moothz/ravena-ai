@@ -140,13 +140,13 @@ code {
 	width: 0.625rem;
 	height: 0.625rem;
 	align-self: center;
-	border: 1px solid var(--fg);
-	background: linear-gradient(90deg, var(--fg) 50%, transparent 0);
+	border: 1px solid var(--selected);
+	background: linear-gradient(90deg, var(--selected) 50%, transparent 0);
 }
 
 .brand-name {
 	font-weight: 600;
-	font-size: 0.875rem;
+	font-size: var(--text-base);
 }
 
 .brand-sub {

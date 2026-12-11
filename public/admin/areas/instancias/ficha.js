@@ -30,7 +30,11 @@ import {
 	plural,
 	relTime,
 	dateFmt,
-	buildHash
+	buildHash,
+	ignoredSets,
+	isBotIgnored,
+	loadIgnored,
+	toggleIgnored
 } from "../../core.js";
 import {
 	PLATFORM_NAMES,
@@ -95,9 +99,10 @@ export async function renderFicha(root, ctx) {
 	const nome = ctx.segs[0];
 	const tabReq = ctx.segs[1] || "resumo";
 	let bots;
+	let ignored = { services: [], instances: [] };
 	let loadErr = null;
 	try {
-		bots = await loadBots();
+		[bots, ignored] = await Promise.all([loadBots(), loadIgnored()]);
 	} catch (err) {
 		loadErr = err;
 		bots = [];
@@ -132,6 +137,7 @@ export async function renderFicha(root, ctx) {
 	const tabs = TABS(nome, plat, isNew);
 	const tab = tabs.some((t) => t.id === tabReq) ? tabReq : "resumo";
 	const st = isNew ? { lamp: "off", word: "nova, não salva", pill: "att" } : botState(bot);
+	const isIgn = !isNew && isBotIgnored(bot, ignoredSets(ignored).instances);
 
 	root.append(
 		h(
@@ -141,8 +147,9 @@ export async function renderFicha(root, ctx) {
 			bot.nomeExibir && bot.nomeExibir !== bot.nome
 				? h("span", { class: "mono faint", text: bot.nome })
 				: null,
-			lamp(st.lamp, st.word),
-			h("span", { class: "pill", text: PLATFORM_NAMES[plat] })
+			lamp(isIgn ? "off" : st.lamp, st.word),
+			h("span", { class: "pill", text: PLATFORM_NAMES[plat] }),
+			isIgn ? pill("ignorada") : null
 		),
 		subnav(tabs, tab, { label: `Seções de ${bot.nome}` })
 	);
@@ -150,7 +157,7 @@ export async function renderFicha(root, ctx) {
 	if (tab === "pareamento") return renderPareamento(root, ctx, bot);
 	if (tab === "config") return renderConfig(root, ctx, draft);
 	if (tab === "extras") return renderExtras(root, ctx, draft);
-	return renderResumo(root, ctx, bot, draft, isNew);
+	return renderResumo(root, ctx, bot, draft, isNew, isIgn);
 }
 
 /* ── Resumo ────────────────────────────────────────────────────── */
@@ -199,7 +206,7 @@ function resumoCard(bot) {
 	});
 }
 
-function renderResumo(root, ctx, bot, draft, isNew) {
+function renderResumo(root, ctx, bot, draft, isNew, isIgn = false) {
 	const name = bot.nomeExibir || bot.nome;
 	if (isNew) {
 		root.append(
@@ -303,7 +310,28 @@ function renderResumo(root, ctx, bot, draft, isNew) {
 			})()
 		);
 	}
+	const ignBtn = h("button", {
+		type: "button",
+		class: "btn btn-quiet",
+		"data-key": "ignorar",
+		text: isIgn ? "Reativar avisos" : "Ignorar avisos",
+		onclick: async () => {
+			ignBtn.disabled = true;
+			try {
+				await toggleIgnored("instance", bot.nome, !isIgn);
+				toast(isIgn ? `Avisos reativados para ${name}` : `${name} ignorada nos avisos`, {
+					kind: "ok"
+				});
+				ctx.refresh();
+			} catch (err) {
+				out.set("error", err.message);
+			} finally {
+				ignBtn.disabled = false;
+			}
+		}
+	});
 	acts.append(
+		ignBtn,
 		h("a", { class: "btn btn-quiet", href: buildHash("logs", [bot.nome]), text: "Logs" })
 	);
 	const chat = chatUrl(bot);

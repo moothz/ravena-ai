@@ -30,6 +30,8 @@
 
 const { requireSameOriginJson } = require("../middleware/security");
 const AccountModule = require("../../services/AccountService");
+const { AdminIgnoredStore } = require("../../services/AdminIgnoredStore");
+const telemetry = require("../../telemetry");
 
 /**
  * Painéis do Grafana conhecidos pelo admin, pelo uid do dashboard.
@@ -117,10 +119,43 @@ function buildAdminLinks(env = process.env) {
 	};
 }
 
-function registerAdminRoutes(api) {
+function registerAdminRoutes(api, { ignoredStore } = {}) {
+	const store = ignoredStore || new AdminIgnoredStore();
+	const read = [api.authenticateBasic, api.generalLimiter].filter(Boolean);
+	const write = [api.authenticateBasic, api.strictLimiter, requireSameOriginJson].filter(Boolean);
+
 	api.app.get("/api/admin/links", api.authenticateBasic, (req, res) => {
 		res.setHeader("Cache-Control", "no-store");
 		res.json(buildAdminLinks(process.env));
+	});
+
+	api.app.get("/api/admin/ignored", ...read, async (req, res) => {
+		res.setHeader("Cache-Control", "no-store");
+		try {
+			const data = await store.read();
+			res.json({ status: "ok", ...data });
+		} catch (err) {
+			api.logger.error("[admin-ignored] Falha ao ler ignorados:", err);
+			res.status(500).json({ status: "error", message: "Erro ao ler itens ignorados." });
+		}
+	});
+
+	api.app.post("/api/admin/ignored/toggle", ...write, async (req, res) => {
+		res.setHeader("Cache-Control", "no-store");
+		const kind = String(req.body?.kind || "").trim();
+		const id = String(req.body?.id || "").trim();
+		const ignored = Boolean(req.body?.ignored);
+		telemetry.setAttrs({
+			"ravena.admin.ignored_kind": kind || "unknown",
+			"ravena.admin.ignored": ignored
+		});
+		try {
+			const data = await store.setIgnored(kind, id, ignored);
+			res.json({ status: "ok", ...data });
+		} catch (err) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "invalid_input" });
+			res.status(400).json({ status: "error", message: err.message });
+		}
 	});
 }
 
