@@ -5,8 +5,9 @@
  *
  * - GET    /api/admin/feedback          lista com filtros (status, tipo, q, limit) + contadores
  * - GET    /api/admin/feedback/:id      detalhe de um registro
+ * - GET    /api/admin/feedback/:id/media serve o anexo (imagem/vídeo) de um registro
  * - PUT    /api/admin/feedback/:id      edita status, tipo, texto, comentário, PR (busca título/descrição no GitHub se só a URL for enviada) e opcionalmente notifica o usuário
- * - DELETE /api/admin/feedback/:id      remove um registro
+ * - DELETE /api/admin/feedback/:id      remove um registro (e o anexo em disco, se houver)
  */
 
 const { requireSameOriginJson } = require("../middleware/security");
@@ -27,6 +28,11 @@ function formatRow(row) {
 		contexto: row.contexto || null,
 		texto: row.texto || "",
 		comentario: row.comentario || null,
+		hasMedia: Boolean(row.media_file),
+		mediaKind: row.media_kind || null,
+		mediaMimetype: row.media_mimetype || null,
+		mediaSize: row.media_size || null,
+		mediaUrl: row.media_file ? `/api/admin/feedback/${row.id}/media` : null,
 		prUrl: row.pr_url || null,
 		prTitulo: row.pr_titulo || null,
 		prDescricao: row.pr_descricao || null,
@@ -73,6 +79,32 @@ function registerFeedbackRoutes(api, opts = {}) {
 		} catch (error) {
 			api.logger.error(`[feedbackRoutes] Erro ao buscar feedback #${id}:`, error);
 			return res.status(500).json({ status: "error", message: "Erro ao buscar registro." });
+		}
+	});
+
+	api.app.get("/api/admin/feedback/:id/media", api.authenticateBasic, async (req, res) => {
+		const id = Number(req.params.id);
+		if (!Number.isInteger(id) || id <= 0) {
+			return res.status(400).json({ status: "error", message: "ID inválido." });
+		}
+		try {
+			const store = getStore();
+			const row = await store.getById(id);
+			if (!row || !row.media_file) {
+				return res.status(404).json({ status: "error", message: "Anexo não encontrado." });
+			}
+			const mediaPath = store.getMediaPath(row);
+			if (!mediaPath) {
+				return res.status(404).json({ status: "error", message: "Arquivo de anexo ausente." });
+			}
+			res.setHeader("Content-Type", row.media_mimetype || "application/octet-stream");
+			res.setHeader("Content-Disposition", `inline; filename="${row.media_file}"`);
+			res.setHeader("X-Content-Type-Options", "nosniff");
+			res.setHeader("Cache-Control", "private, max-age=3600");
+			return res.sendFile(mediaPath);
+		} catch (error) {
+			api.logger.error(`[feedbackRoutes] Erro ao servir anexo do feedback #${id}:`, error);
+			return res.status(500).json({ status: "error", message: "Erro ao carregar anexo." });
 		}
 	});
 

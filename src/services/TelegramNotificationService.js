@@ -1,4 +1,5 @@
 const axios = require("axios");
+const FormData = require("form-data");
 const Logger = require("../utils/Logger");
 const TelegramPollingBackoff = require("./TelegramPollingBackoff");
 const telemetry = require("../telemetry");
@@ -121,6 +122,9 @@ class TelegramNotificationService {
 			if (options.reply_markup) {
 				payload.reply_markup = options.reply_markup;
 			}
+			if (options.reply_to_message_id) {
+				payload.reply_to_message_id = options.reply_to_message_id;
+			}
 
 			const url = `https://api.telegram.org/bot${token}/sendMessage`;
 			const response = await axios.post(url, payload, { timeout: 15000 });
@@ -234,35 +238,71 @@ class TelegramNotificationService {
 	}
 
 	/**
-	 * Envia foto com caption e botões interativos via Telegram
+	 * Envia mídia (photo, video ou document) via Telegram aceitando URL/file_id ou Buffer.
+	 * @param {"sendPhoto"|"sendVideo"|"sendDocument"} endpoint
+	 * @param {"photo"|"video"|"document"} fieldName
 	 * @param {string|number} chatId
-	 * @param {string} photoUrl
+	 * @param {string|{buffer: Buffer, filename?: string, mimetype?: string}} media
 	 * @param {string} [caption]
 	 * @param {Object} [options]
 	 * @returns {Promise<{success: boolean, messageId?: number, error?: string}>}
 	 */
-	async sendPhoto(chatId, photoUrl, caption = "", options = {}) {
+	async sendMedia(endpoint, fieldName, chatId, media, caption = "", options = {}) {
 		const token = this.getToken(options);
 		const targetChatId = chatId || this.chatId || process.env.HEALTH_CHECK_TELEGRAM_CHAT_ID;
 
-		if (!token || !targetChatId || !photoUrl) {
-			return { success: false, error: "Token, ChatId ou Foto não configurados" };
+		if (!token || !targetChatId || !media) {
+			return { success: false, error: "Token, ChatId ou Mídia não configurados" };
 		}
 
+		const url = `https://api.telegram.org/bot${token}/${endpoint}`;
+		const isBufferObj = media && typeof media === "object" && Buffer.isBuffer(media.buffer);
+
 		try {
-			const payload = {
-				chat_id: targetChatId,
-				photo: photoUrl,
-				caption,
-				parse_mode: options.parse_mode || "HTML"
-			};
+			let response;
+			if (isBufferObj) {
+				const form = new FormData();
+				form.append("chat_id", String(targetChatId));
+				const defaultExt = fieldName === "video" ? "mp4" : "jpg";
+				const defaultMime = fieldName === "video" ? "video/mp4" : "image/jpeg";
+				form.append(fieldName, media.buffer, {
+					filename: media.filename || `${fieldName}.${defaultExt}`,
+					contentType: media.mimetype || defaultMime
+				});
+				if (caption) {
+					form.append("caption", caption);
+					form.append("parse_mode", options.parse_mode || "HTML");
+				}
+				if (options.reply_markup) {
+					form.append("reply_markup", JSON.stringify(options.reply_markup));
+				}
+				if (options.reply_to_message_id) {
+					form.append("reply_to_message_id", String(options.reply_to_message_id));
+				}
 
-			if (options.reply_markup) {
-				payload.reply_markup = options.reply_markup;
+				response = await axios.post(url, form, {
+					headers: form.getHeaders(),
+					timeout: fieldName === "video" ? 60000 : 30000,
+					maxBodyLength: Infinity,
+					maxContentLength: Infinity
+				});
+			} else {
+				const payload = {
+					chat_id: targetChatId,
+					[fieldName]: media,
+					caption,
+					parse_mode: options.parse_mode || "HTML"
+				};
+
+				if (options.reply_markup) {
+					payload.reply_markup = options.reply_markup;
+				}
+				if (options.reply_to_message_id) {
+					payload.reply_to_message_id = options.reply_to_message_id;
+				}
+
+				response = await axios.post(url, payload, { timeout: 15000 });
 			}
-
-			const url = `https://api.telegram.org/bot${token}/sendPhoto`;
-			const response = await axios.post(url, payload, { timeout: 15000 });
 
 			if (response.data && response.data.ok) {
 				return {
@@ -271,13 +311,49 @@ class TelegramNotificationService {
 				};
 			}
 
-			this.logger.error("[sendPhoto] Resposta inesperada do Telegram:", response.data);
+			this.logger.error(`[${endpoint}] Resposta inesperada do Telegram:`, response.data);
 			return { success: false, error: "Resposta inesperada da API do Telegram" };
 		} catch (error) {
 			const errMsg = error.response?.data?.description || error.message;
-			this.logger.error(`[sendPhoto] Falha ao enviar foto para Telegram: ${errMsg}`);
+			this.logger.error(`[${endpoint}] Falha ao enviar mídia para Telegram: ${errMsg}`);
 			return { success: false, error: errMsg };
 		}
+	}
+
+	/**
+	 * Envia foto com caption e botões interativos via Telegram (URL ou Buffer)
+	 * @param {string|number} chatId
+	 * @param {string|{buffer: Buffer, filename?: string, mimetype?: string}} photo
+	 * @param {string} [caption]
+	 * @param {Object} [options]
+	 * @returns {Promise<{success: boolean, messageId?: number, error?: string}>}
+	 */
+	async sendPhoto(chatId, photo, caption = "", options = {}) {
+		return this.sendMedia("sendPhoto", "photo", chatId, photo, caption, options);
+	}
+
+	/**
+	 * Envia vídeo com caption e botões interativos via Telegram (URL ou Buffer)
+	 * @param {string|number} chatId
+	 * @param {string|{buffer: Buffer, filename?: string, mimetype?: string}} video
+	 * @param {string} [caption]
+	 * @param {Object} [options]
+	 * @returns {Promise<{success: boolean, messageId?: number, error?: string}>}
+	 */
+	async sendVideo(chatId, video, caption = "", options = {}) {
+		return this.sendMedia("sendVideo", "video", chatId, video, caption, options);
+	}
+
+	/**
+	 * Envia documento (arquivo) com caption e botões interativos via Telegram (URL ou Buffer)
+	 * @param {string|number} chatId
+	 * @param {string|{buffer: Buffer, filename?: string, mimetype?: string}} document
+	 * @param {string} [caption]
+	 * @param {Object} [options]
+	 * @returns {Promise<{success: boolean, messageId?: number, error?: string}>}
+	 */
+	async sendDocument(chatId, document, caption = "", options = {}) {
+		return this.sendMedia("sendDocument", "document", chatId, document, caption, options);
 	}
 
 	/**
@@ -324,7 +400,10 @@ class TelegramNotificationService {
 	 * @returns {Promise<boolean>}
 	 */
 	async editMessageTextOrCaption(chatId, messageId, message, newText, options = {}) {
-		if (message && (message.caption !== undefined || message.photo)) {
+		if (
+			message &&
+			(message.caption !== undefined || message.photo || message.video || message.document)
+		) {
 			return this.editMessageCaption(chatId, messageId, newText, options);
 		}
 		return this.editMessageText(chatId, messageId, newText, options);
@@ -702,7 +781,9 @@ class TelegramNotificationService {
 					const replyId = message.reply_to_message?.message_id;
 					if (replyId !== undefined && replyId !== null) {
 						const alvo = await store.getByTelegramMessageId(replyId);
-						if (alvo && alvo.id === row.id && message.reply_to_message.text) {
+						const replyMsg = message.reply_to_message;
+						const baseText = replyMsg.text || replyMsg.caption || "";
+						if (alvo && alvo.id === row.id && baseText) {
 							const timeStr = new Intl.DateTimeFormat("pt-BR", {
 								timeZone: "America/Sao_Paulo",
 								dateStyle: "short",
@@ -712,10 +793,11 @@ class TelegramNotificationService {
 								status === "atendida"
 									? `✅ <b>Atendida</b> por ${modUser} em ${timeStr}`
 									: `❌ <b>Recusada</b> por ${modUser} em ${timeStr}`;
-							await this.editMessageText(
+							await this.editMessageTextOrCaption(
 								message.chat.id,
 								replyId,
-								`${message.reply_to_message.text}\n\n${marca}`,
+								replyMsg,
+								`${baseText}\n\n${marca}`,
 								{ reply_markup: { inline_keyboard: [] } }
 							);
 						}

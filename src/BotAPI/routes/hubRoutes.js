@@ -111,6 +111,8 @@ function registerHubRoutes(api, { service, overview, openers, jobs, groups } = {
 				status: row.status,
 				texto: row.texto,
 				comentario: row.comentario || null,
+				hasMedia: Boolean(row.media_file),
+				mediaKind: row.media_kind || null,
 				prUrl: row.pr_url || null,
 				prTitulo: row.pr_titulo || null,
 				prDescricao: row.pr_descricao || null,

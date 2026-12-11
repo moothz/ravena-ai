@@ -263,6 +263,201 @@ async function runTests() {
 	const grupos = await findCommonGroups({ id: "bot-sem-api" }, msgGrupo("qualquer"));
 	assert.ok(grupos.includes(groupTeste.id), "Grupo de origem incluído");
 
+	// 13. !sugestao na legenda de uma imagem -> salva arquivo em disco e envia sendPhoto
+	console.log("▶️ Teste 13: !sugestao na legenda de imagem salva anexo e envia sendPhoto");
+	process.env.TELEGRAM_GRUPO_SUGESTOES = "-1009988776655";
+	telegramCalls.length = 0;
+	const pngBytes = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+	const msgComImagem = {
+		...msgPv("!sugestao adicionar preview de imagem aqui"),
+		type: "image",
+		hasMedia: true,
+		downloadMedia: async () => ({
+			mimetype: "image/png",
+			data: pngBytes.toString("base64")
+		})
+	};
+	resp = await sugestao.method(
+		botFake,
+		msgComImagem,
+		"adicionar preview de imagem no painel".split(" "),
+		null
+	);
+	assert.match(resp.content, /com anexo/, "Confirmação deve mencionar anexo");
+	assert.strictEqual(telegramCalls.length, 1, "Uma chamada sendPhoto ao Telegram");
+	assert.ok(telegramCalls[0].url.includes("/sendPhoto"), "Usa endpoint sendPhoto");
+	const rowsComImg = await store.listByUserKeys(["5511999990001"], 5);
+	const rowImg = rowsComImg[0];
+	assert.ok(rowImg.media_file, "media_file gravado no banco");
+	assert.ok(rowImg.media_file.endsWith(".png"), "Extensão .png preservada");
+	assert.strictEqual(rowImg.media_kind, "image");
+	assert.strictEqual(rowImg.media_mimetype, "image/png");
+	assert.strictEqual(rowImg.media_size, pngBytes.length);
+	const savedImgPath = store.getMediaPath(rowImg);
+	assert.ok(savedImgPath && fs.existsSync(savedImgPath), "Arquivo de imagem existe em disco");
+	assert.deepStrictEqual(fs.readFileSync(savedImgPath), pngBytes, "Conteúdo binário íntegro");
+
+	// !sugestoes mostra ícone de imagem para o item com anexo
+	resp = await commands
+		.find((c) => c.name === "sugestoes")
+		.method(botFake, msgPv("!sugestoes"), [], null);
+	assert.match(resp.content, /🖼️/, "!sugestoes indica anexo de imagem");
+
+	// 14. !bug em resposta (quote) a um vídeo -> salva .mp4 e envia sendVideo
+	console.log("▶️ Teste 14: !bug respondendo a um vídeo salva .mp4 e envia sendVideo");
+	telegramCalls.length = 0;
+	const mp4Bytes = Buffer.from("00000018667479706d703432", "hex");
+	const msgReplyVideo = {
+		...msgPv("!bug"),
+		hasQuotedMsg: true,
+		origin: {
+			react: async () => {},
+			getQuotedMessage: async () => ({
+				type: "video",
+				hasMedia: true,
+				downloadMedia: async () => ({
+					mimetype: "video/mp4",
+					data: mp4Bytes.toString("base64")
+				})
+			})
+		}
+	};
+	resp = await bug.method(
+		botFake,
+		msgReplyVideo,
+		"video travando ao converter figurinha animada no comando".split(" "),
+		null
+	);
+	assert.match(resp.content, /com anexo/, "Confirmação de bug menciona anexo");
+	assert.strictEqual(telegramCalls.length, 1, "Uma chamada sendVideo ao Telegram");
+	assert.ok(telegramCalls[0].url.includes("/sendVideo"), "Usa endpoint sendVideo");
+	const rowVid = (await store.listByUserKeys(["5511999990001"], 1))[0];
+	assert.strictEqual(rowVid.media_kind, "video");
+	assert.ok(rowVid.media_file.endsWith(".mp4"), "Extensão .mp4");
+	const savedVidPath = store.getMediaPath(rowVid);
+	assert.ok(savedVidPath && fs.existsSync(savedVidPath), "Arquivo de vídeo existe em disco");
+
+	// 15. Texto longo (> 1024 chars) + imagem -> envia texto com botões e imagem em reply
+	console.log("▶️ Teste 15: texto > 1024 chars com imagem envia texto + sendPhoto em reply");
+	telegramCalls.length = 0;
+	const textoLongo = "detalhe do bug ".repeat(80); // ~1200 chars
+	resp = await bug.method(botFake, msgComImagem, textoLongo.split(" "), groupTeste);
+	assert.match(resp.content, /com anexo/, "Confirmação com anexo");
+	assert.strictEqual(telegramCalls.length, 2, "Duas chamadas: sendMessage + sendPhoto em reply");
+	assert.ok(telegramCalls[0].url.includes("/sendMessage"), "Primeira chamada é sendMessage");
+	assert.ok(telegramCalls[1].url.includes("/sendPhoto"), "Segunda chamada é sendPhoto");
+
+	// 16. Mídia não suportada (áudio) é ignorada silenciosamente
+	console.log("▶️ Teste 16: áudio citado é ignorado e feedback segue como texto");
+	telegramCalls.length = 0;
+	const msgReplyAudio = {
+		...msgPv("!sugestao"),
+		hasQuotedMsg: true,
+		origin: {
+			react: async () => {},
+			getQuotedMessage: async () => ({
+				type: "audio",
+				hasMedia: true,
+				downloadMedia: async () => ({
+					mimetype: "audio/ogg",
+					data: Buffer.from("OggS").toString("base64")
+				})
+			})
+		}
+	};
+	resp = await sugestao.method(
+		botFake,
+		msgReplyAudio,
+		"sugestao respondendo um audio qualquer".split(" "),
+		null
+	);
+	assert.doesNotMatch(resp.content, /com anexo/, "Áudio não entra como anexo");
+	assert.strictEqual(telegramCalls.length, 1);
+	assert.ok(telegramCalls[0].url.includes("/sendMessage"), "Enviado como texto simples");
+	const rowAudio = (await store.listByUserKeys(["5511999990001"], 1))[0];
+	assert.strictEqual(rowAudio.media_file, null, "Sem media_file para áudio");
+
+	// 17. Mídia acima de 20 MB é recusada
+	console.log("▶️ Teste 17: mídia acima de 20 MB é recusada antes de gravar");
+	telegramCalls.length = 0;
+	const msgGigante = {
+		...msgPv("!sugestao"),
+		type: "image",
+		hasMedia: true,
+		downloadMedia: async () => ({
+			mimetype: "image/jpeg",
+			data: Buffer.alloc(21 * 1024 * 1024)
+		})
+	};
+	resp = await sugestao.method(
+		botFake,
+		msgGigante,
+		"sugestao com anexo gigante acima do limite".split(" "),
+		null
+	);
+	assert.match(resp.content, /muito grande/i, "Recusa por tamanho");
+	assert.strictEqual(telegramCalls.length, 0, "Nada enviado ao Telegram");
+
+	// 18. Rota GET /api/admin/feedback/:id/media serve o anexo e 404 sem anexo
+	console.log("▶️ Teste 18: rota /api/admin/feedback/:id/media serve anexo com headers seguros");
+	const { registerFeedbackRoutes } = require("../BotAPI/routes/feedbackRoutes");
+	const routes = {};
+	const fakeApi = {
+		app: {
+			get: (routePath, ...handlers) => {
+				routes[`GET ${routePath}`] = handlers[handlers.length - 1];
+			},
+			put: () => {},
+			delete: () => {}
+		},
+		authenticateBasic: (_req, _res, next) => next(),
+		strictLimiter: (_req, _res, next) => next(),
+		logger: { error: () => {} }
+	};
+	registerFeedbackRoutes(fakeApi, { store });
+	const mediaHandler = routes["GET /api/admin/feedback/:id/media"];
+	assert.ok(typeof mediaHandler === "function", "Rota de mídia registrada");
+
+	const headersSet = {};
+	let sentFilePath = null;
+	await mediaHandler(
+		{ params: { id: String(rowImg.id) } },
+		{
+			setHeader: (k, v) => {
+				headersSet[k] = v;
+			},
+			sendFile: (p) => {
+				sentFilePath = p;
+			},
+			status: () => ({ json: () => {} })
+		}
+	);
+	assert.strictEqual(sentFilePath, savedImgPath, "Serve exatamente o arquivo do disco");
+	assert.strictEqual(headersSet["Content-Type"], "image/png");
+	assert.strictEqual(headersSet["X-Content-Type-Options"], "nosniff");
+
+	let notFoundCode = null;
+	await mediaHandler(
+		{ params: { id: String(rowAudio.id) } },
+		{
+			setHeader: () => {},
+			sendFile: () => {},
+			status: (code) => ({
+				json: () => {
+					notFoundCode = code;
+				}
+			})
+		}
+	);
+	assert.strictEqual(notFoundCode, 404, "Retorna 404 para feedback sem anexo");
+
+	// 19. deleteById remove também o arquivo de mídia do disco
+	console.log("▶️ Teste 19: deleteById remove registro e arquivo de mídia do disco");
+	const deleted = await store.deleteById(rowImg.id);
+	assert.strictEqual(deleted, true, "Registro removido");
+	assert.strictEqual(fs.existsSync(savedImgPath), false, "Arquivo removido do disco");
+	delete process.env.TELEGRAM_GRUPO_SUGESTOES;
+
 	fs.rmSync(tmpDir, { recursive: true, force: true });
 	axios.post = originalPost;
 	console.log("✅ Todos os testes de FeedbackCommands passaram com sucesso!");
