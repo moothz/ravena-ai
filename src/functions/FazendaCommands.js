@@ -13,7 +13,7 @@ const Logger = require("../utils/Logger");
 const { resolveMentionName } = require("../utils/ProfilePictureHelper");
 const ShadowGardenClient = require("../services/ShadowGardenClient");
 const ShadowGardenBonusService = require("../services/ShadowGardenBonusService");
-const { dailyCheckinCache, GAMES } = require("../services/DailyCheckinCache");
+const { dailyCheckinCache, GAMES, nextResetMs } = require("../services/DailyCheckinCache");
 const Database = require("../utils/Database");
 const GameEventService = require("../services/GameEventService");
 const PvSafetyService = require("../services/PvSafetyService");
@@ -514,6 +514,90 @@ async function consumeFarmWaifuRoll(userId) {
 
 // ─── HANDLERS DE COMANDOS DA FAZENDA ─────────────────────────────────────────
 
+function formatFarmRemainingSeconds(seconds) {
+	if (!seconds || seconds <= 0) return "0s";
+	const h = Math.floor(seconds / 3600);
+	const m = Math.floor((seconds % 3600) / 60);
+	const s = seconds % 60;
+	if (h > 0) return `${h}h ${m}min`;
+	if (m > 0) return `${m}min ${s}s`;
+	return `${s}s`;
+}
+
+function formatFarmTimeBR(date) {
+	if (!date || isNaN(new Date(date).getTime())) return "";
+	return new Date(date).toLocaleTimeString("pt-BR", {
+		timeZone: "America/Sao_Paulo",
+		hour: "2-digit",
+		minute: "2-digit",
+		hour12: false
+	});
+}
+
+function formatFarmDateTimeBR(date) {
+	if (!date || isNaN(new Date(date).getTime())) return "";
+	return new Date(date).toLocaleString("pt-BR", {
+		timeZone: "America/Sao_Paulo",
+		hour12: false,
+		hour: "2-digit",
+		minute: "2-digit",
+		day: "2-digit",
+		month: "2-digit"
+	});
+}
+
+function resolveFarmNextAvailableAt(claimRes) {
+	const rawDate = claimRes?.nextDailyAt || claimRes?.nextClaimAt || claimRes?.retryAfter;
+	if (rawDate) {
+		const ts = new Date(rawDate).getTime();
+		if (Number.isFinite(ts) && ts > Date.now()) return ts;
+	}
+	if (Number.isFinite(claimRes?.remainingSeconds) && claimRes.remainingSeconds > 0) {
+		return Date.now() + claimRes.remainingSeconds * 1000;
+	}
+	return nextResetMs(GAMES.FAZENDA);
+}
+
+/**
+ * Tenta coletar a Sacola do Coveiro para o usuário, reaproveitando o cache local do ciclo.
+ * @param {string} userId
+ * @returns {Promise<{ status: "claimed"|"cooldown"|"error", source: "cache"|"api", result?: Object, entry?: Object, error?: Error }>}
+ */
+async function claimFarmDaily(userId) {
+	if (!userId) {
+		return { status: "error", source: "api", error: new Error("Usuário inválido.") };
+	}
+
+	const cached = dailyCheckinCache.get(GAMES.FAZENDA, userId);
+	if (cached) {
+		telemetry.setAttrs({
+			"ravena.fazenda.daily.source": cached.claimed ? "cache_claimed" : "cache_cooldown"
+		});
+		return { status: "cooldown", source: "cache", entry: cached };
+	}
+
+	try {
+		const claimRes = await jardimClient.claimDaily(userId);
+		const availableAt = resolveFarmNextAvailableAt(claimRes);
+		if (claimRes && claimRes.claimed) {
+			const entry = dailyCheckinCache.markClaimed(GAMES.FAZENDA, userId, claimRes, availableAt);
+			telemetry.setAttrs({
+				"ravena.fazenda.daily.source": "api_claimed",
+				"ravena.fazenda.daily.coins": Number(claimRes.coinsWon) || 0,
+				"ravena.fazenda.daily.items": claimRes.itemsWon?.length || 0
+			});
+			return { status: "claimed", source: "api", result: claimRes, entry };
+		}
+		const entry = dailyCheckinCache.markUnavailable(GAMES.FAZENDA, userId, availableAt);
+		telemetry.setAttrs({ "ravena.fazenda.daily.source": "api_cooldown" });
+		return { status: "cooldown", source: "api", entry };
+	} catch (claimErr) {
+		logger.debug(`[claimFarmDaily] Tentativa de claim daily: ${claimErr.message}`);
+		telemetry.setAttrs({ "ravena.fazenda.daily.source": "api_error" });
+		return { status: "error", source: "api", error: claimErr };
+	}
+}
+
 /**
  * Tenta coletar o bônus diário da Fazenda (Sacola do Coveiro) para o usuário.
  * Todo comando do jogo passa por aqui, então o cache local evita uma chamada ao Jardim por
@@ -523,39 +607,21 @@ async function consumeFarmWaifuRoll(userId) {
  */
 async function tryClaimFarmDaily(userId) {
 	if (!userId) return null;
-
-	if (dailyCheckinCache.get(GAMES.FAZENDA, userId)) {
-		telemetry.setAttrs({ "ravena.fazenda.daily.source": "cache" });
-		return null;
-	}
-
-	try {
-		const claimRes = await jardimClient.claimDaily(userId);
-		if (claimRes && claimRes.claimed) {
-			dailyCheckinCache.markClaimed(GAMES.FAZENDA, userId, claimRes);
-			telemetry.setAttrs({
-				"ravena.fazenda.daily.source": "api_claimed",
-				"ravena.fazenda.daily.coins": Number(claimRes.coinsWon) || 0,
-				"ravena.fazenda.daily.items": claimRes.itemsWon?.length || 0
-			});
-			return claimRes;
-		}
-		dailyCheckinCache.markUnavailable(GAMES.FAZENDA, userId);
-		telemetry.setAttrs({ "ravena.fazenda.daily.source": "api_cooldown" });
-	} catch (claimErr) {
-		logger.debug(`[tryClaimFarmDaily] Tentativa de claim daily: ${claimErr.message}`);
-		telemetry.setAttrs({ "ravena.fazenda.daily.source": "api_error" });
-	}
-	return null;
+	const dailyClaim = await claimFarmDaily(userId);
+	return dailyClaim.status === "claimed" ? dailyClaim.result : null;
 }
 
 /**
- * Frase-resumo do resgate da Sacola do Coveiro (inclui o bônus do evento Fortuna, creditado aqui)
+ * Aplica (uma única vez) o bônus do evento Fortuna ao resgate diário da Fazenda
  * @param {string} userId
  * @param {Object} dailyClaimResult
- * @returns {Promise<string>}
+ * @returns {Promise<number>} Petalitas extras creditadas
  */
-async function buildFarmDailySummaryLine(userId, dailyClaimResult) {
+async function applyFarmDailyFortuneBonus(userId, dailyClaimResult) {
+	if (!dailyClaimResult) return 0;
+	if (dailyClaimResult._fortuneBonusApplied) {
+		return dailyClaimResult.extraFortuneCoins || 0;
+	}
 	const eventFortuneMult = GameEventService.getMultiplier("fazenda", "fortuna");
 	const coinsWon = dailyClaimResult.coinsWon || 0;
 	let extraFortuneCoins = 0;
@@ -569,11 +635,43 @@ async function buildFarmDailySummaryLine(userId, dailyClaimResult) {
 				});
 			} catch (e) {
 				logger.warn(
-					`[buildFarmDailySummaryLine] Falha ao creditar bônus fortuna no diário: ${e.message}`
+					`[applyFarmDailyFortuneBonus] Falha ao creditar bônus fortuna no diário: ${e.message}`
 				);
+				extraFortuneCoins = 0;
 			}
 		}
 	}
+	dailyClaimResult.extraFortuneCoins = extraFortuneCoins;
+	dailyClaimResult._fortuneBonusApplied = true;
+	return extraFortuneCoins;
+}
+
+function buildFarmDailyDetailLines(dailyClaimResult, extraFortuneCoins = 0) {
+	const coinsWon = dailyClaimResult?.coinsWon || 0;
+	const extra = extraFortuneCoins || dailyClaimResult?.extraFortuneCoins || 0;
+	let coinsPart = `*+${coinsWon.toLocaleString("pt-BR")} Petalitas*`;
+	if (extra > 0) {
+		coinsPart += ` (+${extra.toLocaleString("pt-BR")} Fortuna 💰)`;
+	}
+	const lines = [`💰 Petalitas: ${coinsPart}`];
+	const itemsPart = (dailyClaimResult?.itemsWon || [])
+		.map((it) => `${it.count || 1}x ${it.name || it.itemId}`)
+		.join(", ");
+	if (itemsPart) {
+		lines.push(`🌿 Itens: *${itemsPart}*`);
+	}
+	return lines;
+}
+
+/**
+ * Frase-resumo do resgate da Sacola do Coveiro (inclui o bônus do evento Fortuna, creditado aqui)
+ * @param {string} userId
+ * @param {Object} dailyClaimResult
+ * @returns {Promise<string>}
+ */
+async function buildFarmDailySummaryLine(userId, dailyClaimResult) {
+	const coinsWon = dailyClaimResult.coinsWon || 0;
+	const extraFortuneCoins = await applyFarmDailyFortuneBonus(userId, dailyClaimResult);
 
 	let coinsPart = `+${coinsWon.toLocaleString("pt-BR")} Petalitas`;
 	if (extraFortuneCoins > 0) {
@@ -584,6 +682,51 @@ async function buildFarmDailySummaryLine(userId, dailyClaimResult) {
 		.join(", ");
 
 	return `🎁 SACOLA DO COVEIRO RESGATADA! 🎁 (${itemsPart ? `${coinsPart}, ${itemsPart}` : coinsPart})`;
+}
+
+/**
+ * !faz-diario: Resgata na hora a Sacola do Coveiro (recompensa diária do Jardim)
+ */
+async function handleFazDiario(bot, message) {
+	const chatId = getChatId(message);
+	const userId = getUserId(message);
+
+	const dailyClaim = await claimFarmDaily(userId);
+
+	if (dailyClaim.status === "claimed") {
+		const extraFortuneCoins = await applyFarmDailyFortuneBonus(userId, dailyClaim.result);
+		const availableAt = dailyClaim.entry?.availableAt || nextResetMs(GAMES.FAZENDA);
+		const detailLines = buildFarmDailyDetailLines(dailyClaim.result, extraFortuneCoins);
+		const nextDateStr = formatFarmDateTimeBR(new Date(availableAt));
+		if (nextDateStr) {
+			detailLines.push(`⏰ Próximo resgate: *${nextDateStr}*`);
+		}
+		const text = `🎁 *SACOLA DO COVEIRO RESGATADA!* 🎁\n\n${detailLines.join("\n")}`;
+		return replyReturnMessage(chatId, text, message);
+	}
+
+	if (dailyClaim.status === "cooldown") {
+		telemetry.setAttrs({
+			"app.outcome": "rejected",
+			"app.reject.reason": "daily_already_claimed"
+		});
+		const availableAt = dailyClaim.entry?.availableAt || nextResetMs(GAMES.FAZENDA);
+		const remainingSeconds = Math.max(0, Math.ceil((availableAt - Date.now()) / 1000));
+		const nextTimeStr = formatFarmTimeBR(new Date(availableAt));
+
+		let text = `🎁 *Sacola do Coveiro já resgatada!*\n• Você já abriu sua recompensa diária! Volte em *${formatFarmRemainingSeconds(remainingSeconds)}* (às ${nextTimeStr}).`;
+		if (dailyClaim.entry?.claimed && dailyClaim.entry.result) {
+			const detailLines = buildFarmDailyDetailLines(dailyClaim.entry.result);
+			text += `\n\n📋 *O que você já ganhou hoje:*\n${detailLines.join("\n")}`;
+		}
+		return replyReturnMessage(chatId, text, message);
+	}
+
+	return replyReturnMessage(
+		chatId,
+		"❌ Não foi possível resgatar a Sacola do Coveiro agora. Tente novamente em instantes.",
+		message
+	);
 }
 
 /**
@@ -3177,6 +3320,11 @@ const FAZENDA_CATEGORY_DETAILS = {
 		description: "Comandos de Petalitas, catálogo de sementes, compras e venda de colheitas:",
 		commands: [
 			{
+				cmd: "/faz_diario",
+				aliases: ["/faz_daily", "/faz_sacola"],
+				desc: "Resgata a Sacola do Coveiro (no WhatsApp, também reagindo com 🎁)."
+			},
+			{
 				cmd: "/faz_loja",
 				aliases: ["/faz_shop"],
 				desc: "Catálogo de sementes, elixires e decorações."
@@ -3250,6 +3398,7 @@ const FAZENDA_CATEGORY_DETAILS = {
 		description: "Lista rápida de todos os comandos do Jardim das Sombras:",
 		commands: [
 			{ cmd: "/fazenda", desc: "Ver fazenda e diário" },
+			{ cmd: "/faz_diario", desc: "Resgatar a Sacola do Coveiro (🎁)" },
 			{ cmd: "/faz_colheita", desc: "Colher plantas e limpar secos" },
 			{ cmd: "/faz_plantar <semente>", desc: "Semear nos canteiros" },
 			{ cmd: "/faz_loja", desc: "Ver loja de sementes e poções" },
@@ -3348,7 +3497,7 @@ async function handleFazAjuda(bot, message) {
 	mechanicsText += `  🎰 *Slots:* Fichas extras da sorte!\n\n`;
 
 	mechanicsText += `💰 *4. Economia & Loja*\n`;
-	mechanicsText += `• Resgate suas Petalitas diárias com a sacola do coveiro usando \`!fazenda\`.\n`;
+	mechanicsText += `• Resgate suas Petalitas diárias com a Sacola do Coveiro usando \`!faz-diario\` (ou reagindo com 🎁 a qualquer mensagem), ou automaticamente ao usar \`!fazenda\`.\n`;
 	mechanicsText += `• Compre sementes, elixires e decorações com \`!faz-loja\` e \`!faz-comprar\`.\n`;
 	mechanicsText += `• Monte um *carrinho* com suas compras diárias (\`!faz-carrinho add <item> [qtd]\`) e compre tudo de uma vez com \`!faz-comprar carrinho\` — ele nunca se esgota, só guarda sua lista!\n`;
 	mechanicsText += `• Veja sua mochila com \`!faz-inv\` e venda suas colheitas por Petalitas com \`!faz-vender\`.\n\n`;
@@ -3377,6 +3526,7 @@ async function handleFazAjuda(bot, message) {
 	commandsText += `📋 *LISTA DE COMANDOS*\n`;
 	commandsText += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
 	commandsText += `• \`!fazenda [hd]\` — Ver a sua fazenda (adicione \`hd\` para resolução máxima) e resgatar diário\n`;
+	commandsText += `• \`!faz-diario\` (aliases: \`!faz-daily\`, \`!faz-sacola\` | reação 🎁) — Resgatar a Sacola do Coveiro (recompensa diária)\n`;
 	commandsText += `• \`!faz-adm\` — Obter link do painel web Farm Admin no privado\n`;
 	commandsText += `• \`!faz-colheita [canteiro] [hd]\` — Colher plantas maduras e limpar canteiros secos\n`;
 	commandsText += `• \`!faz-plantar <semente> [canteiro] [hd]\` — Semear nos canteiros livres ou específico\n`;
@@ -3407,6 +3557,17 @@ const commands = [
 		reply: true,
 		cooldown: 20,
 		method: handleFazenda
+	}),
+	new Command({
+		name: "faz-diario",
+		aliases: ["faz-daily", "faz-sacola"],
+		description: "Resgata a Sacola do Coveiro (recompensa diária do Jardim das Sombras) (🎁)",
+		usage: "!faz-diario",
+		category: "jogos",
+		reply: true,
+		cooldown: 20,
+		reactions: { trigger: "🎁", before: "🎁", after: "🎁", error: "❌" },
+		method: handleFazDiario
 	}),
 	new Command({
 		name: "faz-adm",
@@ -3564,9 +3725,9 @@ const commands = [
 	})
 ];
 
-// Garante que qualquer comando do módulo Fazenda colete o bônus diário automaticamente
+// Garante que qualquer comando do módulo Fazenda (exceto !faz-diario) colete o bônus diário automaticamente
 for (const cmd of commands) {
-	if (typeof cmd.method === "function") {
+	if (typeof cmd.method === "function" && cmd.method !== handleFazDiario) {
 		cmd.method = withAutoDailyClaim(cmd.method);
 	}
 }
@@ -3777,6 +3938,7 @@ async function getWeeklyFazendaStats(sinceMs = null, saveSnapshot = false, bot =
 
 module.exports = {
 	commands,
+	handleFazDiario,
 	handleFazNome,
 	getWeeklyFazendaStats,
 	getFarmWaifuRollBonus,
