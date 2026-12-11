@@ -452,6 +452,56 @@ class BankService {
 	}
 
 	/**
+	 * Retorna a cotação atual de forma segura para cálculo de recompensas em jogos.
+	 * Em testMode não dispara chamadas HTTP externas; em qualquer falha usa a última cotação
+	 * persistida ou as constantes base de economyConstants.js.
+	 */
+	async getCurrentRatesSafe() {
+		const fallback = {
+			runasPerKgFish: BASE_RUNAS_PER_KG_FISH,
+			runasPerZinthos: BASE_RUNAS_PER_ZINTHOS,
+			runasPerJardimCoin: BASE_RUNAS_PER_JARDIM
+		};
+
+		try {
+			if (!database.testMode) {
+				const rates = await this.getRates(false);
+				if (rates && rates.runasPerZinthos > 0 && rates.runasPerJardimCoin > 0) {
+					return rates;
+				}
+			}
+
+			const latest = await database.dbGet(
+				dbName,
+				"SELECT * FROM bank_daily_rates ORDER BY date DESC LIMIT 1"
+			);
+			if (latest) {
+				return {
+					date: latest.date,
+					runasPerKgFish:
+						Number(latest.runas_per_kg_fish) > 0
+							? Number(latest.runas_per_kg_fish)
+							: fallback.runasPerKgFish,
+					runasPerZinthos:
+						Number(latest.runas_per_zinthos) > 0
+							? Number(latest.runas_per_zinthos)
+							: fallback.runasPerZinthos,
+					runasPerJardimCoin:
+						Number(latest.runas_per_jardim_coin) > 0
+							? Number(latest.runas_per_jardim_coin)
+							: fallback.runasPerJardimCoin
+				};
+			}
+		} catch (err) {
+			logger.warn(
+				`[getCurrentRatesSafe] Usando cotação base por falha ao ler taxas: ${err.message}`
+			);
+		}
+
+		return fallback;
+	}
+
+	/**
 	 * Calcula e persiste as cotações dinâmicas para o dia de hoje
 	 */
 	async calculateDailyRates(force = false) {

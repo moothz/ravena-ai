@@ -13,8 +13,14 @@ const ReturnMessage = require("../models/ReturnMessage");
 const ProfilePictureHelper = require("../utils/ProfilePictureHelper");
 const LLMService = require("../services/LLMService");
 const GameEventService = require("../services/GameEventService");
-const { CAP_OVERFLOW_RUNAS_FACTOR } = require("../services/economyConstants");
+const {
+	CAP_OVERFLOW_RUNAS_FACTOR,
+	BASE_RUNAS_PER_ZINTHOS,
+	BASE_RUNAS_PER_JARDIM,
+	convertRunasToCurrencyRange
+} = require("../services/economyConstants");
 const { broadcastToWhatsAppNoticeChannels } = require("../utils/BroadcastHelper");
+const telemetry = require("../telemetry");
 
 const logger = new Logger("fishing-game");
 
@@ -478,6 +484,25 @@ const UPGRADES = [
 		minValue: 50,
 		maxValue: 500,
 		description: "Ganha de 50 a 500 Runas creditadas no RavenaBank!"
+	},
+	{
+		name: "Bolsa de Zinthos",
+		chance: 0.04,
+		emoji: "💜",
+		effect: "waifu_zinthos",
+		minRunasBase: 50,
+		maxRunasBase: 500,
+		description: "Ganha Zinthos no Waifuletes (equivalente a 50–500 Runas pela cotação atual +10%)!"
+	},
+	{
+		name: "Pote de Petalitas",
+		chance: 0.04,
+		emoji: "🌸",
+		effect: "jardim_petalitas",
+		minRunasBase: 50,
+		maxRunasBase: 500,
+		description:
+			"Ganha Petalitas no Jardim das Sombras (equivalente a 50–500 Runas pela cotação atual +10%)!"
 	},
 	{
 		name: "Balança Adulterada",
@@ -1594,7 +1619,26 @@ function getNetBaitSuggestion(userData) {
 	return `> 💡 *Dica:* Melhor hora para usar a rede novamente: ${diaPrefixo}às ${horaFormatada} (faltam ${tempoRestante} para encher as ${maxBaits} iscas)`;
 }
 
-function checkRandomItem() {
+function getFishingCurrencyRange(item, rates = null) {
+	if (!item) return { min: 1, max: 1 };
+	const minRunas = Number(item.minRunasBase ?? 50);
+	const maxRunas = Number(item.maxRunasBase ?? 500);
+	if (item.effect === "waifu_zinthos") {
+		const rateZ =
+			Number(rates?.runasPerZinthos) > 0 ? Number(rates.runasPerZinthos) : BASE_RUNAS_PER_ZINTHOS;
+		return convertRunasToCurrencyRange(minRunas, maxRunas, rateZ);
+	}
+	if (item.effect === "jardim_petalitas") {
+		const rateJ =
+			Number(rates?.runasPerJardimCoin) > 0
+				? Number(rates.runasPerJardimCoin)
+				: BASE_RUNAS_PER_JARDIM;
+		return convertRunasToCurrencyRange(minRunas, maxRunas, rateJ);
+	}
+	return { min: Number(item.minValue || 1), max: Number(item.maxValue || 1) };
+}
+
+function checkRandomItem(rates = null) {
 	const factors = DEFAULT_GLOBAL_FACTORS;
 
 	if (Math.random() < 0.15 * factors.trashChance) {
@@ -1613,6 +1657,11 @@ function checkRandomItem() {
 			) {
 				itemData.value =
 					Math.floor(Math.random() * (upgrade.maxValue - upgrade.minValue + 1)) + upgrade.minValue;
+			} else if (upgrade.effect === "waifu_zinthos" || upgrade.effect === "jardim_petalitas") {
+				const range = getFishingCurrencyRange(upgrade, rates);
+				itemData.minValue = range.min;
+				itemData.maxValue = range.max;
+				itemData.value = Math.floor(Math.random() * (range.max - range.min + 1)) + range.min;
 			}
 			return itemData;
 		}
@@ -1711,6 +1760,8 @@ async function applyItemEffect(userData, item) {
 						const bankData = await BankService.creditRunas(userData.userId, item.value, {
 							source: "fishing_carteira_furada"
 						});
+						item.awardedAmount = item.value;
+						item.awardedUnit = "ᚱ";
 						const saldoInfo =
 							bankData && bankData.runas !== undefined
 								? ` (Saldo: ${bankData.runas.toLocaleString("pt-BR")} ᚱ)`
@@ -1721,6 +1772,52 @@ async function applyItemEffect(userData, item) {
 							`[FishingGame] Falha ao creditar runas de Carteira Furada: ${bankErr.message}`
 						);
 						effectMessage = `\n\n${item.emoji} Você encontrou uma ${item.name}! +${item.value} Runas no RavenaBank!`;
+					}
+					break;
+				}
+				case "waifu_zinthos": {
+					try {
+						const WaifuCommands = require("./WaifuCommands");
+						if (typeof WaifuCommands.grantZinthos === "function") {
+							await WaifuCommands.grantZinthos(userData.userId, item.value, {
+								source: "FISHING_PRIZE"
+							});
+						}
+						item.awardedAmount = item.value;
+						item.awardedUnit = "Zinthos";
+						telemetry.setAttrs({ "ravena.pesca.zinthos_won": item.value });
+						effectMessage = `\n\n${item.emoji} Você encontrou uma ${item.name}! +${item.value.toLocaleString("pt-BR")} Zinthos creditados no Waifuletes!`;
+					} catch (zErr) {
+						logger.error(
+							`[FishingGame] Falha ao creditar Zinthos de ${item.name}: ${zErr.message}`
+						);
+						effectMessage = `\n\n${item.emoji} Você encontrou uma ${item.name}! (+${item.value.toLocaleString("pt-BR")} Zinthos — falha temporária no crédito)`;
+					}
+					break;
+				}
+				case "jardim_petalitas": {
+					let amount = item.value;
+					const farmFortuneMult = GameEventService.getMultiplier("fazenda", "fortuna");
+					if (farmFortuneMult > 1 && amount > 0) {
+						amount = Math.max(1, Math.round(amount * farmFortuneMult));
+						item.value = amount;
+					}
+					try {
+						const ShadowGardenClient = require("../services/ShadowGardenClient");
+						const jardimClient = new ShadowGardenClient();
+						await jardimClient.adminGive(userData.userId, {
+							coins: amount,
+							reason: "fishing_prize"
+						});
+						item.awardedAmount = amount;
+						item.awardedUnit = "Petalitas";
+						telemetry.setAttrs({ "ravena.pesca.petalitas_won": amount });
+						effectMessage = `\n\n${item.emoji} Você encontrou um ${item.name}! +${amount.toLocaleString("pt-BR")} Petalitas creditadas no Jardim das Sombras!`;
+					} catch (jErr) {
+						logger.error(
+							`[FishingGame] Falha ao creditar Petalitas de ${item.name}: ${jErr.message}`
+						);
+						effectMessage = `\n\n${item.emoji} Você encontrou um ${item.name}! (+${amount.toLocaleString("pt-BR")} Petalitas — falha temporária no crédito)`;
 					}
 					break;
 				}
@@ -2440,7 +2537,9 @@ async function fishCommand(bot, message, args, group) {
 				// Not rare. Check for random items first.
 				// Only check for items on the first catch of a multi-catch (or always? Original logic was i===0)
 				if (i === 0) {
-					randomItem = checkRandomItem();
+					const BankService = require("../services/BankService");
+					const rewardRates = await BankService.getCurrentRatesSafe();
+					randomItem = checkRandomItem(rewardRates);
 
 					if (randomItem) {
 						const itemResult = await applyItemEffect(userData, randomItem);
@@ -3071,6 +3170,9 @@ async function netFishCommand(bot, message, args, group) {
 		const caughtTrash = [];
 		let legendaryFish = null;
 
+		const BankService = require("../services/BankService");
+		const rewardRates = await BankService.getCurrentRatesSafe();
+
 		for (let i = 0; i < totalCatches; i++) {
 			const potentialFish = await getRandomFish(fishArray, false, userData);
 
@@ -3079,7 +3181,7 @@ async function netFishCommand(bot, message, args, group) {
 				break;
 			}
 
-			const randomItem = checkRandomItem();
+			const randomItem = checkRandomItem(rewardRates);
 			let isTrash = false;
 
 			if (randomItem) {
@@ -3252,10 +3354,22 @@ async function netFishCommand(bot, message, args, group) {
 			for (const item of caughtItems) {
 				const key = item.name;
 				if (!itemMap.has(key)) {
-					itemMap.set(key, { count: 0, emoji: item.emoji || "🎁", name: item.name, runas: 0 });
+					itemMap.set(key, {
+						count: 0,
+						emoji: item.emoji || "🎁",
+						name: item.name,
+						runas: 0,
+						awardedAmount: 0,
+						awardedUnit: item.awardedUnit || ""
+					});
 				}
-				itemMap.get(key).count += 1;
-				itemMap.get(key).runas += item.convertedRunas || 0;
+				const entry = itemMap.get(key);
+				entry.count += 1;
+				entry.runas += item.convertedRunas || 0;
+				if (item.awardedAmount > 0) {
+					entry.awardedAmount += item.awardedAmount;
+					if (item.awardedUnit) entry.awardedUnit = item.awardedUnit;
+				}
 			}
 			const aggregatedItems = Array.from(itemMap.values()).sort(
 				(a, b) => b.count - a.count || a.name.localeCompare(b.name)
@@ -3263,7 +3377,11 @@ async function netFishCommand(bot, message, args, group) {
 			contentMsg += `\n✨ *Itens & Buffs Obtidos:*\n`;
 			aggregatedItems.forEach((item) => {
 				const runasNote = item.runas > 0 ? ` _(teto atingido ➔ +${formatRunas(item.runas)})_` : "";
-				contentMsg += `  • ${item.count}x ${item.emoji} *${item.name}*${runasNote}\n`;
+				const awardNote =
+					item.awardedAmount > 0
+						? ` _(+${item.awardedAmount.toLocaleString("pt-BR")} ${item.awardedUnit})_`
+						: "";
+				contentMsg += `  • ${item.count}x ${item.emoji} *${item.name}*${awardNote}${runasNote}\n`;
 			});
 		}
 
@@ -4142,13 +4260,24 @@ async function fishingInfoCommand(bot, message) {
 		}
 		infoMessage += "\n";
 
+		const BankService = require("../services/BankService");
+		const rewardRates = await BankService.getCurrentRatesSafe();
 		infoMessage +=
 			"✨ *Buffs (Itens Benéficos)*\n_Chance por arremesso e melhorias na pescaria:_\n";
 		UPGRADES.forEach((item) => {
 			const pct = item.chance * DEFAULT_GLOBAL_FACTORS.buffChance * 100;
 			const pctStr =
 				(pct < 0.1 ? pct.toFixed(3) : pct.toFixed(2)).replace(/0+$/, "").replace(/\.$/, "") + "%";
-			infoMessage += `  ${item.emoji} *${item.name}* (\`${pctStr}\`): ${item.description}\n`;
+			let desc = item.description;
+			if (item.effect === "waifu_zinthos" || item.effect === "jardim_petalitas") {
+				const range = getFishingCurrencyRange(item, rewardRates);
+				const unit =
+					item.effect === "waifu_zinthos"
+						? "Zinthos no Waifuletes"
+						: "Petalitas no Jardim das Sombras";
+				desc = `Ganha de ${range.min.toLocaleString("pt-BR")} a ${range.max.toLocaleString("pt-BR")} ${unit} (cotação atual +10%)!`;
+			}
+			infoMessage += `  ${item.emoji} *${item.name}* (\`${pctStr}\`): ${desc}\n`;
 		});
 		infoMessage += "\n";
 
@@ -5053,5 +5182,6 @@ module.exports = {
 	getAllFishingUserIds,
 	applyItemEffect,
 	clearInventory,
-	checkRandomItem
+	checkRandomItem,
+	getFishingCurrencyRange
 };

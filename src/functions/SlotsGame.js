@@ -5,7 +5,12 @@ const Command = require("../models/Command");
 const ReturnMessage = require("../models/ReturnMessage");
 const FishingGame = require("./FishingGame");
 const GameEventService = require("../services/GameEventService");
-const { SLOTS_RUNAS_FACTOR } = require("../services/economyConstants");
+const {
+	SLOTS_RUNAS_FACTOR,
+	BASE_RUNAS_PER_ZINTHOS,
+	BASE_RUNAS_PER_JARDIM,
+	convertRunasToCurrencyRange
+} = require("../services/economyConstants");
 const telemetry = require("../telemetry");
 
 const logger = new Logger("slots-game");
@@ -98,8 +103,17 @@ const JARDIM_BONUS_SEEDS = [
 	{ id: "12_blood_rose", name: "Rosa de Sangue", tier: "rare" }
 ];
 
+const NON_BUFF_FISHING_EFFECTS = new Set([
+	"slots_coins",
+	"bank_runas",
+	"waifu_zinthos",
+	"jardim_petalitas"
+]);
+
 function pickFishingBuffs(count) {
-	const fishingUpgrades = FishingGame.UPGRADES.filter((u) => u.effect !== "slots_coins");
+	const fishingUpgrades = FishingGame.UPGRADES.filter(
+		(u) => !NON_BUFF_FISHING_EFFECTS.has(u.effect)
+	);
 	const chosen = [];
 	for (let b = 0; b < count; b++) {
 		const upgrade = fishingUpgrades[Math.floor(Math.random() * fishingUpgrades.length)];
@@ -138,7 +152,94 @@ function openSacolasDoCoveiro(numBags) {
 	return droppedSeeds;
 }
 
-function rollSingleReward(isPartial = false, isDiamond = false) {
+const SLOTS_CURRENCY_TIERS = {
+	tier1: { baseMinRunas: 600, baseMaxRunas: 2000, waifuTickets: 3 },
+	tier2: { baseMinRunas: 1600, baseMaxRunas: 3000, waifuTickets: 5 }
+};
+
+function getSlotsCurrencyRanges(rates = null) {
+	const rateZ =
+		Number(rates?.runasPerZinthos) > 0 ? Number(rates.runasPerZinthos) : BASE_RUNAS_PER_ZINTHOS;
+	const rateJ =
+		Number(rates?.runasPerJardimCoin) > 0
+			? Number(rates.runasPerJardimCoin)
+			: BASE_RUNAS_PER_JARDIM;
+
+	const buildTier = ({ baseMinRunas, baseMaxRunas, waifuTickets }) => {
+		const minRunas = Math.max(1, Math.round(baseMinRunas * SLOTS_RUNAS_FACTOR));
+		const maxRunas = Math.max(minRunas, Math.round(baseMaxRunas * SLOTS_RUNAS_FACTOR));
+		return {
+			runas: { min: minRunas, max: maxRunas },
+			zinthos: convertRunasToCurrencyRange(minRunas, maxRunas, rateZ),
+			petalitas: convertRunasToCurrencyRange(minRunas, maxRunas, rateJ),
+			waifuTickets
+		};
+	};
+
+	return {
+		tier1: buildTier(SLOTS_CURRENCY_TIERS.tier1),
+		tier2: buildTier(SLOTS_CURRENCY_TIERS.tier2)
+	};
+}
+
+function rollCurrencyTierReward(
+	tierKey,
+	tierRanges,
+	isPartial,
+	mult,
+	cashbackRate,
+	cashbackPercent
+) {
+	const currencyIndex = Math.floor(Math.random() * 3); // 0 = runas, 1 = zinthos, 2 = petalitas
+	const waifuTickets = isPartial ? 0 : tierRanges.waifuTickets * mult;
+
+	let runas = 0;
+	let zinthos = 0;
+	let jardimCoins = 0;
+	let currencyTag = "runas";
+
+	if (currencyIndex === 0) {
+		const { min, max } = tierRanges.runas;
+		runas = Math.floor(Math.random() * (max - min + 1)) + min;
+		runas = Math.max(1, Math.round(runas * mult));
+		if (isPartial) {
+			runas = Math.max(1, Math.floor(runas * cashbackRate));
+		}
+		currencyTag = "runas";
+	} else if (currencyIndex === 1) {
+		const { min, max } = tierRanges.zinthos;
+		zinthos = Math.floor(Math.random() * (max - min + 1)) + min;
+		zinthos = Math.max(1, Math.round(zinthos * mult));
+		if (isPartial) {
+			zinthos = Math.max(1, Math.floor(zinthos * cashbackRate));
+		}
+		currencyTag = "zinthos";
+	} else {
+		const { min, max } = tierRanges.petalitas;
+		jardimCoins = Math.floor(Math.random() * (max - min + 1)) + min;
+		jardimCoins = Math.max(1, Math.round(jardimCoins * mult));
+		if (isPartial) {
+			jardimCoins = Math.max(1, Math.floor(jardimCoins * cashbackRate));
+		}
+		currencyTag = "petalitas";
+	}
+
+	return {
+		category: `${tierKey}_${currencyTag}`,
+		runas,
+		zinthos,
+		jardimCoins,
+		waifuTickets,
+		junkItem: null,
+		coins: 0,
+		baits: 0,
+		buffs: [],
+		jardimBags: 0,
+		cashbackPercent
+	};
+}
+
+function rollSingleReward(isPartial = false, isDiamond = false, rates = null) {
 	const mult = isDiamond ? 5 : 1;
 	const cashbackPercent = isPartial ? Math.floor(Math.random() * (10 - 5 + 1)) + 5 : 0; // 5% a 10% (inteiros)
 	const cashbackRate = cashbackPercent / 100;
@@ -252,51 +353,27 @@ function rollSingleReward(isPartial = false, isDiamond = false) {
 			cashbackPercent
 		};
 	} else if (r < 100) {
-		// 15%: 600 a 2000 Runas (ᚱ) no RavenaBank (ajustado por SLOTS_RUNAS_FACTOR), 3 tickets de waifus
-		let runas = Math.floor(Math.random() * (2000 - 600 + 1)) + 600;
-		runas = Math.max(1, Math.round(runas * mult * SLOTS_RUNAS_FACTOR));
-		let waifuTickets = 0;
-		if (isPartial) {
-			runas = Math.max(1, Math.floor(runas * cashbackRate));
-		} else {
-			waifuTickets = 3 * mult;
-		}
-		return {
-			category: "runas_tier1",
-			runas,
-			zinthos: 0,
-			waifuTickets,
-			junkItem: null,
-			coins: 0,
-			baits: 0,
-			buffs: [],
-			jardimCoins: 0,
-			jardimBags: 0,
+		// 15%: Tier 1 de moeda (Runas, Zinthos ou Petalitas pela cotação atual + 10%) + 3 tickets de waifus
+		const ranges = getSlotsCurrencyRanges(rates);
+		return rollCurrencyTierReward(
+			"runas_tier1",
+			ranges.tier1,
+			isPartial,
+			mult,
+			cashbackRate,
 			cashbackPercent
-		};
+		);
 	} else {
-		// 10%: 1600 a 3000 Runas (ᚱ) no RavenaBank (ajustado por SLOTS_RUNAS_FACTOR), 5 tickets de waifus
-		let runas = Math.floor(Math.random() * (3000 - 1600 + 1)) + 1600;
-		runas = Math.max(1, Math.round(runas * mult * SLOTS_RUNAS_FACTOR));
-		let waifuTickets = 0;
-		if (isPartial) {
-			runas = Math.max(1, Math.floor(runas * cashbackRate));
-		} else {
-			waifuTickets = 5 * mult;
-		}
-		return {
-			category: "runas_tier2",
-			runas,
-			zinthos: 0,
-			waifuTickets,
-			junkItem: null,
-			coins: 0,
-			baits: 0,
-			buffs: [],
-			jardimCoins: 0,
-			jardimBags: 0,
+		// 10%: Tier 2 de moeda (Runas, Zinthos ou Petalitas pela cotação atual + 10%) + 5 tickets de waifus
+		const ranges = getSlotsCurrencyRanges(rates);
+		return rollCurrencyTierReward(
+			"runas_tier2",
+			ranges.tier2,
+			isPartial,
+			mult,
+			cashbackRate,
 			cashbackPercent
-		};
+		);
 	}
 }
 
@@ -834,9 +911,12 @@ async function slotsCommand(bot, message, args, group) {
 		const junkItemsWon = [];
 		const partialCashbackPercents = [];
 
+		const BankService = require("../services/BankService");
+		const rewardRates = await BankService.getCurrentRatesSafe();
+
 		for (const roll of rollResults) {
 			if (roll.isWin) {
-				const reward = rollSingleReward(false, roll.isDiamond);
+				const reward = rollSingleReward(false, roll.isDiamond, rewardRates);
 				totalCoinsWon += reward.coins;
 				totalBaitsWon += reward.baits;
 				if (reward.buffs.length > 0) totalBuffsWon.push(...reward.buffs);
@@ -847,7 +927,7 @@ async function slotsCommand(bot, message, args, group) {
 				totalTicketsWon += reward.waifuTickets;
 				if (reward.junkItem) junkItemsWon.push(reward.junkItem);
 			} else if (roll.isPartial) {
-				const reward = rollSingleReward(true, false);
+				const reward = rollSingleReward(true, false, rewardRates);
 				totalCoinsWon += reward.coins;
 				totalBaitsWon += reward.baits;
 				totalJardimCoinsWon += reward.jardimCoins;
@@ -934,11 +1014,11 @@ async function slotsCommand(bot, message, args, group) {
 						});
 					}
 				}
-				await savePrize(
-					userId,
-					`${totalJardimCoinsWon} Moedas do Jardim + ${totalJardimBagsWon} Sacolas`,
-					"bom"
-				);
+				const jardimPrizeLabel =
+					totalJardimBagsWon > 0
+						? `${totalJardimCoinsWon} Petalitas + ${totalJardimBagsWon} Sacolas`
+						: `${totalJardimCoinsWon} Petalitas`;
+				await savePrize(userId, jardimPrizeLabel, "bom");
 			} catch (jardimErr) {
 				logger.warn(`[slots] Falha ao entregar prêmio do Jardim: ${jardimErr.message}`);
 			}
@@ -970,6 +1050,12 @@ async function slotsCommand(bot, message, args, group) {
 				logger.warn(`[slots] Falha ao entregar Zinthos: ${zErr.message}`);
 			}
 		}
+
+		telemetry.setAttrs({
+			"ravena.slots.runas_won": totalRunasWon,
+			"ravena.slots.zinthos_won": totalZinthosWon,
+			"ravena.slots.petalitas_won": totalJardimCoinsWon
+		});
 
 		// Credita Tickets de Waifus
 		if (totalTicketsWon > 0) {
@@ -1026,7 +1112,7 @@ async function slotsCommand(bot, message, args, group) {
 			}
 		}
 		if (totalJardimCoinsWon > 0 || totalJardimBagsWon > 0) {
-			let jDesc = `• 🌾 *+${totalJardimCoinsWon.toLocaleString("pt-BR")} Moedas do Jardim*`;
+			let jDesc = `• 🌸 *+${totalJardimCoinsWon.toLocaleString("pt-BR")} Petalitas (Moedas do Jardim)*`;
 			if (totalJardimBagsWon > 0) {
 				jDesc += ` e *${totalJardimBagsWon} Sacola${totalJardimBagsWon > 1 ? "s" : ""} do Coveiro*`;
 				if (allOpenedSeeds && Object.keys(allOpenedSeeds).length > 0) {
@@ -1093,6 +1179,11 @@ async function slotsHelpCommand(bot, message, args, group) {
 		return await slotsPrizesCommand(bot, message, args, group);
 	}
 
+	const BankService = require("../services/BankService");
+	const rates = await BankService.getCurrentRatesSafe();
+	const ranges = getSlotsCurrencyRanges(rates);
+	const fmt = (n) => Number(n || 0).toLocaleString("pt-BR");
+
 	const helpMessage = `🎰 *TABELA DE PROBABILIDADES E PRÊMIOS — CAÇA-COISAS* 🎰
 
 🎯 *Probabilidades por Giro:*
@@ -1106,15 +1197,21 @@ async function slotsHelpCommand(bot, message, args, group) {
 • 🪙 *20%* — 10 a 80 Moedinhas do Slots
 • 🎣 *20%* — 5 a 25 Iscas de Pesca + 1 Buff Aleatório
 • 🎣 *15%* — 15 a 50 Iscas de Pesca + 2 a 5 Buffs Aleatórios (com descrição de efeitos)
-• 🌾 *20%* — 300 a 2.500 Moedas do Jardim + 1 a 5 Sacolas do Coveiro
-• ᚱ *15%* — 600 a 2.000 Runas (ᚱ) + 3 Tickets de Waifus
-• ᚱ *10%* — 1.600 a 3.000 Runas (ᚱ) + 5 Tickets de Waifus
+• 🌾 *20%* — 300 a 2.500 Petalitas (Moedas do Jardim) + 1 a 5 Sacolas do Coveiro
+• 💰 *15%* — Moeda aleatória (1/3 cada) + 3 Tickets de Waifus:
+  - ᚱ ${fmt(ranges.tier1.runas.min)} a ${fmt(ranges.tier1.runas.max)} Runas
+  - 💜 ${fmt(ranges.tier1.zinthos.min)} a ${fmt(ranges.tier1.zinthos.max)} Zinthos _(cotação atual +10%)_
+  - 🌸 ${fmt(ranges.tier1.petalitas.min)} a ${fmt(ranges.tier1.petalitas.max)} Petalitas _(cotação atual +10%)_
+• 💰 *10%* — Moeda aleatória (1/3 cada) + 5 Tickets de Waifus:
+  - ᚱ ${fmt(ranges.tier2.runas.min)} a ${fmt(ranges.tier2.runas.max)} Runas
+  - 💜 ${fmt(ranges.tier2.zinthos.min)} a ${fmt(ranges.tier2.zinthos.max)} Zinthos _(cotação atual +10%)_
+  - 🌸 ${fmt(ranges.tier2.petalitas.min)} a ${fmt(ranges.tier2.petalitas.max)} Petalitas _(cotação atual +10%)_
 
 ⚙️ *Regras e Funcionamento:*
 • 🪙 *Custo:* 1 moedinha por giro.
 • 🎰 *Giros por comando:* até ${MAX_ROLLS_PER_COMMAND} (\`!slots <quantidade>\` ou \`!slots tudo\`). Só os giros que premiaram são listados; o restante vira "E mais N...".
 • ⏳ *Recarga passiva:* 1 moedinha a cada 2 minutos (acumula até 5 passivas).
-• 🥈 *Vitória Parcial (2 símbolos):* Concede de 5% a 10% (aleatório) de moedas, iscas, moedas do jardim ou Runas (arredondado para baixo, mín. 1). Se cair lixo, entrega 1. Itens, buffs e tickets não entram na vitória parcial.
+• 🥈 *Vitória Parcial (2 símbolos):* Concede de 5% a 10% (aleatório) de moedas, iscas, Runas, Zinthos ou Petalitas (arredondado para baixo, mín. 1). Se cair lixo, entrega 1. Itens, buffs e tickets não entram na vitória parcial.
 • 📜 Para consultar seu histórico de prêmios pessoais: \`!slots-historico\` ou \`!slots-premios historico\``;
 
 	return new ReturnMessage({
@@ -1406,6 +1503,8 @@ module.exports = {
 	getWeeklySlotsStats,
 	openSacolasDoCoveiro,
 	buildRollsBlock,
+	rollSingleReward,
+	getSlotsCurrencyRanges,
 	MAX_STORED_COINS,
 	MAX_ROLLS_PER_COMMAND
 };

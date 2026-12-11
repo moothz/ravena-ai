@@ -17,6 +17,7 @@
 const BASE_RUNAS_PER_KG_FISH = 1000 / 800; // 1.25 Runas / kg
 const BASE_RUNAS_PER_ZINTHOS = 1000 / 3500; // ~0.2857 Runas / Zinthos
 const BASE_RUNAS_PER_JARDIM = 1000 / 8000; // 0.125 Runas / Petalita (Ptl)
+const CURRENCY_REWARD_RATE_BONUS = 1.1; // +10% sobre a cotação atual ao pagar prêmios de jogos em Zinthos ou Petalitas
 
 // Cotas diárias de economia: venda para ganhar Runas (300k/dia unificado) e caminho inverso para jogos (base 500k Zinthos, 300k Petalitas, 300 moedas, 200 iscas)
 const DAILY_LIMITS = {
@@ -73,12 +74,36 @@ const BICHO_LIMITS = {
 };
 
 /**
+ * Converte uma faixa [minRunas, maxRunas] para outra moeda (Zinthos ou Petalitas) usando a cotação
+ * atual (runasPerUnit) com acréscimo de bônus (padrão +10%).
+ */
+function convertRunasToCurrencyRange(
+	minRunas,
+	maxRunas,
+	runasPerUnit,
+	bonusFactor = CURRENCY_REWARD_RATE_BONUS
+) {
+	const rate = Number(runasPerUnit);
+	if (!Number.isFinite(rate) || rate <= 0) {
+		throw new Error(`Cotação inválida para conversão de recompensa: ${runasPerUnit}`);
+	}
+	const minVal = Math.max(1, Math.round((Number(minRunas) / rate) * bonusFactor));
+	const maxVal = Math.max(minVal, Math.round((Number(maxRunas) / rate) * bonusFactor));
+	return { min: minVal, max: maxVal };
+}
+
+/**
  * Parâmetros no formato lido pela carga (as chaves achatadas, ex. cambio.BASE_RUNAS_PER_ZINTHOS,
  * cotas.DAILY_LIMITS.venda_runas, loja.STORE_PRICES.moeda, bicho.BICHO_MULTIPLIERS.grupo, são as que aparecem nas anotações).
  */
 function economyParams() {
 	return {
-		cambio: { BASE_RUNAS_PER_KG_FISH, BASE_RUNAS_PER_ZINTHOS, BASE_RUNAS_PER_JARDIM },
+		cambio: {
+			BASE_RUNAS_PER_KG_FISH,
+			BASE_RUNAS_PER_ZINTHOS,
+			BASE_RUNAS_PER_JARDIM,
+			CURRENCY_REWARD_RATE_BONUS
+		},
 		cotas: { DAILY_LIMITS, WEEKLY_LIMITS },
 		loja: { STORE_PRICES, STORE_LIMITS },
 		pesca: { CAP_OVERFLOW_RUNAS_FACTOR },
@@ -94,6 +119,7 @@ module.exports = {
 	BASE_RUNAS_PER_KG_FISH,
 	BASE_RUNAS_PER_ZINTHOS,
 	BASE_RUNAS_PER_JARDIM,
+	CURRENCY_REWARD_RATE_BONUS,
 	DAILY_LIMITS,
 	WEEKLY_LIMITS,
 	CAP_OVERFLOW_RUNAS_FACTOR,
@@ -102,6 +128,7 @@ module.exports = {
 	STORE_LIMITS,
 	BICHO_MULTIPLIERS,
 	BICHO_LIMITS,
+	convertRunasToCurrencyRange,
 	economyParams,
 	ALL_CURRENCIES_GROUPS
 };
