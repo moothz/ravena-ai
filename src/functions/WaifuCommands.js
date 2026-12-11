@@ -5629,8 +5629,9 @@ async function listarColecoes(bot, message, args) {
 			}
 			collections.forEach((col) => {
 				const lock = col.isPrivate ? " 🔒" : "";
+				const rule = Array.isArray(col.seriesKeywords) && col.seriesKeywords.length ? " 📌" : "";
 				const numStr = String(listIdx++).padStart(2, "0");
-				text += `${numStr}. 📂 *${col.name}*${lock} — ${col.characterCount} personagem(ns)\n`;
+				text += `${numStr}. 📂 *${col.name}*${lock}${rule} — ${col.characterCount} personagem(ns)\n`;
 				if (col.description) {
 					text += `   📝 _${col.description}_\n`;
 				}
@@ -5643,6 +5644,7 @@ async function listarColecoes(bot, message, args) {
 			text += `• Remover waifu: \`!mu-col-rem <personagem>\`\n`;
 			text += `• Reordenar pastas: \`!mu-col-ordem <pasta1> | <pasta2>\`\n`;
 			text += `• Alternar privacidade: \`!mu-col-privada <pasta>\`\n`;
+			text += `• Regra de série: \`!mu-col-regra <pasta> | <séries>\`\n`;
 			text += `• Apagar pasta: \`!mu-col-del <nome ou número>\``;
 
 			return new ReturnMessage({ chatId, content: text });
@@ -5705,6 +5707,14 @@ async function listarColecoes(bot, message, args) {
 			text += `📝 _${selected.description}_\n\n`;
 		} else {
 			text += `\n`;
+		}
+
+		if (
+			!selected.isMythicCol &&
+			Array.isArray(selected.seriesKeywords) &&
+			selected.seriesKeywords.length
+		) {
+			text += `📌 _Regra automática: entra quem for de ${selected.seriesKeywords.join(", ")}_\n\n`;
 		}
 
 		if (totalCount === 0) {
@@ -6147,6 +6157,120 @@ async function reordenarColecoes(bot, message, args) {
 		return new ReturnMessage({ chatId, content: msg });
 	} catch (err) {
 		return handleApiError(err, chatId, "Erro ao reordenar coleções.");
+	}
+}
+
+/**
+ * Define a regra de séries de uma coleção: personagens cuja série case com alguma
+ * palavra-chave entram automaticamente na pasta ao casar
+ * (!mu-col-regra <pasta> | <serie1>, <serie2>, ...)
+ */
+async function definirRegrasColecao(bot, message, args) {
+	const chatId = message.group ?? message.author;
+	const userId = getUserId(message);
+	const rawInput = (args || []).join(" ").trim();
+
+	if (!rawInput.includes("|")) {
+		return new ReturnMessage({
+			chatId,
+			content:
+				"❌ Formato inválido.\nUse: `!mu-col-regra <pasta> | <serie1>, <serie2>, ...`\nExemplo: `!mu-col-regra Dragon Ball | dragonball, dragon ball gt, dragon ball super`\n\nPara remover a regra: `!mu-col-regra <pasta> | limpar`"
+		});
+	}
+
+	const parts = rawInput.split("|");
+	const colInput = parts[0].trim();
+	const rulesInput = parts.slice(1).join("|").trim();
+
+	if (!colInput || !rulesInput) {
+		return new ReturnMessage({
+			chatId,
+			content:
+				"❌ Informe a pasta e as séries da regra.\nExemplo: `!mu-col-regra Dragon Ball | dragonball, dragon ball z`"
+		});
+	}
+
+	const CLEAR_RULE_TOKENS = new Set(["limpar", "remover", "nenhuma", "nenhum", "off", "apagar"]);
+	const isClear = CLEAR_RULE_TOKENS.has(rulesInput.toLowerCase());
+
+	let series = [];
+	if (!isClear) {
+		series = rulesInput
+			.split(/[,;]+/)
+			.map((s) => s.trim())
+			.filter(Boolean);
+		// Dedupe case-insensitive (a API também normaliza acentos/pontuação)
+		const seen = new Set();
+		series = series.filter((s) => {
+			const key = s.toLowerCase();
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		});
+		if (!series.length) {
+			return new ReturnMessage({
+				chatId,
+				content:
+					"❌ Nenhuma série válida informada.\nExemplo: `!mu-col-regra Dragon Ball | dragonball, dragon ball z`"
+			});
+		}
+	}
+
+	try {
+		const { data } = await api.get(`/user/${userId}/collections`);
+		const collections = data.data || [];
+
+		let target = null;
+		if (/^\d+$/.test(colInput)) {
+			const idx = parseInt(colInput, 10);
+			if (idx >= 1 && idx <= collections.length) {
+				target = collections[idx - 1];
+			}
+		}
+		if (!target) {
+			const qLower = colInput.toLowerCase();
+			target =
+				collections.find((c) => c.id === colInput || c.name.toLowerCase() === qLower) ||
+				collections.find((c) => c.name.toLowerCase().includes(qLower));
+		}
+
+		if (!target) {
+			return new ReturnMessage({
+				chatId,
+				content: `❌ Coleção "${colInput}" não encontrada.\nUse \`!mu-colecoes\` para ver suas pastas cadastradas.`
+			});
+		}
+
+		const res = await api.patch(
+			`/user/${userId}/collections/${encodeURIComponent(target.id)}/rules`,
+			{
+				series
+			}
+		);
+		const ruleData = res.data?.data || {};
+		const added = ruleData.retroactiveAdded || [];
+		const savedSeries =
+			Array.isArray(ruleData.seriesKeywords) && ruleData.seriesKeywords.length
+				? ruleData.seriesKeywords
+				: series;
+
+		let msg = "";
+		if (isClear) {
+			msg = `📌 Regra da coleção 📂 *${target.name}* removida!\n\nNovos casamentos não serão mais alocados automaticamente nesta pasta.`;
+		} else {
+			msg = `📌 Regra da coleção 📂 *${target.name}* definida!\n\n🔑 Palavras-chave: ${savedSeries.map((s) => `\`${s}\``).join(", ")}\n\nA partir de agora, quem casar com um personagem da série de alguma palavra-chave entra automaticamente na pasta.`;
+			if (added.length) {
+				msg += `\n📥 ${added.length} personagem(ns) do seu harém já entraram automaticamente na pasta:\n`;
+				added.slice(0, 10).forEach((c) => {
+					msg += `• ${c.name}\n`;
+				});
+				if (added.length > 10) msg += `• ... e mais ${added.length - 10}\n`;
+			}
+		}
+
+		return new ReturnMessage({ chatId, content: msg });
+	} catch (err) {
+		return handleApiError(err, chatId, "Erro ao definir regra da coleção.");
 	}
 }
 
@@ -8248,6 +8372,7 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-col-add <pasta> | <personagem>\` — Move uma waifu do harém para a pasta.\n`;
 	text += `• \`!mu-col-rem <personagem>\` — Remove a waifu de sua pasta atual.\n`;
 	text += `• \`!mu-col-privada <pasta>\` (alias: \`!mu-col-priv\`) — Alterna a visibilidade privada de uma coleção.\n`;
+	text += `• \`!mu-col-regra <pasta> | <serie1>, <serie2>\` (alias: \`!mu-col-regras\`) — Regra de série: quem casar com personagem da série entra automático na pasta. \`| limpar\` remove a regra.\n`;
 	text += `• \`!mu-col-ordem <pasta1> | <pasta2> | ...\` (alias: \`!mu-col-ordenar\`) — Define a ordem de exibição das coleções.\n\n`;
 
 	text += `💰 *Economia & Perfil:*\n`;
@@ -10045,6 +10170,29 @@ const commands = [
 		reply: true,
 		method: reordenarColecoes
 	}),
+	new Command({
+		name: "mu-col-regra",
+		cooldown: 20,
+		description:
+			"Define a regra de séries para entrada automática na pasta (!mu-col-regra <pasta> | <serie1>, <serie2>)",
+		category: "mudae",
+		group: "muwaifu-colecoes",
+		needsArgs: true,
+		reactions: { before: "📌", after: "✅", error: "❌" },
+		reply: true,
+		method: definirRegrasColecao
+	}),
+	new Command({
+		name: "mu-col-regras",
+		cooldown: 20,
+		description: "Alias de !mu-col-regra",
+		category: "mudae",
+		group: "muwaifu-colecoes",
+		needsArgs: true,
+		reactions: { before: "📌", after: "✅", error: "❌" },
+		reply: true,
+		method: definirRegrasColecao
+	}),
 
 	// ── PERFIL ──────────────────────────────────────────────────────────────
 	new Command({
@@ -11465,6 +11613,7 @@ module.exports = {
 	removerPersonagemColecao,
 	alternarPrivacidadeColecao,
 	reordenarColecoes,
+	definirRegrasColecao,
 	extractFirstMention,
 	resolveCharacter,
 	verPerfil,
