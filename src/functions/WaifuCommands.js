@@ -6220,11 +6220,14 @@ async function definirRegrasColecao(bot, message, args) {
 		const { data } = await api.get(`/user/${userId}/collections`);
 		const collections = data.data || [];
 
-		const idx = parseInt(colInput, 10);
 		let target = null;
-		if (!isNaN(idx) && idx >= 1 && idx <= collections.length) {
-			target = collections[idx - 1];
-		} else {
+		if (/^\d+$/.test(colInput)) {
+			const idx = parseInt(colInput, 10);
+			if (idx >= 1 && idx <= collections.length) {
+				target = collections[idx - 1];
+			}
+		}
+		if (!target) {
 			const qLower = colInput.toLowerCase();
 			target =
 				collections.find((c) => c.id === colInput || c.name.toLowerCase() === qLower) ||
@@ -6246,12 +6249,16 @@ async function definirRegrasColecao(bot, message, args) {
 		);
 		const ruleData = res.data?.data || {};
 		const added = ruleData.retroactiveAdded || [];
+		const savedSeries =
+			Array.isArray(ruleData.seriesKeywords) && ruleData.seriesKeywords.length
+				? ruleData.seriesKeywords
+				: series;
 
 		let msg = "";
 		if (isClear) {
 			msg = `📌 Regra da coleção 📂 *${target.name}* removida!\n\nNovos casamentos não serão mais alocados automaticamente nesta pasta.`;
 		} else {
-			msg = `📌 Regra da coleção 📂 *${target.name}* definida!\n\n🔑 Palavras-chave: ${series.map((s) => `\`${s}\``).join(", ")}\n\nA partir de agora, quem casar com um personagem da série de alguma palavra-chave entra automaticamente na pasta.`;
+			msg = `📌 Regra da coleção 📂 *${target.name}* definida!\n\n🔑 Palavras-chave: ${savedSeries.map((s) => `\`${s}\``).join(", ")}\n\nA partir de agora, quem casar com um personagem da série de alguma palavra-chave entra automaticamente na pasta.`;
 			if (added.length) {
 				msg += `\n📥 ${added.length} personagem(ns) do seu harém já entraram automaticamente na pasta:\n`;
 				added.slice(0, 10).forEach((c) => {
