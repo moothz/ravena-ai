@@ -27,6 +27,12 @@ function escapeHtml(str) {
  * - massa (janela curta, padrão 300s, threshold 15): rajada de drops, dessincronização aguda;
  * - esparso persistente (janela longa, padrão 24h, threshold 5): quedas lentas que sozinhas
  *   nunca cruzam o threshold de massa, mas mantêm o grupo mudo por dias.
+ *
+ * Filtros anti-replay (o whatsmeow reemite drops antigos do history sync a cada reconexão):
+ * - dedupe por ID da mensagem (a mesma mensagem reemitida não conta duas vezes);
+ * - idade máxima do drop (mensagem com timestamp muito antigo é replay, não queda viva);
+ * - pertencimento ao grupo (se o bot saiu do grupo via !sa-leaveGrupo e não voltou,
+ *   os drops do grupo são suprimidos — o replay é de mensagens velhas, não de entrega viva).
  */
 class SenderDropMonitor {
 	static instance = null;
@@ -43,6 +49,7 @@ class SenderDropMonitor {
 		this.hits = new Map(); // key -> Array<number (timestamps)> (janela curta)
 		this.hitsSparse = new Map(); // key -> Array<number (timestamps)> (janela longa)
 		this.lastAlert = new Map(); // key -> number (timestamp)
+		this.seenIds = new Map(); // key -> Set<string> (IDs de mensagem já contados, anti-replay)
 
 		this.threshold = parseInt(process.env.SENDER_DROP_ALERT_THRESHOLD, 10) || 15;
 		this.windowMs = (parseInt(process.env.SENDER_DROP_ALERT_WINDOW_SEC, 10) || 300) * 1000;
@@ -51,6 +58,49 @@ class SenderDropMonitor {
 		this.sparseThreshold = parseInt(process.env.SENDER_DROP_ALERT_SPARSE_THRESHOLD, 10) || 5;
 		this.sparseWindowMs =
 			(parseInt(process.env.SENDER_DROP_ALERT_SPARSE_WINDOW_SEC, 10) || 86400) * 1000;
+
+		// Drop mais antigo que isso é tratado como replay do history sync (padrão = janela esparsa).
+		this.maxAgeMs = (parseInt(process.env.SENDER_DROP_ALERT_MAX_AGE_SEC, 10) || 86400) * 1000;
+		// Limite de IDs memorizados por chat para o dedupe (memória bounded).
+		this.maxSeenIdsPerChat = parseInt(process.env.SENDER_DROP_ALERT_MAX_SEEN_IDS, 10) || 500;
+	}
+
+	/**
+	 * Verifica se o bot saiu manualmente deste grupo (via !sa-leaveGrupo) e ainda não voltou.
+	 * Usa o registro de saída manual (group_manual_leaves) e a presença atual do bot na lista
+	 * botsInGroup do grupo. Fail-open: em qualquer dúvida, conta o drop normalmente.
+	 * @param {Object} bot
+	 * @param {string} botId
+	 * @param {string} chatId
+	 * @returns {Promise<boolean>} true = suprimir (bot fora do grupo)
+	 */
+	async isBotLeftGroup(bot, botId, chatId) {
+		try {
+			const db = bot?.database;
+			if (!db || typeof db.getManualGroupLeave !== "function") {
+				return false;
+			}
+			const leave = await db.getManualGroupLeave(chatId);
+			if (!leave || leave.bot_id !== botId) {
+				return false;
+			}
+			// Existe saída manual registrada para este bot: confere se ele já voltou.
+			// O EventHandler marca setBotInGroup(true) em join e ao receber mensagem no grupo,
+			// então botsInGroup vazio = bot continua fora.
+			if (typeof db.getGroup === "function") {
+				const group = await db.getGroup(chatId);
+				if (group && Array.isArray(group.botsInGroup)) {
+					return !group.botsInGroup.includes(botId);
+				}
+			}
+			return true;
+		} catch (err) {
+			this.logger.error(
+				`[isBotLeftGroup] Erro ao checar pertencimento de ${botId} em ${chatId}:`,
+				err
+			);
+			return false;
+		}
 	}
 
 	/**
@@ -58,7 +108,7 @@ class SenderDropMonitor {
 	 * @param {Object} bot - Instância do bot que recebeu o evento
 	 * @param {Object} data - Objeto do evento UndecryptableMessage
 	 */
-	recordDrop(bot, data) {
+	async recordDrop(bot, data) {
 		try {
 			const chatId = data?.Info?.Chat;
 			if (!chatId || !chatId.endsWith("@g.us")) {
@@ -68,6 +118,51 @@ class SenderDropMonitor {
 			const botId = bot?.id || bot?.instanceName || "unknown-bot";
 			const key = `${botId}|${chatId}`;
 			const now = Date.now();
+
+			// Filtro anti-replay 1: dedupe por ID da mensagem. O history sync reemite as
+			// mesmas mensagens indecifráveis a cada reconexão; contar de novo inflaria a janela.
+			const msgId = data?.Info?.ID;
+			if (msgId) {
+				let seen = this.seenIds.get(key);
+				if (!seen) {
+					seen = new Set();
+					this.seenIds.set(key, seen);
+				}
+				if (seen.has(msgId)) {
+					telemetry.addEvent("sender-drop replay suppressed", {
+						"ravena.sender-drop.reason": "duplicate-id"
+					});
+					return;
+				}
+				seen.add(msgId);
+				if (seen.size > this.maxSeenIdsPerChat) {
+					// Set itera em ordem de inserção: remove os mais antigos até metade da capacidade.
+					const half = Math.floor(this.maxSeenIdsPerChat / 2);
+					for (const id of seen) {
+						seen.delete(id);
+						if (seen.size <= half) break;
+					}
+				}
+			}
+
+			// Filtro anti-replay 2: idade do drop. Mensagem com timestamp muito antigo é
+			// replay do store, não entrega viva do grupo.
+			const msgTs = Date.parse(data?.Info?.Timestamp || "");
+			if (Number.isFinite(msgTs) && now - msgTs > this.maxAgeMs) {
+				telemetry.addEvent("sender-drop replay suppressed", {
+					"ravena.sender-drop.reason": "stale-timestamp"
+				});
+				return;
+			}
+
+			// Filtro anti-replay 3: bot saiu do grupo (via !sa-leaveGrupo) e não voltou.
+			// Os drops restantes são mensagens velhas do store sendo reemitidas no reconecte.
+			if (await this.isBotLeftGroup(bot, botId, chatId)) {
+				telemetry.addEvent("sender-drop replay suppressed", {
+					"ravena.sender-drop.reason": "bot-left-group"
+				});
+				return;
+			}
 
 			// Atualiza janela deslizante
 			const timestamps = (this.hits.get(key) || []).filter((ts) => now - ts <= this.windowMs);
@@ -178,6 +273,7 @@ class SenderDropMonitor {
 		this.hits.clear();
 		this.hitsSparse.clear();
 		this.lastAlert.clear();
+		this.seenIds.clear();
 	}
 }
 

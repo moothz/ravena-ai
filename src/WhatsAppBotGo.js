@@ -2974,7 +2974,11 @@ class WhatsAppBotGo {
 
 				case "UndecryptableMessage": {
 					if (payload.data?.UnavailableType === "sender_drop") {
-						SenderDropMonitor.getInstance().recordDrop(this, payload.data);
+						SenderDropMonitor.getInstance()
+							.recordDrop(this, payload.data)
+							.catch((err) => {
+								this.logger.error(`[${this.id}] Erro ao registrar sender_drop:`, err);
+							});
 					}
 					break;
 				}

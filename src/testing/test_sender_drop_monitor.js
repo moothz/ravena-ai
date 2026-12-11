@@ -51,11 +51,11 @@ async function runTests() {
 
 		// 1. Drops abaixo do threshold não disparam alerta
 		console.log("Teste 1: Drops abaixo do threshold...");
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("120363000000000001@g.us", "5511999999999@s.whatsapp.net")
 		);
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("120363000000000001@g.us", "5511888888888@s.whatsapp.net")
 		);
@@ -68,7 +68,7 @@ async function runTests() {
 
 		// 2. Drop atingindo o threshold dispara o alerta
 		console.log("Teste 2: Atingindo threshold...");
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("120363000000000001@g.us", "5511777777777@s.whatsapp.net")
 		);
@@ -102,11 +102,11 @@ async function runTests() {
 
 		// 3. Drops subsequentes dentro do cooldown NÃO disparam novo alerta
 		console.log("Teste 3: Drops dentro do cooldown...");
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("120363000000000001@g.us", "5511666666666@s.whatsapp.net")
 		);
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("120363000000000001@g.us", "5511555555555@s.whatsapp.net")
 		);
@@ -120,15 +120,15 @@ async function runTests() {
 
 		// 4. Outro grupo recebe alerta independente
 		console.log("Teste 4: Outro grupo deve ter contagem independente...");
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("120363999999999999@g.us", "5511111111111@s.whatsapp.net")
 		);
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("120363999999999999@g.us", "5511222222222@s.whatsapp.net")
 		);
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("120363999999999999@g.us", "5511333333333@s.whatsapp.net")
 		);
@@ -142,7 +142,7 @@ async function runTests() {
 
 		// 5. Ignora mensagens privadas (chatId que não termina em @g.us)
 		console.log("Teste 5: Ignora chats privados...");
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("5511999999999@s.whatsapp.net", "5511999999999@s.whatsapp.net")
 		);
@@ -156,7 +156,7 @@ async function runTests() {
 		// 6. Detector esparso: drops abaixo do threshold de massa, mas acima do esparso, alertam
 		console.log("Teste 6: Quedas esparsas persistentes disparam alerta...");
 		monitor.sparseThreshold = 2;
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("120363000000000002@g.us", "5511444444444@s.whatsapp.net")
 		);
@@ -166,7 +166,7 @@ async function runTests() {
 			2,
 			"1 drop esparso não deve disparar alerta (sparseThreshold=2)"
 		);
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("120363000000000002@g.us", "5511333333333@s.whatsapp.net")
 		);
@@ -189,7 +189,7 @@ async function runTests() {
 
 		// 7. Detector esparso respeita o cooldown compartilhado
 		console.log("Teste 7: Alerta esparso dentro do cooldown é suprimido...");
-		monitor.recordDrop(
+		await monitor.recordDrop(
 			fakeBot,
 			makeEvent("120363000000000002@g.us", "5511222222222@s.whatsapp.net")
 		);
@@ -198,6 +198,125 @@ async function runTests() {
 			sentMessages.length,
 			3,
 			"Segundo alerta esparso dentro do cooldown deve ser suprimido"
+		);
+		console.log("  ✓ OK");
+
+		// 8. Dedupe por ID: replay da mesma mensagem não conta duas vezes
+		console.log("Teste 8: Replay da mesma mensagem ID é deduplicado...");
+		monitor.sparseThreshold = 2;
+		const replayId = "MSG_REPLAY_SAME_ID";
+		const replayEvent = makeEvent("120363000000000003@g.us", "5511999990001@s.whatsapp.net");
+		replayEvent.Info.ID = replayId;
+		await monitor.recordDrop(fakeBot, replayEvent);
+		await monitor.recordDrop(fakeBot, replayEvent); // replay do history sync, mesmo ID
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.strictEqual(
+			sentMessages.length,
+			3,
+			"Replay da mesma mensagem não deve somar na janela (1 drop único < sparseThreshold=2)"
+		);
+		const replayEvent2 = makeEvent("120363000000000003@g.us", "5511999990002@s.whatsapp.net");
+		await monitor.recordDrop(fakeBot, replayEvent2); // ID diferente conta
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.strictEqual(
+			sentMessages.length,
+			4,
+			"Segundo drop com ID diferente deve completar a janela e disparar alerta"
+		);
+		console.log("  ✓ OK");
+
+		// 9. Timestamp antigo é replay do store, não queda viva
+		console.log("Teste 9: Drop com timestamp antigo é ignorado...");
+		monitor.maxAgeMs = 1000;
+		const staleEvent = makeEvent("120363000000000004@g.us", "5511999990003@s.whatsapp.net");
+		staleEvent.Info.Timestamp = new Date(Date.now() - 60000).toISOString();
+		await monitor.recordDrop(fakeBot, staleEvent);
+		await monitor.recordDrop(fakeBot, staleEvent);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.strictEqual(
+			sentMessages.length,
+			4,
+			"Drops com timestamp mais velho que maxAgeMs não devem entrar na janela"
+		);
+		const freshEvent = makeEvent("120363000000000004@g.us", "5511999990004@s.whatsapp.net");
+		freshEvent.Info.Timestamp = new Date().toISOString();
+		await monitor.recordDrop(fakeBot, freshEvent);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.strictEqual(sentMessages.length, 4, "1 drop vivo ainda não dispara (sparseThreshold=2)");
+		const freshEvent2 = makeEvent("120363000000000004@g.us", "5511999990005@s.whatsapp.net");
+		freshEvent2.Info.Timestamp = new Date().toISOString();
+		await monitor.recordDrop(fakeBot, freshEvent2);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.strictEqual(
+			sentMessages.length,
+			5,
+			"Drops vivos dentro de maxAgeMs devem contar normalmente"
+		);
+		monitor.maxAgeMs = 86400 * 1000;
+		console.log("  ✓ OK");
+
+		// 10. Bot saiu do grupo (saída manual registrada) e não voltou: drops suprimidos
+		console.log("Teste 10: Bot que saiu do grupo não alerta sobre replay...");
+		monitor.threshold = 3;
+		const botDb = {
+			leave: null,
+			botsInGroup: [],
+			async getManualGroupLeave() {
+				return this.leave;
+			},
+			async getGroup() {
+				return { id: "120363000000000005@g.us", botsInGroup: this.botsInGroup };
+			}
+		};
+		const fakeBotLeft = { id: "rav-teste", database: botDb };
+		botDb.leave = { group_id: "120363000000000005@g.us", bot_id: "rav-teste", left_at: Date.now() };
+		for (let i = 0; i < 3; i++) {
+			await monitor.recordDrop(
+				fakeBotLeft,
+				makeEvent("120363000000000005@g.us", `55119999900${10 + i}@s.whatsapp.net`)
+			);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.strictEqual(
+			sentMessages.length,
+			5,
+			"Bot que saiu do grupo não deve alertar sobre drops de replay"
+		);
+
+		// 10b. Bot voltou ao grupo (botsInGroup reposto): drops voltam a contar
+		botDb.botsInGroup = ["rav-teste"];
+		for (let i = 0; i < 3; i++) {
+			await monitor.recordDrop(
+				fakeBotLeft,
+				makeEvent("120363000000000005@g.us", `55119999900${20 + i}@s.whatsapp.net`)
+			);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.strictEqual(
+			sentMessages.length,
+			6,
+			"Bot readiccionado ao grupo deve voltar a alertar sobre drops"
+		);
+
+		// 10c. Saída manual registrada por OUTRO bot não suprime este bot
+		// (grupo novo para não colidir com o cooldown do grupo anterior)
+		botDb.leave = {
+			group_id: "120363000000000006@g.us",
+			bot_id: "rav-outro-bot",
+			left_at: Date.now()
+		};
+		botDb.botsInGroup = [];
+		for (let i = 0; i < 3; i++) {
+			await monitor.recordDrop(
+				fakeBotLeft,
+				makeEvent("120363000000000006@g.us", `55119999900${30 + i}@s.whatsapp.net`)
+			);
+		}
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.strictEqual(
+			sentMessages.length,
+			7,
+			"Saída manual de outro bot não deve suprimir os drops deste bot"
 		);
 		console.log("  ✓ OK");
 
