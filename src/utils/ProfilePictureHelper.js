@@ -169,18 +169,29 @@ function extractMentions(message, excludeJids = []) {
 	return mentions;
 }
 
+const MAX_PROFILE_PICTURE_ATTEMPTS = 3;
+const MAX_MENTIONS_TO_RESOLVE = 15;
+
 /**
  * Tenta buscar a foto de perfil da primeira menção válida
  * @param {WhatsAppBot} bot - Instância do bot
  * @param {Array<string>} mentions - Lista de menções
+ * @param {number} [maxAttempts=MAX_PROFILE_PICTURE_ATTEMPTS] - Limite de tentativas de /user/avatar
  * @returns {Promise<Object|null>} Objeto de mídia ou null
  */
-async function fetchFirstValidProfilePicture(bot, mentions) {
+async function fetchFirstValidProfilePicture(
+	bot,
+	mentions,
+	maxAttempts = MAX_PROFILE_PICTURE_ATTEMPTS
+) {
 	if (!Array.isArray(mentions) || mentions.length === 0 || !bot) {
 		return null;
 	}
 
-	for (const targetJid of mentions) {
+	const limit = Math.max(0, maxAttempts);
+	const targets = mentions.slice(0, limit);
+
+	for (const targetJid of targets) {
 		try {
 			const media = await fetchUserProfilePictureMedia(bot, targetJid);
 			if (media && media.data) {
@@ -195,13 +206,42 @@ async function fetchFirstValidProfilePicture(bot, mentions) {
 }
 
 /**
- * Resolve o nome ou apelido de um usuário mencionado
+ * Busca o nome de um participante na lista já carregada de participantes do grupo
+ * @param {Array<Object>} participants
+ * @param {string} normalizedJid
+ * @param {string} num
+ * @param {string} numDigits
+ * @returns {string|null}
+ */
+function findNameInParticipants(participants, normalizedJid, num, numDigits) {
+	if (!Array.isArray(participants) || participants.length === 0) return null;
+	const participant = participants.find((p) => {
+		const pJid = p.id?._serialized || p.id || "";
+		const pLid = p.lid || "";
+		const pJidDigits = pJid.split("@")[0].replace(/\D/g, "");
+		const pLidDigits = pLid.split("@")[0].replace(/\D/g, "");
+		return (
+			pJid === normalizedJid ||
+			pLid === normalizedJid ||
+			(numDigits && (pJidDigits === numDigits || pLidDigits === numDigits))
+		);
+	});
+	const pName = participant?.name || participant?.pushName || participant?.notify;
+	if (pName && pName.trim() && pName !== num && pName !== numDigits) {
+		return pName.trim();
+	}
+	return null;
+}
+
+/**
+ * Resolve o nome ou apelido de um usuário mencionado (fontes locais/cache antes de rede)
  * @param {WhatsAppBot} bot - Instância do bot
  * @param {string|Object} jid - JID ou identificador do usuário
  * @param {Object} [group] - Objeto do grupo (com group.nicks)
+ * @param {Object} [options] - Opções auxiliares ({ participants, skipNetwork })
  * @returns {Promise<string|null>} Nome/Apelido encontrado ou null
  */
-async function resolveMentionName(bot, jid, group) {
+async function resolveMentionName(bot, jid, group, options = {}) {
 	if (!jid) return null;
 
 	let normalizedJid =
@@ -212,7 +252,7 @@ async function resolveMentionName(bot, jid, group) {
 	const num = normalizedJid.split("@")[0];
 	const numDigits = num.replace(/\D/g, "");
 
-	// 1. Verifica se há apelido configurado no grupo (group.nicks)
+	// 1. Apelido configurado no grupo (group.nicks — 0 chamadas de rede)
 	if (group?.nicks && Array.isArray(group.nicks)) {
 		const nickData = group.nicks.find((n) => {
 			if (!n?.numero) return false;
@@ -225,47 +265,57 @@ async function resolveMentionName(bot, jid, group) {
 		}
 	}
 
-	// 2. Tenta obter o nome através do getContactDetails do bot
+	// 2. Participantes do grupo (já em cache após /group/info — antes de bater em /user/info)
 	try {
-		if (typeof bot?.getContactDetails === "function") {
-			const contact = await bot.getContactDetails(normalizedJid);
-			const contactName = contact?.name || contact?.pushName || contact?.pushname;
-			if (contactName && contactName.trim() && contactName !== num && contactName !== numDigits) {
-				return contactName.trim();
+		let participants = options.participants;
+		if (!participants) {
+			const groupId = group?.id || (typeof group === "string" ? group : null);
+			if (groupId && typeof bot?.getChatDetails === "function") {
+				const chat = await bot.getChatDetails(groupId);
+				participants = chat?.participants;
 			}
+		}
+		const participantName = findNameInParticipants(participants, normalizedJid, num, numDigits);
+		if (participantName) {
+			return participantName;
 		}
 	} catch (e) {
 		// Ignora erro
 	}
 
-	// 3. Tenta buscar nos participantes do grupo caso haja detalhes do chat
-	try {
-		const groupId = group?.id || (typeof group === "string" ? group : null);
-		if (groupId && typeof bot?.getChatDetails === "function") {
-			const chat = await bot.getChatDetails(groupId);
-			if (chat?.participants && Array.isArray(chat.participants)) {
-				const participant = chat.participants.find((p) => {
-					const pJid = p.id?._serialized || p.id || "";
-					const pLid = p.lid || "";
-					const pJidDigits = pJid.split("@")[0].replace(/\D/g, "");
-					const pLidDigits = pLid.split("@")[0].replace(/\D/g, "");
-					return (
-						pJid === normalizedJid ||
-						pLid === normalizedJid ||
-						(numDigits && (pJidDigits === numDigits || pLidDigits === numDigits))
-					);
-				});
-				const pName = participant?.name || participant?.pushName || participant?.notify;
-				if (pName && pName.trim() && pName !== num && pName !== numDigits) {
-					return pName.trim();
+	// 3. Fallback de rede: getContactDetails do bot
+	if (!options.skipNetwork) {
+		try {
+			if (typeof bot?.getContactDetails === "function") {
+				const contact = await bot.getContactDetails(normalizedJid);
+				const contactName = contact?.name || contact?.pushName || contact?.pushname;
+				if (contactName && contactName.trim() && contactName !== num && contactName !== numDigits) {
+					return contactName.trim();
 				}
 			}
+		} catch (e) {
+			// Ignora erro
 		}
-	} catch (e) {
-		// Ignora erro
 	}
 
 	return null;
+}
+
+function escapeRegExp(str) {
+	return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function mentionAppearsInText(text, jid) {
+	const cleanJid = String(jid || "").trim();
+	if (!cleanJid) return false;
+	const num = cleanJid.split("@")[0];
+	if (num && new RegExp(`@${escapeRegExp(num)}\\b`).test(text)) {
+		return true;
+	}
+	if (cleanJid !== num && new RegExp(`@${escapeRegExp(cleanJid)}\\b`).test(text)) {
+		return true;
+	}
+	return false;
 }
 
 /**
@@ -278,29 +328,86 @@ async function resolveMentionName(bot, jid, group) {
  * @returns {Promise<string>} Texto com os nomes substituídos
  */
 async function replaceMentionIdsWithNames(text, message, group, bot, excludeJids = []) {
-	if (!text || typeof text !== "string") return text;
+	if (!text || typeof text !== "string" || !text.includes("@")) return text;
 
 	const mentions = extractMentions(message, excludeJids);
 	if (!mentions || mentions.length === 0) return text;
 
-	let result = text;
+	// Resolve apenas menções que realmente aparecem no texto (ignora menções ocultas / "marcar todos")
+	const visibleMentions = [];
+	const seen = new Set();
 	for (const jid of mentions) {
-		try {
-			const name = await resolveMentionName(bot, jid, group);
-			if (name) {
-				const num = jid.split("@")[0];
-				// Substitui @numero ou @lid no texto por @Nome
-				const regexNum = new RegExp(`@${num}\\b`, "g");
-				result = result.replace(regexNum, `@${name}`);
+		const cleanJid = String(jid || "").trim();
+		if (!cleanJid || seen.has(cleanJid)) continue;
+		if (!mentionAppearsInText(text, cleanJid)) continue;
+		seen.add(cleanJid);
+		visibleMentions.push(cleanJid);
+		if (visibleMentions.length >= MAX_MENTIONS_TO_RESOLVE) break;
+	}
 
-				const cleanJid = jid.trim();
-				if (cleanJid !== num) {
-					const regexJid = new RegExp(`@${cleanJid}\\b`, "g");
-					result = result.replace(regexJid, `@${name}`);
-				}
+	if (visibleMentions.length === 0) return text;
+
+	// Carrega participantes do grupo uma única vez para todas as menções visíveis
+	let participants = null;
+	try {
+		const groupId = group?.id || (typeof group === "string" ? group : null);
+		if (groupId && typeof bot?.getChatDetails === "function") {
+			const chat = await bot.getChatDetails(groupId);
+			participants = Array.isArray(chat?.participants) ? chat.participants : [];
+		}
+	} catch (e) {
+		participants = [];
+	}
+
+	// Primeira passagem: resolve localmente (nicks do grupo e participantes em cache)
+	const resolvedNames = new Map();
+	const unresolvedJids = [];
+	for (const jid of visibleMentions) {
+		try {
+			const localName = await resolveMentionName(bot, jid, group, {
+				participants,
+				skipNetwork: true
+			});
+			if (localName) {
+				resolvedNames.set(jid, localName);
+			} else {
+				unresolvedJids.push(jid);
 			}
 		} catch (e) {
-			logger.debug(`[replaceMentionIdsWithNames] Erro ao substituir menção ${jid}: ${e.message}`);
+			unresolvedJids.push(jid);
+		}
+	}
+
+	// Pré-aquece os contatos ainda sem nome em uma única chamada em lote (/user/info)
+	if (unresolvedJids.length > 0 && typeof bot?.prefetchContactsDetails === "function") {
+		try {
+			await bot.prefetchContactsDetails(unresolvedJids);
+		} catch (e) {
+			logger.debug(`[replaceMentionIdsWithNames] Falha no prefetch em lote: ${e.message}`);
+		}
+	}
+
+	// Segunda passagem: resolve os pendentes (agora em cache após lote ou fallback individual)
+	for (const jid of unresolvedJids) {
+		try {
+			const name = await resolveMentionName(bot, jid, group, { participants });
+			if (name) {
+				resolvedNames.set(jid, name);
+			}
+		} catch (e) {
+			logger.debug(`[replaceMentionIdsWithNames] Erro ao resolver menção ${jid}: ${e.message}`);
+		}
+	}
+
+	let result = text;
+	for (const [jid, name] of resolvedNames.entries()) {
+		const num = jid.split("@")[0];
+		const regexNum = new RegExp(`@${escapeRegExp(num)}\\b`, "g");
+		result = result.replace(regexNum, `@${name}`);
+
+		if (jid !== num) {
+			const regexJid = new RegExp(`@${escapeRegExp(jid)}\\b`, "g");
+			result = result.replace(regexJid, `@${name}`);
 		}
 	}
 
@@ -347,6 +454,8 @@ function isBotJid(bot, targetJid) {
 }
 
 module.exports = {
+	MAX_PROFILE_PICTURE_ATTEMPTS,
+	MAX_MENTIONS_TO_RESOLVE,
 	fetchUserProfilePictureMedia,
 	extractMentions,
 	fetchFirstValidProfilePicture,
