@@ -1792,7 +1792,7 @@ document.addEventListener("DOMContentLoaded", () => {
 		// Code: `code`
 		escaped = escaped.replace(/`([^`\n]+)`/g, '<code class="wa-code">$1</code>');
 		// Variables: {var}
-		escaped = escaped.replace(/\{([a-zA-Z0-9_\-]+)\}/g, '<span class="wa-var-pill">{$1}</span>');
+		escaped = escaped.replace(/\{([a-zA-Z0-9_-]+)\}/g, '<span class="wa-var-pill">{$1}</span>');
 		// Newlines
 		escaped = escaped.replace(/\n/g, "<br>");
 
@@ -2977,7 +2977,7 @@ document.addEventListener("DOMContentLoaded", () => {
 		els.variableModal.classList.add("hidden");
 	}
 
-	window.addResponseInput = function (type, value = "") {
+	function addResponseInput(type, value = "") {
 		const div = document.createElement("div");
 		div.className = "response-item-row";
 
@@ -3055,7 +3055,8 @@ document.addEventListener("DOMContentLoaded", () => {
 		els.cmdResponsesList.appendChild(div);
 		renumberResponses();
 		updateWhatsAppCmdPreview();
-	};
+	}
+	window.addResponseInput = addResponseInput;
 
 	function moveResponse(row, direction, button) {
 		const sibling = direction < 0 ? row.previousElementSibling : row.nextElementSibling;
