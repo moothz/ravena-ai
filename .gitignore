@@ -234,3 +234,4 @@ data/ytdlp/
 
 # IDE
 .idea/
+data/admin-ignored.json
