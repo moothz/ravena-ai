@@ -32,6 +32,56 @@ function statusPill(status) {
 	return pill(`${meta.icon} ${meta.label}`, meta.tone);
 }
 
+function formatBytes(bytes) {
+	if (!bytes || bytes <= 0) return "";
+	if (bytes < 1024) return `${bytes} B`;
+	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function buildMediaBlock(item, { compact = false } = {}) {
+	if (!item?.hasMedia || !item?.mediaUrl) return null;
+	const isVideo = item.mediaKind === "video";
+	const maxH = compact ? "220px" : "360px";
+	const sizeTxt = formatBytes(item.mediaSize);
+	const label = `${isVideo ? "🎬 Vídeo" : "🖼️ Imagem"}${sizeTxt ? ` (${sizeTxt})` : ""}`;
+
+	const preview = isVideo
+		? h("video", {
+				src: item.mediaUrl,
+				controls: true,
+				preload: "metadata",
+				style: `max-width: 100%; max-height: ${maxH}; border-radius: 8px; background: #000; display: block;`
+			})
+		: h(
+				"a",
+				{ href: item.mediaUrl, target: "_blank", rel: "noopener noreferrer" },
+				h("img", {
+					src: item.mediaUrl,
+					alt: `Anexo do feedback #${item.id}`,
+					loading: "lazy",
+					style: `max-width: 100%; max-height: ${maxH}; border-radius: 8px; object-fit: contain; display: block;`
+				})
+			);
+
+	return h(
+		"div",
+		{ style: "display: grid; gap: 6px; margin-top: 4px;" },
+		preview,
+		h(
+			"div",
+			{ style: "display: flex; gap: 10px; align-items: center; font-size: .85em;" },
+			h("span", { class: "faint", text: label }),
+			h("a", {
+				href: item.mediaUrl,
+				target: "_blank",
+				rel: "noopener noreferrer",
+				text: "Abrir / baixar"
+			})
+		)
+	);
+}
+
 function buildEditor(item, { onSaved, onCancel }) {
 	const tipoSel = h(
 		"select",
@@ -140,6 +190,14 @@ function buildEditor(item, { onSaved, onCancel }) {
 			h("label", null, h("span", { class: "label", text: "Status" }), statusSel)
 		),
 		h("label", null, h("span", { class: "label", text: "Mensagem do usuário" }), textoTa),
+		item.hasMedia
+			? h(
+					"div",
+					null,
+					h("span", { class: "label", text: "Anexo enviado pelo usuário" }),
+					buildMediaBlock(item)
+				)
+			: null,
 		h(
 			"label",
 			null,
@@ -272,10 +330,12 @@ function buildRow(item, { onRefresh }) {
 			{ style: "display: flex; gap: 8px; align-items: center; flex-wrap: wrap;" },
 			h("strong", { text: `#${item.id} ${icone} ${item.tipo === "bug" ? "Bug" : "Sugestão"}` }),
 			statusPill(item.status),
+			item.hasMedia ? pill(item.mediaKind === "video" ? "🎬 Vídeo" : "🖼️ Imagem", "muted") : null,
 			item.userNotified ? pill("Avisado", "muted") : null,
 			h("span", { class: "faint", style: "font-size: .85em;", text: meta })
 		),
 		h("p", { style: "margin: 0; white-space: pre-wrap;", text: item.texto }),
+		buildMediaBlock(item, { compact: true }),
 		item.comentario
 			? h("p", {
 					class: "faint",

@@ -22,6 +22,7 @@ const Command = require("../models/Command");
 const ReturnMessage = require("../models/ReturnMessage");
 const TelegramNotificationService = require("../services/TelegramNotificationService");
 const FeedbackStore = require("../services/FeedbackStore");
+const { MAX_MEDIA_BYTES, classifyMediaMime } = FeedbackStore;
 const AdminUtils = require("../utils/AdminUtils");
 const telemetry = require("../telemetry");
 const { escapeHtml } = require("../utils/TelegramMarkupHelper");
@@ -36,6 +37,8 @@ const TIMEZONE = "America/Sao_Paulo";
 const MAX_COMMON_GROUPS = 20;
 const MAX_MUTED_ITEMS = 15;
 const MAX_LISTED_FEEDBACKS = 10;
+const TELEGRAM_MAX_CAPTION = 1024;
+const TELEGRAM_MAX_PHOTO_BYTES = 10 * 1024 * 1024; // 10 MB (limite do sendPhoto no Telegram)
 
 /**
  * Extrai a parte numérica/identificador de um JID (sem sufixo de domínio).
@@ -269,9 +272,111 @@ async function buildFeedbackTelegramText(
 }
 
 /**
+ * Baixa o objeto de mídia de uma mensagem (própria ou citada), se disponível.
+ * @param {Object} msg
+ * @returns {Promise<Object|null>}
+ */
+async function downloadMediaObject(msg) {
+	if (!msg) return null;
+	if (msg.content && typeof msg.content === "object" && msg.content.data) {
+		return msg.content;
+	}
+	try {
+		if (typeof msg.downloadMedia === "function") {
+			return await msg.downloadMedia();
+		}
+		if (typeof msg.origin?.downloadMedia === "function") {
+			return await msg.origin.downloadMedia();
+		}
+	} catch (err) {
+		logger.warn(`[extractFeedbackMedia] Falha ao baixar mídia: ${err.message}`);
+	}
+	return null;
+}
+
+/**
+ * Extrai imagem ou vídeo anexado na própria mensagem (legenda) ou na mensagem citada (reply).
+ * Ignora silenciosamente outros tipos de mídia (áudio, documento, etc.).
+ * @param {Object} message
+ * @returns {Promise<{media: {buffer: Buffer, mimetype: string, kind: "image"|"video", size: number, source: "caption"|"quote"}|null, rejectedReason: string|null}>}
+ */
+async function extractFeedbackMedia(message) {
+	if (!message) return { media: null, rejectedReason: null };
+
+	let rawMedia = null;
+	let sourceType = null;
+	let source = null;
+
+	// 1. Mídia na própria mensagem (comando na legenda de imagem/vídeo)
+	if (message.hasMedia || message.type === "image" || message.type === "video") {
+		rawMedia = await downloadMediaObject(message);
+		if (rawMedia) {
+			sourceType = message.type;
+			source = "caption";
+		}
+	}
+
+	// 2. Fallback: mídia na mensagem citada (comando em resposta a imagem/vídeo)
+	if (!rawMedia && typeof message.origin?.getQuotedMessage === "function") {
+		try {
+			const quoted = await message.origin.getQuotedMessage();
+			if (quoted && (quoted.hasMedia || quoted.type === "image" || quoted.type === "video")) {
+				rawMedia = await downloadMediaObject(quoted);
+				if (rawMedia) {
+					sourceType = quoted.type;
+					source = "quote";
+				}
+			}
+		} catch (err) {
+			logger.warn(`[extractFeedbackMedia] Falha ao ler mensagem citada: ${err.message}`);
+		}
+	}
+
+	if (!rawMedia) return { media: null, rejectedReason: null };
+
+	const mimetype = String(
+		rawMedia.mimetype ||
+			(sourceType === "video" ? "video/mp4" : sourceType === "image" ? "image/jpeg" : "")
+	)
+		.split(";")[0]
+		.trim()
+		.toLowerCase();
+	const kind = classifyMediaMime(mimetype);
+	if (!kind) return { media: null, rejectedReason: null };
+
+	let buffer = null;
+	if (Buffer.isBuffer(rawMedia.data)) {
+		buffer = rawMedia.data;
+	} else if (typeof rawMedia.data === "string" && rawMedia.data.length > 0) {
+		const cleanB64 = rawMedia.data.replace(/^data:[^;]+;base64,/i, "");
+		buffer = Buffer.from(cleanB64, "base64");
+	}
+
+	if (!buffer || buffer.length === 0) return { media: null, rejectedReason: null };
+
+	if (buffer.length > MAX_MEDIA_BYTES) {
+		return { media: null, rejectedReason: "midia_muito_grande" };
+	}
+
+	return {
+		media: {
+			buffer,
+			mimetype: mimetype || (kind === "video" ? "video/mp4" : "image/jpeg"),
+			kind,
+			size: buffer.length,
+			source
+		},
+		rejectedReason: null
+	};
+}
+
+/**
  * Envia o feedback formatado para o Telegram.
  * Com TELEGRAM_GRUPO_SUGESTOES definido, vai para o grupo de sugestões com os
  * botões "Atendido"/"Recusado"; sem ele, cai no chat administrativo atual sem botões.
+ * Quando há anexo (imagem/vídeo):
+ * - Se o texto cabe em 1024 caracteres, envia mídia com o texto na legenda e os botões.
+ * - Se o texto passa de 1024 caracteres, envia o texto com botões e a mídia em reply.
  * @param {Object} bot bot que recebeu a mensagem
  * @param {Object} message mensagem original
  * @param {Object} params
@@ -279,12 +384,13 @@ async function buildFeedbackTelegramText(
  * @param {string} params.texto texto do usuário
  * @param {Object} [params.group] grupo já carregado pelo CommandHandler
  * @param {number} [params.feedbackId] id no feedback.db
+ * @param {Object} [params.media] anexo salvo ({ buffer, file, mimetype, kind, size })
  * @returns {Promise<{enviado: boolean, chatId: string|null, messageId: number|null, comBotoes: boolean}>}
  */
 async function sendFeedbackToTelegram(
 	bot,
 	message,
-	{ tipo, texto, group: groupPassado = null, feedbackId = null }
+	{ tipo, texto, group: groupPassado = null, feedbackId = null, media = null }
 ) {
 	const text = await buildFeedbackTelegramText(bot, message, {
 		tipo,
@@ -311,13 +417,68 @@ async function sendFeedbackToTelegram(
 		{
 			attributes: {
 				"ravena.feedback.tipo": tipo,
-				"ravena.feedback.alvo": sugestoesChat ? "grupo" : "admin"
+				"ravena.feedback.alvo": sugestoesChat ? "grupo" : "admin",
+				"ravena.feedback.has_media": media ? 1 : 0,
+				"ravena.feedback.media_kind": media?.kind || "none"
 			}
 		},
 		async () => {
 			const notifier = TelegramNotificationService.getInstance();
-			if (sugestoesChat) return notifier.sendNotification(sugestoesChat, text, options);
-			return notifier.sendAlert(text, options);
+			const sendText = (msgText, opts) =>
+				sugestoesChat
+					? notifier.sendNotification(sugestoesChat, msgText, opts)
+					: notifier.sendAlert(msgText, opts);
+
+			if (!media || !Buffer.isBuffer(media.buffer)) {
+				return sendText(text, options);
+			}
+
+			const targetChat =
+				sugestoesChat || notifier.chatId || process.env.HEALTH_CHECK_TELEGRAM_CHAT_ID;
+			const mediaPayload = {
+				buffer: media.buffer,
+				filename: media.file || (media.kind === "video" ? "anexo.mp4" : "anexo.jpg"),
+				mimetype: media.mimetype
+			};
+			const sendMediaFn = (caption, opts) => {
+				if (media.kind === "video") {
+					return notifier.sendVideo(targetChat, mediaPayload, caption, opts);
+				}
+				if (media.size > TELEGRAM_MAX_PHOTO_BYTES) {
+					return notifier.sendDocument(targetChat, mediaPayload, caption, opts);
+				}
+				return notifier.sendPhoto(targetChat, mediaPayload, caption, opts);
+			};
+
+			// Se o texto cabe no limite de caption do Telegram (1024 chars), envia tudo junto
+			if (text.length <= TELEGRAM_MAX_CAPTION) {
+				const mediaRes = await sendMediaFn(text, options);
+				if (mediaRes?.success) return mediaRes;
+				logger.warn(
+					`[sendFeedbackToTelegram] Falha ao enviar mídia com caption (${mediaRes?.error || "erro"}); fazendo fallback para texto.`
+				);
+				return sendText(
+					`${text}\n\n📎 <i>Anexo salvo no painel /admin (falha ao enviar mídia ao Telegram).</i>`,
+					options
+				);
+			}
+
+			// Texto longo (> 1024 chars): envia texto com botões e a mídia como reply
+			const textRes = await sendText(text, options);
+			if (textRes?.success) {
+				const idTag = feedbackId ? ` #${feedbackId}` : "";
+				const kindLabel = media.kind === "video" ? "vídeo" : "imagem";
+				const mediaRes = await sendMediaFn(`📎 Anexo do feedback${idTag} (${kindLabel})`, {
+					parse_mode: "HTML",
+					reply_to_message_id: textRes.messageId || undefined
+				});
+				if (!mediaRes?.success) {
+					logger.warn(
+						`[sendFeedbackToTelegram] Falha ao enviar mídia em reply: ${mediaRes?.error || "erro"}`
+					);
+				}
+			}
+			return textRes;
 		}
 	);
 
@@ -363,6 +524,19 @@ async function handleFeedback(bot, message, args, group, config) {
 		});
 	}
 
+	const extracted = await extractFeedbackMedia(message);
+	if (extracted.rejectedReason === "midia_muito_grande") {
+		telemetry.setAttrs({
+			"app.outcome": "rejected",
+			"app.reject.reason": "midia_muito_grande"
+		});
+		const maxMb = Math.round(MAX_MEDIA_BYTES / (1024 * 1024));
+		return new ReturnMessage({
+			chatId: message.group ?? message.author,
+			content: `❌ O arquivo anexado é muito grande. Envie uma imagem ou vídeo de até ${maxMb} MB.`
+		});
+	}
+
 	const isGroup = Boolean(message.group);
 	let groupData = null;
 	if (isGroup) {
@@ -371,8 +545,10 @@ async function handleFeedback(bot, message, args, group, config) {
 		} catch {}
 	}
 
+	const store = FeedbackStore.getInstance(database);
+
 	// 1. Grava no feedback.db (o id vira a referência "#N" usada pela equipe)
-	const registro = await FeedbackStore.getInstance(database).create({
+	const registro = await store.create({
 		tipo: config.tipo,
 		userKey: message.author || message.authorAlt,
 		userAlt: message.authorAlt || null,
@@ -388,23 +564,35 @@ async function handleFeedback(bot, message, args, group, config) {
 	const feedbackId = registro?.id || null;
 	telemetry.setAttrs({ "ravena.feedback.id": feedbackId || 0 });
 
+	// 1.5. Se houver imagem/vídeo (legenda ou reply), persiste no disco e vincula ao registro
+	let savedMedia = null;
+	if (extracted.media && feedbackId) {
+		savedMedia = await store.saveMedia(feedbackId, extracted.media);
+	}
+	telemetry.setAttrs({
+		"ravena.feedback.has_media": savedMedia ? 1 : 0,
+		"ravena.feedback.media_kind": savedMedia?.kind || "none"
+	});
+
 	// 2. Encaminha para o Telegram (grupo de sugestões com botões, ou chat admin)
 	const { enviado, chatId, messageId } = await sendFeedbackToTelegram(bot, message, {
 		tipo: config.tipo,
 		texto,
 		group: groupData,
-		feedbackId
+		feedbackId,
+		media: savedMedia ? { ...savedMedia, buffer: extracted.media.buffer } : null
 	});
 
 	if (feedbackId && chatId && messageId) {
-		await FeedbackStore.getInstance(database).setTelegramMessage(feedbackId, chatId, messageId);
+		await store.setTelegramMessage(feedbackId, chatId, messageId);
 	}
 
 	telemetry.setAttrs({ "ravena.feedback.telegram_sent": enviado ? 1 : 0 });
 
 	return new ReturnMessage({
 		chatId: message.group ?? message.author,
-		content: config.confirmacao
+		content:
+			savedMedia && config.confirmacaoComAnexo ? config.confirmacaoComAnexo : config.confirmacao
 	});
 }
 
@@ -448,8 +636,9 @@ async function handleListarFeedbacks(bot, message) {
 
 	const lines = rows.map((row) => {
 		const icone = row.tipo === "bug" ? "🐞" : "💡";
+		const mediaTag = row.media_file ? (row.media_kind === "video" ? " 🎬" : " 🖼️") : "";
 		const resumo = row.texto.length > 60 ? `${row.texto.slice(0, 60).trim()}…` : row.texto;
-		let linha = `#${row.id} ${icone} "${resumo}" — ${statusLabel(row)}`;
+		let linha = `#${row.id} ${icone}${mediaTag} "${resumo}" — ${statusLabel(row)}`;
 		if (row.comentario) linha += `\n   💬 ${row.comentario}`;
 		if (row.status === "atendida" && row.pr_url) linha += `\n   🔗 PR: ${row.pr_url}`;
 		return linha;
@@ -517,8 +706,9 @@ const commands = [
 		name: "bug",
 		aliases: ["reportar-bug", "bug-report"],
 		cooldown: 30,
-		description: "Reporta um bug da Ravena para a equipe",
-		usage: "!bug <descrição do bug (mín. 30 caracteres)>",
+		description: "Reporta um bug da Ravena para a equipe (aceita imagem/vídeo na legenda ou reply)",
+		usage:
+			"!bug <descrição do bug (mín. 30 caracteres)> (opcional: legenda/reply de imagem ou vídeo)",
 		category: "geral",
 		needsArgs: true,
 		minArgs: 1,
@@ -528,8 +718,10 @@ const commands = [
 				minChars: MIN_BUG_CHARS,
 				mensagemCurta:
 					`❌ Descreva o bug com pelo menos ${MIN_BUG_CHARS} caracteres para ajudar a equipe a reproduzir.\n` +
-					"Uso: `!bug <descrição do bug>`",
-				confirmacao: "🐛 Bug reportado com sucesso! Obrigado por ajudar a melhorar a Ravena."
+					"Uso: `!bug <descrição do bug>` (também pode mandar na legenda ou respondendo a uma imagem/vídeo)",
+				confirmacao: "🐛 Bug reportado com sucesso! Obrigado por ajudar a melhorar a Ravena.",
+				confirmacaoComAnexo:
+					"🐛 Bug reportado com anexo com sucesso! Obrigado por ajudar a melhorar a Ravena."
 			})
 	}),
 	new Command({
@@ -537,8 +729,10 @@ const commands = [
 		aliases: ["suggest", "sugestão"],
 		hiddenAliases: ["sugestão"],
 		cooldown: 30,
-		description: "Envia uma sugestão de melhoria para a Ravena",
-		usage: "!sugestao <sua sugestão (mín. 15 caracteres)>",
+		description:
+			"Envia uma sugestão de melhoria para a Ravena (aceita imagem/vídeo na legenda ou reply)",
+		usage:
+			"!sugestao <sua sugestão (mín. 15 caracteres)> (opcional: legenda/reply de imagem ou vídeo)",
 		category: "geral",
 		needsArgs: true,
 		minArgs: 1,
@@ -548,8 +742,9 @@ const commands = [
 				minChars: MIN_SUGGESTION_CHARS,
 				mensagemCurta:
 					`❌ Escreva sua sugestão com pelo menos ${MIN_SUGGESTION_CHARS} caracteres.\n` +
-					"Uso: `!sugestao <sua sugestão>`",
-				confirmacao: "💡 Sugestão enviada para a equipe! Obrigado pela ideia."
+					"Uso: `!sugestao <sua sugestão>` (também pode mandar na legenda ou respondendo a uma imagem/vídeo)",
+				confirmacao: "💡 Sugestão enviada para a equipe! Obrigado pela ideia.",
+				confirmacaoComAnexo: "💡 Sugestão enviada com anexo para a equipe! Obrigado pela ideia."
 			})
 	}),
 	new Command({
@@ -568,5 +763,6 @@ module.exports = {
 	findCommonGroups,
 	buildFeedbackTelegramText,
 	buildResolutionUserText,
+	extractFeedbackMedia,
 	statusLabel
 };

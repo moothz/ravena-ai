@@ -1443,8 +1443,14 @@ function feedbackCard(data) {
 		const resumo = f.texto.length > 140 ? `${f.texto.slice(0, 140).trim()}…` : f.texto;
 		const linhas = [
 			h("p", { text: resumo }),
+			f.hasMedia
+				? h("small", {
+						class: "field-hint",
+						text: f.mediaKind === "video" ? "🎬 Com vídeo anexo" : "🖼️ Com imagem anexa"
+					})
+				: null,
 			h("small", { text: new Date(f.criadoEm).toLocaleDateString("pt-BR") })
-		];
+		].filter(Boolean);
 		if (f.comentario) {
 			linhas.push(h("p", { class: "field-hint", text: `💬 ${f.comentario}` }));
 		}

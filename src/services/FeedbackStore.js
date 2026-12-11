@@ -12,6 +12,8 @@
  * (status, quem resolveu, link/título/descrição do PR).
  */
 
+const fs = require("fs");
+const path = require("path");
 const Database = require("../utils/Database");
 const Logger = require("../utils/Logger");
 const telemetry = require("../telemetry");
@@ -19,6 +21,50 @@ const telemetry = require("../telemetry");
 const DB_NAME = "feedback";
 const MAX_PR_DESCRICAO = 4000;
 const MAX_COMENTARIO = 1000;
+const MAX_MEDIA_BYTES = 20 * 1024 * 1024; // 20 MB
+
+const MIME_TO_EXT = {
+	"image/jpeg": ".jpg",
+	"image/jpg": ".jpg",
+	"image/png": ".png",
+	"image/webp": ".webp",
+	"image/gif": ".gif",
+	"video/mp4": ".mp4",
+	"video/webm": ".webm",
+	"video/quicktime": ".mov",
+	"video/3gpp": ".3gp",
+	"video/x-matroska": ".mkv"
+};
+
+/**
+ * Classifica o mimetype em "image" ou "video", ou null se não suportado.
+ * @param {string} mimetype
+ * @returns {"image"|"video"|null}
+ */
+function classifyMediaMime(mimetype) {
+	const clean = String(mimetype || "")
+		.split(";")[0]
+		.trim()
+		.toLowerCase();
+	if (clean.startsWith("image/")) return "image";
+	if (clean.startsWith("video/")) return "video";
+	return null;
+}
+
+/**
+ * Resolve extensão segura de arquivo a partir do mimetype.
+ * @param {string} mimetype
+ * @param {"image"|"video"} kind
+ * @returns {string}
+ */
+function resolveMediaExt(mimetype, kind) {
+	const clean = String(mimetype || "")
+		.split(";")[0]
+		.trim()
+		.toLowerCase();
+	if (MIME_TO_EXT[clean]) return MIME_TO_EXT[clean];
+	return kind === "video" ? ".mp4" : ".jpg";
+}
 
 const SCHEMA = `
 	CREATE TABLE IF NOT EXISTS feedback (
@@ -42,6 +88,10 @@ const SCHEMA = `
 		pr_titulo TEXT,
 		pr_descricao TEXT,
 		comentario TEXT,
+		media_file TEXT,
+		media_mimetype TEXT,
+		media_kind TEXT,
+		media_size INTEGER,
 		resolvida_por TEXT,
 		resolvida_em INTEGER,
 		criado_em INTEGER NOT NULL,
@@ -97,7 +147,107 @@ class FeedbackStore {
 		const db = this.database.getSQLiteDb(DB_NAME, SCHEMA);
 		if (db && typeof db.run === "function") {
 			db.run("ALTER TABLE feedback ADD COLUMN comentario TEXT", () => {});
+			db.run("ALTER TABLE feedback ADD COLUMN media_file TEXT", () => {});
+			db.run("ALTER TABLE feedback ADD COLUMN media_mimetype TEXT", () => {});
+			db.run("ALTER TABLE feedback ADD COLUMN media_kind TEXT", () => {});
+			db.run("ALTER TABLE feedback ADD COLUMN media_size INTEGER", () => {});
 		}
+	}
+
+	/**
+	 * Resolve o diretório onde os anexos de feedback são gravados em disco.
+	 * Prioriza `mappers.databasePath` (usado nos testes isolados) antes de `databasePath`.
+	 * @returns {string}
+	 */
+	getMediaDir() {
+		const base =
+			this.database?.mappers?.databasePath ||
+			this.database?.databasePath ||
+			path.join(__dirname, "../../data");
+		return path.join(base, "feedback-media");
+	}
+
+	/**
+	 * Salva o buffer de mídia (imagem ou vídeo) em disco e vincula ao registro no feedback.db.
+	 * @param {number} id
+	 * @param {Object} media
+	 * @param {Buffer} media.buffer
+	 * @param {string} media.mimetype
+	 * @param {"image"|"video"} [media.kind]
+	 * @returns {Promise<{file: string, mimetype: string, kind: "image"|"video", size: number, fullPath: string}|null>}
+	 */
+	async saveMedia(id, { buffer, mimetype, kind } = {}) {
+		if (!id || !Buffer.isBuffer(buffer) || buffer.length === 0) return null;
+		if (buffer.length > MAX_MEDIA_BYTES) return null;
+
+		const cleanMime = String(mimetype || "")
+			.split(";")[0]
+			.trim()
+			.toLowerCase();
+		const resolvedKind = kind || classifyMediaMime(cleanMime);
+		if (!resolvedKind) return null;
+
+		const ext = resolveMediaExt(cleanMime, resolvedKind);
+		const fileName = `feedback_${id}_${Date.now()}${ext}`;
+		const mediaDir = this.getMediaDir();
+		const fullPath = path.join(mediaDir, fileName);
+
+		return telemetry.withSpan(
+			"feedback media.save",
+			{
+				attributes: {
+					"ravena.feedback.id": id,
+					"ravena.feedback.media_kind": resolvedKind,
+					"ravena.feedback.media_bytes": buffer.length
+				}
+			},
+			async () => {
+				try {
+					await fs.promises.mkdir(mediaDir, { recursive: true });
+					await fs.promises.writeFile(fullPath, buffer);
+					await this.database.dbRun(
+						DB_NAME,
+						`UPDATE feedback
+						 SET media_file = ?, media_mimetype = ?, media_kind = ?, media_size = ?, atualizado_em = ?
+						 WHERE id = ?`,
+						[
+							fileName,
+							cleanMime || (resolvedKind === "video" ? "video/mp4" : "image/jpeg"),
+							resolvedKind,
+							buffer.length,
+							Date.now(),
+							id
+						]
+					);
+					return {
+						file: fileName,
+						mimetype: cleanMime || (resolvedKind === "video" ? "video/mp4" : "image/jpeg"),
+						kind: resolvedKind,
+						size: buffer.length,
+						fullPath
+					};
+				} catch (err) {
+					this.logger.error(`[saveMedia] Erro ao salvar anexo do feedback #${id}: ${err.message}`);
+					await fs.promises.unlink(fullPath).catch(() => {});
+					return null;
+				}
+			}
+		);
+	}
+
+	/**
+	 * Resolve o caminho absoluto seguro do anexo de um feedback (se existir no disco).
+	 * @param {Object|string} rowOrFile
+	 * @returns {string|null}
+	 */
+	getMediaPath(rowOrFile) {
+		const raw = typeof rowOrFile === "string" ? rowOrFile : rowOrFile?.media_file;
+		if (!raw || typeof raw !== "string") return null;
+		const safeName = path.basename(raw);
+		if (!safeName || safeName !== raw || safeName.includes("..")) return null;
+		const fullPath = path.join(this.getMediaDir(), safeName);
+		if (!fs.existsSync(fullPath)) return null;
+		return fullPath;
 	}
 
 	/**
@@ -436,8 +586,16 @@ class FeedbackStore {
 	 */
 	async deleteById(id) {
 		try {
+			const existing = await this.getById(id);
 			const res = await this.database.dbRun(DB_NAME, "DELETE FROM feedback WHERE id = ?", [id]);
-			return Boolean(res?.changes > 0);
+			const deleted = Boolean(res?.changes > 0);
+			if (deleted && existing?.media_file) {
+				const mediaPath = this.getMediaPath(existing);
+				if (mediaPath) {
+					await fs.promises.unlink(mediaPath).catch(() => {});
+				}
+			}
+			return deleted;
 		} catch (err) {
 			this.logger.error(`[deleteById] Erro ao remover feedback #${id}: ${err.message}`);
 			return false;
@@ -457,4 +615,12 @@ function getInstance(database) {
 	return instance;
 }
 
-module.exports = { getInstance, FeedbackStore, STATUS, normalizeKey };
+module.exports = {
+	getInstance,
+	FeedbackStore,
+	STATUS,
+	normalizeKey,
+	MAX_MEDIA_BYTES,
+	classifyMediaMime,
+	resolveMediaExt
+};
