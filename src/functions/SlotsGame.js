@@ -1127,11 +1127,16 @@ async function slotsCommand(bot, message, args, group) {
 							const granted = await WaifuCommands.grantRandomShopItem(userId, poolType, {
 								source: hasDiamondJackpot ? "slots_jackpot" : "slots_prize",
 								groupId: message.group || userId,
-								userName
+								userName,
+								convertOverflowToZinthos: true
 							});
-							if (granted && granted.granted > 0) {
+							if (granted && (granted.granted > 0 || granted.convertedZinthos > 0)) {
 								waifuShopGranted.push(granted);
-								await savePrize(userId, `Loja Waifuletes: ${granted.itemName}`, "bom");
+								const prizeLabel =
+									granted.convertedZinthos > 0
+										? `Loja Waifuletes: ${granted.itemName} (convertido em +${granted.convertedZinthos} Zinthos)`
+										: `Loja Waifuletes: ${granted.itemName}`;
+								await savePrize(userId, prizeLabel, "bom");
 							}
 						} catch (itemErr) {
 							logger.warn(
@@ -1214,7 +1219,10 @@ async function slotsCommand(bot, message, args, group) {
 			resultMessage += `• 🎫 *+${totalTicketsWon} Ticket${totalTicketsWon > 1 ? "s" : ""} de Waifus*\n`;
 		}
 		if (waifuShopGranted.length > 0) {
-			const shopGroups = groupRepeated(waifuShopGranted, (g) => g.itemId || g.itemName);
+			const shopGroups = groupRepeated(
+				waifuShopGranted,
+				(g) => `${g.itemId || g.itemName}||${g.convertedZinthos > 0 ? "conv" : "inv"}`
+			);
 			for (const grp of shopGroups) {
 				const g = grp.item;
 				const icon =
@@ -1226,7 +1234,12 @@ async function slotsCommand(bot, message, args, group) {
 								? "🎨"
 								: "🖼️";
 				const qtyPrefix = grp.count > 1 ? `${grp.count}x ` : "";
-				resultMessage += `• ${icon} *Loja Waifuletes:* ${qtyPrefix}*${g.itemName}* _(adicionado ao inventário)_\n`;
+				if (g.convertedZinthos > 0) {
+					const totalConv = g.convertedZinthos * grp.count;
+					resultMessage += `• ${icon} *Loja Waifuletes:* ${qtyPrefix}*${g.itemName}* _(inventário cheio ➔ +${totalConv.toLocaleString("pt-BR")} 💜 Zinthos)_\n`;
+				} else {
+					resultMessage += `• ${icon} *Loja Waifuletes:* ${qtyPrefix}*${g.itemName}* _(adicionado ao inventário)_\n`;
+				}
 			}
 		}
 		if (junkItemsWon.length > 0) {

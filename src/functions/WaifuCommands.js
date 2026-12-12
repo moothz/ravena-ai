@@ -9817,7 +9817,14 @@ async function lojaWaifuCmd(bot, message, args) {
 							? ` [${item.remainingThisWeek}/${item.weeklyLimit} sem.]`
 							: ` [Esgotado na semana]`
 						: "";
-				const ownedStr = item.ownedQuantity > 0 ? ` | 🎒 x${item.ownedQuantity}` : "";
+				const ownedStr =
+					item.maxOwned !== null && item.maxOwned !== undefined
+						? item.ownedQuantity >= item.maxOwned
+							? ` | 🎒 ${item.ownedQuantity}/${item.maxOwned} [Cheio]`
+							: ` | 🎒 ${item.ownedQuantity || 0}/${item.maxOwned}`
+						: item.ownedQuantity > 0
+							? ` | 🎒 x${item.ownedQuantity}`
+							: "";
 				const cdStr =
 					item.cooldownRemainingSeconds > 0
 						? ` | ⏱️ ${formatShopCountdown(item.cooldownRemainingSeconds)}`
@@ -10010,7 +10017,11 @@ async function inventarioWaifuCmd(bot, message) {
 						: "";
 				const needsChar = it.config?.effect === "UPGRADE_RARITY";
 				const cmdHint = needsChar ? `!mu-usar ${num} <personagem>` : `!mu-usar ${num}`;
-				text += `*#${num}* ${emoji} *${it.name}* — *x${entry.quantity}*${cdStr}\n`;
+				const qtyStr =
+					it.maxOwned !== null && it.maxOwned !== undefined
+						? `x${entry.quantity}/${it.maxOwned}`
+						: `x${entry.quantity}`;
+				text += `*#${num}* ${emoji} *${it.name}* — *${qtyStr}*${cdStr}\n`;
 				if (it.description) {
 					text += `  _${it.description}_\n`;
 				}
@@ -10192,6 +10203,7 @@ async function grantShopItem(userId, itemId, options = {}) {
 			itemId,
 			amount,
 			source,
+			...(options.convertOverflowToZinthos ? { convertOverflowToZinthos: true } : {}),
 			...(options.metadata ? { metadata: options.metadata } : {})
 		}
 	);

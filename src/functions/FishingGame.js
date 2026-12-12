@@ -1836,10 +1836,20 @@ async function applyItemEffect(userData, item) {
 						if (typeof WaifuCommands.grantRandomShopItem === "function") {
 							granted = await WaifuCommands.grantRandomShopItem(userData.userId, item.shopPool, {
 								source: "fishing_prize",
-								userName: userData.name || "Jogador"
+								userName: userData.name || "Jogador",
+								convertOverflowToZinthos: true
 							});
 						}
-						if (granted && granted.granted > 0) {
+						if (granted && granted.convertedZinthos > 0) {
+							item.awardedItemName = granted.itemName;
+							item.awardedAmount = granted.convertedZinthos;
+							item.awardedUnit = "Zinthos (limite inv.)";
+							telemetry.setAttrs({
+								"ravena.pesca.waifu_shop_item_won": granted.itemId,
+								"ravena.pesca.waifu_shop_overflow_zinthos": granted.convertedZinthos
+							});
+							effectMessage = `\n\n${item.emoji} Você pescou *${granted.itemName}* do Waifuletes, mas seu inventário atingiu o limite${granted.maxOwned ? ` (${granted.maxOwned})` : ""}! Convertido em *+${granted.convertedZinthos.toLocaleString("pt-BR")} 💜 Zinthos* (50% do preço oficial)!`;
+						} else if (granted && granted.granted > 0) {
 							item.awardedItemName = granted.itemName;
 							telemetry.setAttrs({ "ravena.pesca.waifu_shop_item_won": granted.itemId });
 							effectMessage = `\n\n${item.emoji} Você pescou um prêmio raro do Waifuletes: *${granted.itemName}*! _(Adicionado ao seu inventário — use \`!mu-inventario\` ou \`!mu-adm\`)_`;

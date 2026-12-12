@@ -21,6 +21,7 @@ const MOCK_CONSUMABLES = [
 		category: "CONSUMABLE",
 		price: 100000,
 		weeklyLimit: 10,
+		maxOwned: 50,
 		remainingThisWeek: 8,
 		ownedQuantity: 2,
 		cooldownRemainingSeconds: 0,
@@ -301,6 +302,7 @@ async function runTests() {
 		assert.ok(listRes.content.includes("Jogo de Dados"), "Deve listar Jogo de Dados");
 		assert.ok(listRes.content.includes("8/10 sem."), "Deve exibir limite semanal restante");
 		assert.ok(listRes.content.includes("2.500.000"), "Deve exibir saldo");
+		assert.ok(listRes.content.includes("2/50"), "Deve exibir limite de inventário");
 		console.log("✓ !mu-loja (listagem) OK");
 
 		// 3. !mu-loja comprar 1 2
@@ -390,10 +392,15 @@ async function runTests() {
 		assert.strictEqual(animBg.itemId, "bg_anim_cosmos", "Deve escolher apenas background animado");
 
 		const borderGrant = await WaifuCommands.grantRandomShopItem(TEST_USER, "border", {
-			source: "slots_prize"
+			source: "slots_prize",
+			convertOverflowToZinthos: true
 		});
 		assert.strictEqual(borderGrant.itemId, "border_gold_solid_solid_none");
-		console.log("✓ grantRandomShopItem (pools e filtro de já possuídos) OK");
+		const lastGrantCall = calls.filter((c) => c.url.includes("/items/grant")).pop();
+		assert.strictEqual(lastGrantCall.body.convertOverflowToZinthos, true);
+		console.log(
+			"✓ grantRandomShopItem (pools, filtro de já possuídos e convertOverflowToZinthos) OK"
+		);
 
 		// 11. Probabilidades do Slots (rollWaifuShopDrops)
 		assert.deepStrictEqual(
