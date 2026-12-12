@@ -8133,7 +8133,14 @@ const WAIFU_CATEGORY_DETAILS = {
 			{ cmd: "/mu_classificados", desc: "Lista as waifus disponíveis nos classificados." },
 			{ cmd: "/mu_ofertas", desc: "Lista ofertas de troca recebidas para suas waifus." },
 			{ cmd: "/mu_of_aceitar <id>", desc: "Aceita uma proposta de troca recebida." },
-			{ cmd: "/mu_of_negar <id>", desc: "Nega uma proposta de troca recebida." }
+			{ cmd: "/mu_of_negar <id>", desc: "Nega uma proposta de troca recebida." },
+			{ cmd: "/mu_loja [comprar] [item] [qtd]", desc: "Lista e compra consumíveis da Lojinha." },
+			{
+				cmd: "/mu_inventario",
+				aliases: ["/mu_inv"],
+				desc: "Lista os consumíveis no seu inventário."
+			},
+			{ cmd: "/mu_usar <item> [personagem]", desc: "Usa um consumível do seu inventário." }
 		]
 	},
 	configs: {
@@ -8409,6 +8416,11 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-ofertas\` — Lista ofertas pendentes enviadas por outros jogadores para suas waifus.\n`;
 	text += `• \`!mu-of-aceitar <id>\` — Aceita uma proposta de troca (transfere waifus, itens ou zinthos).\n`;
 	text += `• \`!mu-of-negar <id>\` — Nega uma proposta de troca recebida.\n\n`;
+
+	text += `🛒 *Lojinha & Inventário (Consumíveis):*\n`;
+	text += `• \`!mu-loja [comprar] [item] [qtd]\` — Lista os consumíveis da loja ou compra usando Zinthos.\n`;
+	text += `• \`!mu-inventario\` (alias: \`!mu-inv\`) — Lista os consumíveis guardados no seu inventário.\n`;
+	text += `• \`!mu-usar <item> [personagem]\` — Usa um consumível (dados, areias do tempo, medalhas e troféus).\n\n`;
 
 	text += `⚙️ *Configurações do Grupo:*\n`;
 	text += `• \`!mu-roll-marcar\` (alias: \`!mu-rollmarcar\`) — Alterna a marcação (@) de membros do grupo quando um personagem da wishlist for rolado (Apenas Admins).\n\n`;
@@ -9559,6 +9571,681 @@ async function infoCriacaoMitico(bot, message) {
 			goReply: message.origin
 		}
 	});
+}
+
+// ─── Loja de Consumíveis, Inventário e Drops Externos ───────────────────────
+
+function normalizeShopQuery(str) {
+	return String(str || "")
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.toLowerCase()
+		.trim()
+		.replace(/\s+/g, " ");
+}
+
+function getShopItemEmoji(item) {
+	const id = item?.id || "";
+	if (id === "dice_pack") return "🎲";
+	if (id === "sands_of_time") return "⏳";
+	if (id === "medal_bronze") return "🥉";
+	if (id === "medal_silver") return "🥈";
+	if (id === "medal_gold") return "🥇";
+	if (id === "trophy_gold") return "🏆";
+	if (item?.category === "BACKGROUND") return "🎨";
+	if (item?.category === "BORDER") return "🖼️";
+	return "✨";
+}
+
+function formatShopCountdown(seconds) {
+	const secs = Math.max(0, Math.floor(Number(seconds) || 0));
+	const d = Math.floor(secs / 86400);
+	const h = Math.floor((secs % 86400) / 3600);
+	const m = Math.floor((secs % 3600) / 60);
+	if (d > 0) return `${d}d ${h}h`;
+	if (h > 0) return `${h}h ${m}min`;
+	if (m > 0) return `${m}min`;
+	return `${secs}s`;
+}
+
+/**
+ * Resolve um item da loja/inventário por índice (#N ou N), ID exato ou nome (exato, prefixo ou parcial).
+ * @param {Array<object>} items
+ * @param {string} rawQuery
+ * @returns {{ item: object, index: number } | { ambiguous: Array<{ item: object, index: number }> } | null}
+ */
+function resolveShopItemFromList(items, rawQuery) {
+	if (!Array.isArray(items) || items.length === 0 || !rawQuery) return null;
+	const trimmed = String(rawQuery).trim();
+	if (!trimmed) return null;
+
+	// 1. Índice numérico (1-based): "1" ou "#1"
+	const numMatch = trimmed.match(/^#?(\d+)$/);
+	if (numMatch) {
+		const idx = parseInt(numMatch[1], 10);
+		if (idx >= 1 && idx <= items.length) {
+			return { item: items[idx - 1], index: idx };
+		}
+		return null;
+	}
+
+	const normQ = normalizeShopQuery(trimmed);
+	const withMeta = items.map((entry, i) => {
+		const meta = entry.item || entry;
+		return {
+			entry,
+			index: i + 1,
+			id: normalizeShopQuery(meta.id),
+			name: normalizeShopQuery(meta.name)
+		};
+	});
+
+	// 2. Match exato por ID ou nome
+	const exact = withMeta.find((m) => m.id === normQ || m.name === normQ);
+	if (exact) return { item: exact.entry, index: exact.index };
+
+	// 3. Match por prefixo do nome
+	const starts = withMeta.filter((m) => m.name.startsWith(normQ));
+	if (starts.length === 1) return { item: starts[0].entry, index: starts[0].index };
+	if (starts.length > 1) {
+		return { ambiguous: starts.map((m) => ({ item: m.entry, index: m.index })) };
+	}
+
+	// 4. Match parcial (substring)
+	const partial = withMeta.filter((m) => m.name.includes(normQ) || m.id.includes(normQ));
+	if (partial.length === 1) return { item: partial[0].entry, index: partial[0].index };
+	if (partial.length > 1) {
+		return { ambiguous: partial.map((m) => ({ item: m.entry, index: m.index })) };
+	}
+
+	return null;
+}
+
+/**
+ * Separa os argumentos de `!mu-usar <item> [personagem]` lidando com nomes compostos
+ * tanto de itens ("Medalha de Bronze") quanto de personagens ("Rem Re:Zero").
+ */
+function parseUseCommandArgs(invEntries, args) {
+	if (!Array.isArray(args) || args.length === 0) return null;
+
+	// Caso 1: primeiro token é número (#1 / 1) ou ID exato
+	const firstToken = String(args[0]).trim();
+	if (/^#?\d+$/.test(firstToken)) {
+		const resolved = resolveShopItemFromList(invEntries, firstToken);
+		if (resolved) {
+			return { ...resolved, charQuery: args.slice(1).join(" ").trim() };
+		}
+		return null;
+	}
+
+	const normFirst = normalizeShopQuery(firstToken);
+	const exactIdIdx = invEntries.findIndex(
+		(e) => normalizeShopQuery((e.item || e).id) === normFirst
+	);
+	if (exactIdIdx !== -1) {
+		return {
+			item: invEntries[exactIdIdx],
+			index: exactIdIdx + 1,
+			charQuery: args.slice(1).join(" ").trim()
+		};
+	}
+
+	// Caso 2: tenta o maior prefixo de tokens que casa com um item do inventário
+	let fallbackAmbiguous = null;
+	for (let k = args.length; k >= 1; k--) {
+		const candidate = args.slice(0, k).join(" ");
+		const resolved = resolveShopItemFromList(invEntries, candidate);
+		if (resolved && resolved.item) {
+			return {
+				...resolved,
+				charQuery: args.slice(k).join(" ").trim()
+			};
+		}
+		if (resolved && resolved.ambiguous && !fallbackAmbiguous) {
+			fallbackAmbiguous = {
+				ambiguous: resolved.ambiguous,
+				charQuery: args.slice(k).join(" ").trim()
+			};
+		}
+	}
+
+	return fallbackAmbiguous;
+}
+
+/**
+ * Resolve um personagem para uso de consumível (Medalha/Troféu), priorizando
+ * personagens que já pertencem ao harém do usuário em caso de homônimos.
+ */
+async function resolveOwnedCharacterForUpgrade(userId, query) {
+	if (!query || typeof query !== "string") return null;
+	const trimmed = query.trim();
+	if (!trimmed) return null;
+
+	const normOwner = normalizeUserId(userId);
+
+	// 1. Busca direta por ID/slug se não houver espaço
+	if (!/\s/.test(trimmed)) {
+		try {
+			const { data } = await api.get(`/characters/${encodeURIComponent(trimmed)}`);
+			if (data?.data) return data.data;
+		} catch (_) {}
+	}
+
+	// 2. Busca no catálogo priorizando personagens do próprio usuário
+	try {
+		const { data } = await api.get("/characters", {
+			params: { search: trimmed, limit: 15 }
+		});
+		const results = data.data?.data || [];
+		if (results.length > 0) {
+			const normQ = trimmed.toLowerCase();
+			const owned = results.filter((c) => c.owner?.id && normalizeUserId(c.owner.id) === normOwner);
+			const pool = owned.length > 0 ? owned : results;
+			const exactId = pool.find((c) => c.id?.toLowerCase() === normQ);
+			const exactName = pool.find((c) => c.name?.toLowerCase() === normQ);
+			const startsName = pool.find((c) => c.name?.toLowerCase().startsWith(normQ));
+			return exactId || exactName || startsName || pool[0];
+		}
+	} catch (_) {}
+
+	return null;
+}
+
+function setShopRejectTelemetry(err) {
+	const code = err?.response?.data?.error?.code;
+	const status = err?.response?.status;
+	if (status && status >= 400 && status < 500) {
+		telemetry.setAttrs({
+			"app.outcome": "rejected",
+			"app.reject.reason": code ? String(code).toLowerCase() : `http_${status}`
+		});
+	}
+}
+
+/**
+ * !mu-loja [comprar] [item] [qtd]
+ * Lista e compra itens consumíveis da Loja do Waifuletes.
+ */
+async function lojaWaifuCmd(bot, message, args) {
+	const chatId = message.group ?? message.author;
+	const userId = getUserId(message);
+	const groupId = message.group ?? message.author;
+	const userName = await resolveDisplayName(message, userId);
+	const replyOpts = {
+		quotedMessageId: message.origin?.id?._serialized,
+		goReply: message.origin
+	};
+
+	await ensureUser(userId, groupId, userName);
+
+	const cleanArgs = Array.isArray(args) ? args.filter(Boolean) : [];
+	const firstArg = cleanArgs[0] ? normalizeShopQuery(cleanArgs[0]) : "";
+	const isBuyAction = firstArg === "comprar" || firstArg === "buy" || firstArg === "c";
+
+	telemetry.setAttrs({
+		"ravena.waifu.shop.action": isBuyAction ? "buy" : "list"
+	});
+
+	try {
+		const { data: shopRes } = await api.get(`/user/${encodeURIComponent(userId)}/shop`, {
+			params: { category: "CONSUMABLE" }
+		});
+		const shopData = shopRes?.data || {};
+		const consumables = (shopData.items || []).filter((i) => i.category === "CONSUMABLE");
+		const userKakera = Number(shopData.userKakera ?? 0);
+
+		if (consumables.length === 0) {
+			return new ReturnMessage({
+				chatId,
+				content: "🛒 *Lojinha de Consumíveis*\n\nNenhum consumível disponível no momento.",
+				options: replyOpts
+			});
+		}
+
+		// Modo 1: Listagem (!mu-loja sem args)
+		if (cleanArgs.length === 0) {
+			let text = `🛒 *LOJINHA DO WAIFULETES (Consumíveis)*\n`;
+			text += `💜 *Seu saldo:* ${userKakera.toLocaleString("pt-BR")} Zinthos\n\n`;
+
+			consumables.forEach((item, idx) => {
+				const num = idx + 1;
+				const emoji = getShopItemEmoji(item);
+				const priceStr = `${Number(item.price).toLocaleString("pt-BR")} 💜`;
+				const limitStr =
+					item.weeklyLimit !== null && item.weeklyLimit !== undefined
+						? item.remainingThisWeek > 0
+							? ` [${item.remainingThisWeek}/${item.weeklyLimit} sem.]`
+							: ` [Esgotado na semana]`
+						: "";
+				const ownedStr = item.ownedQuantity > 0 ? ` | 🎒 x${item.ownedQuantity}` : "";
+				const cdStr =
+					item.cooldownRemainingSeconds > 0
+						? ` | ⏱️ ${formatShopCountdown(item.cooldownRemainingSeconds)}`
+						: "";
+
+				text += `*#${num}* ${emoji} *${item.name}* — *${priceStr}*${limitStr}${ownedStr}${cdStr}\n`;
+				if (item.description) {
+					text += `  _${item.description}_\n`;
+				}
+			});
+
+			const resetStr = shopData.secondsUntilWeeklyReset
+				? formatShopCountdown(shopData.secondsUntilWeeklyReset)
+				: "segunda-feira";
+			text += `\n🔄 _Limites semanais renovam em ${resetStr} (segunda-feira)._\n`;
+			text += `🛍️ *Comprar:* \`!mu-loja comprar <número ou nome> [qtd]\`\n`;
+			text += `🎒 *Inventário:* \`!mu-inventario\` | ✨ *Usar:* \`!mu-usar <item> [personagem]\`\n`;
+			text += `🎨 _Enfeites estéticos (backgrounds e bordas) ficam na Lojinha do painel web (\`!mu-adm\`)._`;
+
+			return new ReturnMessage({ chatId, content: text, options: replyOpts });
+		}
+
+		// Modo 2: Compra (!mu-loja comprar <item> [qtd])
+		if (isBuyAction) {
+			const buyArgs = cleanArgs.slice(1);
+			if (buyArgs.length === 0) {
+				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "missing_item" });
+				return new ReturnMessage({
+					chatId,
+					content:
+						"🛍️ *Como comprar:* `!mu-loja comprar <número ou nome> [quantidade]`\n" +
+						"Exemplos: `!mu-loja comprar 1`, `!mu-loja comprar dados 3`, `!mu-loja comprar areias`\n\n" +
+						"Use `!mu-loja` para ver os itens disponíveis.",
+					options: replyOpts
+				});
+			}
+
+			let quantity = 1;
+			let itemTokens = buyArgs;
+			if (buyArgs.length >= 2 && /^\d+$/.test(buyArgs[buyArgs.length - 1])) {
+				const parsedQty = parseInt(buyArgs[buyArgs.length - 1], 10);
+				if (parsedQty < 1 || parsedQty > 50) {
+					telemetry.setAttrs({
+						"app.outcome": "rejected",
+						"app.reject.reason": "invalid_quantity"
+					});
+					return new ReturnMessage({
+						chatId,
+						content: "❌ Quantidade inválida! Escolha um número entre 1 e 50.",
+						options: replyOpts
+					});
+				}
+				quantity = parsedQty;
+				itemTokens = buyArgs.slice(0, -1);
+			}
+
+			const itemQuery = itemTokens.join(" ").trim();
+			const resolved = resolveShopItemFromList(consumables, itemQuery);
+
+			if (!resolved) {
+				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "item_not_found" });
+				return new ReturnMessage({
+					chatId,
+					content: `❌ Consumível *"${itemQuery}"* não encontrado na Lojinha.\nUse \`!mu-loja\` para ver os números e nomes disponíveis.`,
+					options: replyOpts
+				});
+			}
+
+			if (resolved.ambiguous) {
+				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "ambiguous_item" });
+				const opts = resolved.ambiguous
+					.map((m) => `• *#${m.index}* ${getShopItemEmoji(m.item)} ${m.item.name}`)
+					.join("\n");
+				return new ReturnMessage({
+					chatId,
+					content: `🔍 Mais de um item corresponde a *"${itemQuery}"*:\n${opts}\n\nEspecifique pelo número, ex: \`!mu-loja comprar ${resolved.ambiguous[0].index}\`.`,
+					options: replyOpts
+				});
+			}
+
+			const targetItem = resolved.item;
+			telemetry.setAttrs({
+				"ravena.waifu.shop.item_id": targetItem.id,
+				"ravena.waifu.shop.quantity": quantity
+			});
+
+			const { data: buyRes } = await api.post(`/user/${encodeURIComponent(userId)}/shop/buy`, {
+				itemId: targetItem.id,
+				quantity
+			});
+			const result = buyRes?.data || {};
+			const emoji = getShopItemEmoji(targetItem);
+			const needsChar = targetItem.config?.effect === "UPGRADE_RARITY";
+			const useHint = needsChar
+				? `!mu-usar ${targetItem.name} <personagem>`
+				: `!mu-usar ${targetItem.name}`;
+
+			let text = `✅ *Compra realizada na Lojinha!*\n\n`;
+			text += `${emoji} *Item:* ${quantity}x *${targetItem.name}*\n`;
+			text += `💸 *Custo:* ${Number(result.totalCost || 0).toLocaleString("pt-BR")} 💜 Zinthos\n`;
+			text += `💜 *Novo saldo:* ${Number(result.newKakera ?? 0).toLocaleString("pt-BR")} Zinthos\n`;
+			text += `🎒 *No inventário:* x${result.newQuantity ?? quantity}`;
+			if (result.remainingThisWeek !== null && result.remainingThisWeek !== undefined) {
+				text += ` | 📊 *Restante na semana:* ${result.remainingThisWeek}/${targetItem.weeklyLimit}`;
+			}
+			text += `\n\n💡 _Para usar agora:_ \`${useHint}\``;
+
+			return new ReturnMessage({ chatId, content: text, options: replyOpts });
+		}
+
+		// Modo 3: Usuário digitou `!mu-loja <item>` sem "comprar" -> mostra detalhes + comando seguro
+		const itemQuery = cleanArgs.join(" ").trim();
+		const resolved = resolveShopItemFromList(consumables, itemQuery);
+		if (resolved && resolved.item) {
+			const it = resolved.item;
+			const emoji = getShopItemEmoji(it);
+			const limitLine =
+				it.weeklyLimit !== null && it.weeklyLimit !== undefined
+					? `📊 *Limite semanal:* ${it.remainingThisWeek}/${it.weeklyLimit} restantes\n`
+					: "";
+			const text =
+				`${emoji} *#${resolved.index} ${it.name}*\n` +
+				`_${it.description || ""}_\n\n` +
+				`💜 *Preço:* ${Number(it.price).toLocaleString("pt-BR")} Zinthos\n` +
+				limitLine +
+				`🎒 *Você possui:* x${it.ownedQuantity || 0}\n\n` +
+				`🛍️ Para comprar, use: \`!mu-loja comprar ${resolved.index}\``;
+			return new ReturnMessage({ chatId, content: text, options: replyOpts });
+		}
+
+		telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "invalid_subcommand" });
+		return new ReturnMessage({
+			chatId,
+			content:
+				`❓ Não entendi *"${itemQuery}"*.\n` +
+				`• Ver consumíveis: \`!mu-loja\`\n` +
+				`• Comprar item: \`!mu-loja comprar <número ou nome> [qtd]\``,
+			options: replyOpts
+		});
+	} catch (err) {
+		setShopRejectTelemetry(err);
+		return handleApiError(err, chatId, "Erro ao acessar a Lojinha do Waifuletes.", replyOpts);
+	}
+}
+
+/**
+ * !mu-inventario
+ * Exibe os itens consumíveis disponíveis no inventário do usuário.
+ */
+async function inventarioWaifuCmd(bot, message) {
+	const chatId = message.group ?? message.author;
+	const userId = getUserId(message);
+	const groupId = message.group ?? message.author;
+	const userName = await resolveDisplayName(message, userId);
+	const replyOpts = {
+		quotedMessageId: message.origin?.id?._serialized,
+		goReply: message.origin
+	};
+
+	await ensureUser(userId, groupId, userName);
+
+	try {
+		const { data: invRes } = await api.get(`/user/${encodeURIComponent(userId)}/inventory`);
+		const invItems = invRes?.data?.items || [];
+		const consumables = invItems.filter((e) => e.item?.category === "CONSUMABLE" && e.quantity > 0);
+		const bgCount = invItems.filter(
+			(e) => e.item?.category === "BACKGROUND" && e.quantity > 0
+		).length;
+		const borderCount = invItems
+			.filter((e) => e.item?.category === "BORDER" && e.quantity > 0)
+			.reduce((acc, e) => acc + (e.quantity || 0), 0);
+
+		telemetry.setAttrs({
+			"ravena.waifu.shop.inventory_consumables": consumables.length
+		});
+
+		let text = `🎒 *SEU INVENTÁRIO DO WAIFULETES*\n\n`;
+
+		if (consumables.length === 0) {
+			text += `_Você não possui nenhum consumível no momento._\n`;
+			text += `🛒 Visite a loja com \`!mu-loja\` para adquirir dados, areias e medalhas!`;
+		} else {
+			consumables.forEach((entry, idx) => {
+				const num = idx + 1;
+				const it = entry.item;
+				const emoji = getShopItemEmoji(it);
+				const cdStr =
+					entry.useCooldownRemainingSeconds > 0
+						? ` ⏱️ (${formatShopCountdown(entry.useCooldownRemainingSeconds)})`
+						: "";
+				const needsChar = it.config?.effect === "UPGRADE_RARITY";
+				const cmdHint = needsChar ? `!mu-usar ${num} <personagem>` : `!mu-usar ${num}`;
+				text += `*#${num}* ${emoji} *${it.name}* — *x${entry.quantity}*${cdStr}\n`;
+				if (it.description) {
+					text += `  _${it.description}_\n`;
+				}
+				text += `  ↳ \`${cmdHint}\`\n`;
+			});
+		}
+
+		if (bgCount > 0 || borderCount > 0) {
+			const parts = [];
+			if (bgCount > 0) parts.push(`${bgCount} background${bgCount > 1 ? "s" : ""}`);
+			if (borderCount > 0) parts.push(`${borderCount} borda${borderCount > 1 ? "s" : ""}`);
+			text += `\n🎨 _Estéticos no painel web (\`!mu-adm\`): ${parts.join(" e ")}._`;
+		}
+
+		return new ReturnMessage({ chatId, content: text, options: replyOpts });
+	} catch (err) {
+		setShopRejectTelemetry(err);
+		return handleApiError(err, chatId, "Erro ao consultar seu inventário.", replyOpts);
+	}
+}
+
+/**
+ * !mu-usar [item] [personagem]
+ * Usa um item consumível do inventário do usuário.
+ */
+async function usarItemWaifuCmd(bot, message, args) {
+	const chatId = message.group ?? message.author;
+	const userId = getUserId(message);
+	const groupId = message.group ?? message.author;
+	const userName = await resolveDisplayName(message, userId);
+	const replyOpts = {
+		quotedMessageId: message.origin?.id?._serialized,
+		goReply: message.origin
+	};
+
+	await ensureUser(userId, groupId, userName);
+
+	const cleanArgs = Array.isArray(args) ? args.filter(Boolean) : [];
+
+	try {
+		const { data: invRes } = await api.get(`/user/${encodeURIComponent(userId)}/inventory`, {
+			params: { category: "CONSUMABLE" }
+		});
+		const consumables = (invRes?.data?.items || []).filter(
+			(e) => e.item?.category === "CONSUMABLE" && e.quantity > 0
+		);
+
+		if (consumables.length === 0) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "empty_inventory" });
+			return new ReturnMessage({
+				chatId,
+				content:
+					"🎒 Você não possui nenhum consumível no inventário!\n🛒 Compre itens em `!mu-loja`.",
+				options: replyOpts
+			});
+		}
+
+		if (cleanArgs.length === 0) {
+			let text = `✨ *Como usar um consumível:* \`!mu-usar <número ou nome> [personagem]\`\n\n`;
+			text += `🎒 *Seus consumíveis disponíveis:*\n`;
+			consumables.forEach((entry, idx) => {
+				const num = idx + 1;
+				const it = entry.item;
+				const emoji = getShopItemEmoji(it);
+				const needsChar = it.config?.effect === "UPGRADE_RARITY";
+				text += `• *#${num}* ${emoji} *${it.name}* (x${entry.quantity}) → \`!mu-usar ${num}${needsChar ? " <personagem>" : ""}\`\n`;
+			});
+			return new ReturnMessage({ chatId, content: text, options: replyOpts });
+		}
+
+		const parsed = parseUseCommandArgs(consumables, cleanArgs);
+		if (!parsed) {
+			telemetry.setAttrs({
+				"app.outcome": "rejected",
+				"app.reject.reason": "item_not_in_inventory"
+			});
+			const list = consumables
+				.map((e, i) => `• *#${i + 1}* ${getShopItemEmoji(e.item)} ${e.item.name} (x${e.quantity})`)
+				.join("\n");
+			return new ReturnMessage({
+				chatId,
+				content: `❌ Não encontrei esse consumível no seu inventário.\n\n🎒 *Disponíveis:*\n${list}`,
+				options: replyOpts
+			});
+		}
+
+		if (parsed.ambiguous) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "ambiguous_item" });
+			const opts = parsed.ambiguous
+				.map((m) => `• *#${m.index}* ${getShopItemEmoji(m.item.item)} ${m.item.item.name}`)
+				.join("\n");
+			return new ReturnMessage({
+				chatId,
+				content: `🔍 Mais de um item corresponde ao termo informado:\n${opts}\n\nUse o número do item, ex: \`!mu-usar ${parsed.ambiguous[0].index}${parsed.charQuery ? ` ${parsed.charQuery}` : ""}\`.`,
+				options: replyOpts
+			});
+		}
+
+		const invEntry = parsed.item;
+		const item = invEntry.item;
+		const charQuery = parsed.charQuery || "";
+		const needsChar = item.config?.effect === "UPGRADE_RARITY";
+
+		telemetry.setAttrs({
+			"ravena.waifu.shop.action": "use",
+			"ravena.waifu.shop.item_id": item.id
+		});
+
+		let characterId;
+		if (needsChar) {
+			if (!charQuery) {
+				telemetry.setAttrs({
+					"app.outcome": "rejected",
+					"app.reject.reason": "character_required"
+				});
+				return new ReturnMessage({
+					chatId,
+					content:
+						`⚠️ *${item.name}* precisa de um personagem do seu harém!\n` +
+						`Exemplo: \`!mu-usar ${parsed.index} <nome ou ID do personagem>\``,
+					options: replyOpts
+				});
+			}
+
+			const char = await resolveOwnedCharacterForUpgrade(userId, charQuery);
+			if (!char) {
+				telemetry.setAttrs({
+					"app.outcome": "rejected",
+					"app.reject.reason": "character_not_found"
+				});
+				return new ReturnMessage({
+					chatId,
+					content: `🔍 Nenhum personagem encontrado para *"${charQuery}"*.`,
+					options: replyOpts
+				});
+			}
+			characterId = char.id;
+		}
+
+		const payload = { itemId: item.id };
+		if (characterId) payload.characterId = characterId;
+
+		const { data: useRes } = await api.post(
+			`/user/${encodeURIComponent(userId)}/inventory/use`,
+			payload
+		);
+		const result = useRes?.data || {};
+		const remaining = Math.max(0, (invEntry.quantity || 1) - 1);
+
+		let text = result.message || `✅ Você usou *${item.name}* com sucesso!`;
+		if (result.effect === "ADD_ROLLS" && typeof result.availableRolls === "number") {
+			text += `\n🎲 *Rolls disponíveis agora:* ${result.availableRolls}/${result.maxRolls ?? 10}`;
+		}
+		text += `\n🎒 *Restante no inventário:* x${remaining}`;
+
+		return new ReturnMessage({ chatId, content: text, options: replyOpts });
+	} catch (err) {
+		setShopRejectTelemetry(err);
+		return handleApiError(err, chatId, "Erro ao usar o item do inventário.", replyOpts);
+	}
+}
+
+/**
+ * Concede diretamente um item da Loja do Waifuletes para um jogador (usado por Slots, Pesca, etc.)
+ * @param {string} userId
+ * @param {string} itemId
+ * @param {{ amount?: number, source?: string, metadata?: object, groupId?: string, userName?: string }} [options]
+ */
+async function grantShopItem(userId, itemId, options = {}) {
+	const normUserId = normalizeUserId(userId);
+	const amount = Math.max(1, Number(options.amount || 1));
+	const source = options.source || "external_api";
+
+	await ensureUser(normUserId, options.groupId || normUserId, options.userName || "Jogador");
+
+	const { data } = await api.post(
+		`/api/private/users/${encodeURIComponent(normUserId)}/items/grant`,
+		{
+			itemId,
+			amount,
+			source,
+			...(options.metadata ? { metadata: options.metadata } : {})
+		}
+	);
+	return data?.data || null;
+}
+
+/**
+ * Sorteia e concede um item aleatório de um pool da Loja do Waifuletes:
+ * - "dice_pack" | "sands_of_time" (consumível direto)
+ * - "border" (qualquer borda ativa)
+ * - "background_normal" (background ativo não animado, priorizando os que o usuário ainda não possui)
+ * - "background_animated" (background ativo animado, priorizando os que o usuário ainda não possui)
+ */
+async function grantRandomShopItem(userId, poolType, options = {}) {
+	const normUserId = normalizeUserId(userId);
+	if (poolType === "dice_pack" || poolType === "sands_of_time") {
+		return grantShopItem(normUserId, poolType, options);
+	}
+
+	await ensureUser(normUserId, options.groupId || normUserId, options.userName || "Jogador");
+
+	const category = poolType === "border" ? "BORDER" : "BACKGROUND";
+	const { data: shopRes } = await api.get(`/user/${encodeURIComponent(normUserId)}/shop`, {
+		params: { category }
+	});
+	let candidates = (shopRes?.data?.items || []).filter((i) => i.isActive !== false);
+
+	if (poolType === "background_normal") {
+		candidates = candidates.filter((i) => i.config?.tier !== "animated");
+	} else if (poolType === "background_animated") {
+		candidates = candidates.filter((i) => i.config?.tier === "animated");
+	}
+
+	if (candidates.length === 0) {
+		return null;
+	}
+
+	// Para backgrounds (maxOwned = 1), escolhe apenas entre os que o jogador ainda não possui
+	if (category === "BACKGROUND") {
+		const unowned = candidates.filter((i) => (i.ownedQuantity || 0) === 0);
+		if (unowned.length === 0) {
+			return {
+				granted: 0,
+				alreadyOwned: true,
+				alreadyOwnedAll: true,
+				category,
+				poolType
+			};
+		}
+		candidates = unowned;
+	}
+
+	const picked = candidates[Math.floor(Math.random() * candidates.length)];
+	return grantShopItem(normUserId, picked.id, options);
 }
 
 // ─── Registro dos Comandos e Aliases (Padrão Stickers.js) ───────────────────
@@ -11048,6 +11735,40 @@ const commands = [
 		reactions: { before: "⏳", after: "🚫", error: "❌" },
 		reply: true,
 		method: negarOfertaCmd
+	}),
+	// ── LOJINHA DE CONSUMÍVEIS E INVENTÁRIO ──────────────────────────────────
+	new Command({
+		name: "mu-loja",
+		cooldown: 5,
+		description: "Lista e compra itens consumíveis da Lojinha do Waifuletes",
+		category: "mudae",
+		group: "muwaifu-shop",
+		aliases: ["muloja", "mu-shop", "mushop"],
+		reactions: { before: "🛒", after: "✅", error: "❌" },
+		reply: true,
+		method: lojaWaifuCmd
+	}),
+	new Command({
+		name: "mu-inventario",
+		cooldown: 5,
+		description: "Mostra os consumíveis no seu inventário do Waifuletes",
+		category: "mudae",
+		group: "muwaifu-shop",
+		aliases: ["muinventario", "mu-inv", "muinv", "mu-mochila", "mumochila"],
+		reactions: { before: "🎒", after: "✅", error: "❌" },
+		reply: true,
+		method: inventarioWaifuCmd
+	}),
+	new Command({
+		name: "mu-usar",
+		cooldown: 5,
+		description: "Usa um item consumível do seu inventário do Waifuletes",
+		category: "mudae",
+		group: "muwaifu-shop",
+		aliases: ["muusar", "mu-use", "muuse"],
+		reactions: { before: "✨", after: "🎉", error: "❌" },
+		reply: true,
+		method: usarItemWaifuCmd
 	})
 ];
 
@@ -11213,6 +11934,24 @@ const helper = {
 			cmd: "!mu-of-aceitar / !mu-of-negar",
 			desc: "Aceita ou recusa uma proposta de troca nos seus classificados",
 			usage: ["!mu-of-aceitar <id-da-oferta>", "!mu-of-negar <id-da-oferta>"],
+			category: "mudae"
+		},
+		{
+			cmd: "!mu-loja",
+			desc: "Lista e compra itens consumíveis da Lojinha do Waifuletes com Zinthos",
+			usage: ["!mu-loja", "!mu-loja comprar 1", "!mu-loja comprar dados 3"],
+			category: "mudae"
+		},
+		{
+			cmd: "!mu-inventario",
+			desc: "Lista os consumíveis disponíveis no seu inventário do Waifuletes",
+			usage: ["!mu-inventario", "!mu-inv"],
+			category: "mudae"
+		},
+		{
+			cmd: "!mu-usar",
+			desc: "Usa um consumível do inventário (dados, areias do tempo, medalhas e troféus)",
+			usage: ["!mu-usar 1", "!mu-usar areias", "!mu-usar bronze Rem"],
 			category: "mudae"
 		},
 		{
@@ -11687,5 +12426,12 @@ module.exports = {
 	infoCriacaoMitico,
 	handleWaifuMenuCallback,
 	buildStepRollBonuses,
-	refundFailedRoll
+	refundFailedRoll,
+	lojaWaifuCmd,
+	inventarioWaifuCmd,
+	usarItemWaifuCmd,
+	grantShopItem,
+	grantRandomShopItem,
+	resolveShopItemFromList,
+	parseUseCommandArgs
 };
