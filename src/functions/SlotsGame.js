@@ -107,8 +107,54 @@ const NON_BUFF_FISHING_EFFECTS = new Set([
 	"slots_coins",
 	"bank_runas",
 	"waifu_zinthos",
-	"jardim_petalitas"
+	"jardim_petalitas",
+	"waifu_shop_item"
 ]);
+
+const SLOTS_WAIFU_SHOP_DROPS = {
+	borderChance: 0.3,
+	normalBgChance: 0.05,
+	animatedBgChance: 0.01,
+	jackpotDiceChance: 0.5,
+	jackpotSandsChance: 0.05
+};
+
+/**
+ * Sorteia itens bônus da Loja do Waifuletes para uma vitória cheia do Slots.
+ * @param {boolean} [isDiamond=false]
+ * @param {() => number} [rng=Math.random]
+ * @returns {Array<string>}
+ */
+function rollWaifuShopDrops(isDiamond = false, rng = Math.random) {
+	const drops = [];
+	const cosmeticRoll = rng();
+	if (cosmeticRoll < SLOTS_WAIFU_SHOP_DROPS.animatedBgChance) {
+		drops.push("background_animated");
+	} else if (
+		cosmeticRoll <
+		SLOTS_WAIFU_SHOP_DROPS.animatedBgChance + SLOTS_WAIFU_SHOP_DROPS.normalBgChance
+	) {
+		drops.push("background_normal");
+	} else if (
+		cosmeticRoll <
+		SLOTS_WAIFU_SHOP_DROPS.animatedBgChance +
+			SLOTS_WAIFU_SHOP_DROPS.normalBgChance +
+			SLOTS_WAIFU_SHOP_DROPS.borderChance
+	) {
+		drops.push("border");
+	}
+
+	if (isDiamond) {
+		if (rng() < SLOTS_WAIFU_SHOP_DROPS.jackpotDiceChance) {
+			drops.push("dice_pack");
+		}
+		if (rng() < SLOTS_WAIFU_SHOP_DROPS.jackpotSandsChance) {
+			drops.push("sands_of_time");
+		}
+	}
+
+	return drops;
+}
 
 function pickFishingBuffs(count) {
 	const fishingUpgrades = FishingGame.UPGRADES.filter(
@@ -908,6 +954,7 @@ async function slotsCommand(bot, message, args, group) {
 		let totalRunasWon = 0;
 		let totalZinthosWon = 0;
 		let totalTicketsWon = 0;
+		const waifuShopPoolsWon = [];
 		const junkItemsWon = [];
 		const partialCashbackPercents = [];
 
@@ -926,6 +973,7 @@ async function slotsCommand(bot, message, args, group) {
 				totalZinthosWon += reward.zinthos || 0;
 				totalTicketsWon += reward.waifuTickets;
 				if (reward.junkItem) junkItemsWon.push(reward.junkItem);
+				waifuShopPoolsWon.push(...rollWaifuShopDrops(roll.isDiamond));
 			} else if (roll.isPartial) {
 				const reward = rollSingleReward(true, false, rewardRates);
 				totalCoinsWon += reward.coins;
@@ -1068,6 +1116,40 @@ async function slotsCommand(bot, message, args, group) {
 			}
 		}
 
+		// Credita itens bônus da Loja do Waifuletes (bordas, backgrounds, dados, areias)
+		const waifuShopGranted = [];
+		if (waifuShopPoolsWon.length > 0) {
+			try {
+				const WaifuCommands = require("./WaifuCommands");
+				if (typeof WaifuCommands.grantRandomShopItem === "function") {
+					for (const poolType of waifuShopPoolsWon) {
+						try {
+							const granted = await WaifuCommands.grantRandomShopItem(userId, poolType, {
+								source: hasDiamondJackpot ? "slots_jackpot" : "slots_prize",
+								groupId: message.group || userId,
+								userName
+							});
+							if (granted && granted.granted > 0) {
+								waifuShopGranted.push(granted);
+								await savePrize(userId, `Loja Waifuletes: ${granted.itemName}`, "bom");
+							}
+						} catch (itemErr) {
+							logger.warn(
+								`[slots] Falha ao entregar item da Loja Waifuletes (${poolType}): ${itemErr.message}`
+							);
+						}
+					}
+				}
+			} catch (shopErr) {
+				logger.warn(
+					`[slots] Falha ao carregar WaifuCommands para drop da loja: ${shopErr.message}`
+				);
+			}
+			if (waifuShopGranted.length > 0) {
+				telemetry.setAttrs({ "ravena.slots.waifu_shop_items_won": waifuShopGranted.length });
+			}
+		}
+
 		// Salva itens de lixo
 		for (const junk of junkItemsWon) {
 			await savePrize(userId, junk, "normal");
@@ -1130,6 +1212,22 @@ async function slotsCommand(bot, message, args, group) {
 		}
 		if (totalTicketsWon > 0) {
 			resultMessage += `• 🎫 *+${totalTicketsWon} Ticket${totalTicketsWon > 1 ? "s" : ""} de Waifus*\n`;
+		}
+		if (waifuShopGranted.length > 0) {
+			const shopGroups = groupRepeated(waifuShopGranted, (g) => g.itemId || g.itemName);
+			for (const grp of shopGroups) {
+				const g = grp.item;
+				const icon =
+					g.itemId === "dice_pack"
+						? "🎲"
+						: g.itemId === "sands_of_time"
+							? "⏳"
+							: g.category === "BACKGROUND"
+								? "🎨"
+								: "🖼️";
+				const qtyPrefix = grp.count > 1 ? `${grp.count}x ` : "";
+				resultMessage += `• ${icon} *Loja Waifuletes:* ${qtyPrefix}*${g.itemName}* _(adicionado ao inventário)_\n`;
+			}
 		}
 		if (junkItemsWon.length > 0) {
 			const junkGroups = groupRepeated(junkItemsWon, (junk) => junk);
@@ -1206,6 +1304,14 @@ async function slotsHelpCommand(bot, message, args, group) {
   - ᚱ ${fmt(ranges.tier2.runas.min)} a ${fmt(ranges.tier2.runas.max)} Runas
   - 💜 ${fmt(ranges.tier2.zinthos.min)} a ${fmt(ranges.tier2.zinthos.max)} Zinthos _(cotação atual +10%)_
   - 🌸 ${fmt(ranges.tier2.petalitas.min)} a ${fmt(ranges.tier2.petalitas.max)} Petalitas _(cotação atual +10%)_
+
+🛍️ *Drops Bônus da Loja Waifuletes (em vitórias cheias):*
+• 🖼️ *30%* — 1 Borda aleatória de personagem
+• 🎨 *5%* — 1 Background de harém (sólido, gradiente ou texturizado)
+• ✨ *1%* — 1 Background Animado raro
+• 💎 *No Jackpot Lendário (3x 💎), também pode ganhar:*
+  - 🎲 *50%* — 1 Jogo de Dados (+9 rolls)
+  - ⏳ *5%* — 1 Areias do Tempo (reseta cooldowns de casamento)
 
 ⚙️ *Regras e Funcionamento:*
 • 🪙 *Custo:* 1 moedinha por giro.
@@ -1504,6 +1610,8 @@ module.exports = {
 	openSacolasDoCoveiro,
 	buildRollsBlock,
 	rollSingleReward,
+	rollWaifuShopDrops,
+	SLOTS_WAIFU_SHOP_DROPS,
 	getSlotsCurrencyRanges,
 	MAX_STORED_COINS,
 	MAX_ROLLS_PER_COMMAND
