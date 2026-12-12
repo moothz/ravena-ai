@@ -581,6 +581,40 @@ const UPGRADES = [
 		minValue: 25,
 		maxValue: 25,
 		description: "Adiciona 25% de eficiência na pesca com rede (!pesca-rede)."
+	},
+	{
+		name: "Areias do Tempo",
+		chance: 0.00005,
+		emoji: "⏳",
+		effect: "waifu_shop_item",
+		shopPool: "sands_of_time",
+		description:
+			"Ganha 1x Areias do Tempo no inventário do Waifuletes (reseta cooldowns de casamento)!"
+	},
+	{
+		name: "Jogo de Dados",
+		chance: 0.0005,
+		emoji: "🎲",
+		effect: "waifu_shop_item",
+		shopPool: "dice_pack",
+		description: "Ganha 1x Jogo de Dados no inventário do Waifuletes (+9 rolls)!"
+	},
+	{
+		name: "Background de Harém",
+		chance: 0.001,
+		emoji: "🎨",
+		effect: "waifu_shop_item",
+		shopPool: "background_normal",
+		description:
+			"Ganha 1 Background aleatório (sólido, gradiente ou texturizado) para o seu harém no Waifuletes!"
+	},
+	{
+		name: "Background Animado",
+		chance: 0.0005,
+		emoji: "✨",
+		effect: "waifu_shop_item",
+		shopPool: "background_animated",
+		description: "Ganha 1 Background Animado raro para o seu harém no Waifuletes!"
 	}
 ];
 
@@ -1792,6 +1826,33 @@ async function applyItemEffect(userData, item) {
 							`[FishingGame] Falha ao creditar Zinthos de ${item.name}: ${zErr.message}`
 						);
 						effectMessage = `\n\n${item.emoji} Você encontrou uma ${item.name}! (+${item.value.toLocaleString("pt-BR")} Zinthos — falha temporária no crédito)`;
+					}
+					break;
+				}
+				case "waifu_shop_item": {
+					try {
+						const WaifuCommands = require("./WaifuCommands");
+						let granted = null;
+						if (typeof WaifuCommands.grantRandomShopItem === "function") {
+							granted = await WaifuCommands.grantRandomShopItem(userData.userId, item.shopPool, {
+								source: "fishing_prize",
+								userName: userData.name || "Jogador"
+							});
+						}
+						if (granted && granted.granted > 0) {
+							item.awardedItemName = granted.itemName;
+							telemetry.setAttrs({ "ravena.pesca.waifu_shop_item_won": granted.itemId });
+							effectMessage = `\n\n${item.emoji} Você pescou um prêmio raro do Waifuletes: *${granted.itemName}*! _(Adicionado ao seu inventário — use \`!mu-inventario\` ou \`!mu-adm\`)_`;
+						} else if (granted && granted.alreadyOwnedAll) {
+							effectMessage = `\n\n${item.emoji} Você encontrou um *${item.name}*, mas já possui todos os modelos desta categoria no Waifuletes!`;
+						} else {
+							effectMessage = `\n\n${item.emoji} Você encontrou um *${item.name}* do Waifuletes!`;
+						}
+					} catch (shopErr) {
+						logger.error(
+							`[FishingGame] Falha ao creditar item da Loja Waifuletes (${item.shopPool}): ${shopErr.message}`
+						);
+						effectMessage = `\n\n${item.emoji} Você encontrou *${item.name}* do Waifuletes! _(falha temporária na entrega)_`;
 					}
 					break;
 				}
@@ -3352,12 +3413,15 @@ async function netFishCommand(bot, message, args, group) {
 		if (caughtItems.length > 0) {
 			const itemMap = new Map();
 			for (const item of caughtItems) {
-				const key = item.name;
+				const displayName = item.awardedItemName
+					? `${item.name}: ${item.awardedItemName}`
+					: item.name;
+				const key = displayName;
 				if (!itemMap.has(key)) {
 					itemMap.set(key, {
 						count: 0,
 						emoji: item.emoji || "🎁",
-						name: item.name,
+						name: displayName,
 						runas: 0,
 						awardedAmount: 0,
 						awardedUnit: item.awardedUnit || ""
