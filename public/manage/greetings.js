@@ -26,7 +26,10 @@ function block(path, title, hint) {
 		const d = new Date();
 		return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 	};
-	const entries = () => Object.entries(read(path) || {}).filter(([, v]) => v);
+	const entries = () =>
+		Object.entries(read(path) || {}).filter(([k, v]) =>
+			k === "text" ? typeof v === "string" : Boolean(v)
+		);
 	const update = (fn) => {
 		const next = clone(read(path) || {});
 		fn(next);
@@ -52,6 +55,7 @@ function block(path, title, hint) {
 					class: "textarea",
 					rows: 3,
 					value: caption,
+					dataset: { kind },
 					"aria-label": `${title}: ${isText ? "texto" : "legenda"}`,
 					placeholder: isText ? "Seja bem-vindo{plural_s}, {pessoa}! 👋" : "Legenda (opcional)",
 					onInput: (e) => {
@@ -147,7 +151,7 @@ function block(path, title, hint) {
 								class: "btn",
 								onClick: () => {
 									update((obj) => (obj.text = ""));
-									box.querySelector("textarea")?.focus();
+									box.querySelector('textarea[data-kind="text"]')?.focus();
 								}
 							},
 							icon("text"),

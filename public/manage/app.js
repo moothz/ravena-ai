@@ -4,7 +4,7 @@ import { SECTIONS, renderCards, allFields, beforeSave } from "./sections.js";
 import { resetScope, validateField } from "./fields.js";
 import { loadVariables } from "./preview.js";
 import { commandsWidget, loadCommands } from "./commands.js";
-import { greetingsWidget } from "./greetings.js";
+import { greetingsWidget } from "./greetings.js?v=20261214-boas-vindas-fix";
 import { mountSearch, foundSections, search, targetElement } from "./search.js";
 
 const WIDGET_PATHS = { greetings: ["greetings", "farewells"] };

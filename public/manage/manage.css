@@ -1433,6 +1433,7 @@ a {
 
 .resp-head {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 4px;
 	padding: 4px 4px 4px 14px;
@@ -1447,12 +1448,18 @@ a {
 	min-width: 0;
 }
 
-.resp-head .btn {
+.resp-head > .btn,
+.resp-head > div > .btn {
 	min-height: var(--touch);
 	width: var(--touch);
 	padding: 0;
 	background: none;
 	border-color: transparent;
+}
+
+.resp-head > div:has(.confirm-row) {
+	flex: 1 1 100%;
+	padding: 6px 10px 6px 0;
 }
 
 .resp-body {
