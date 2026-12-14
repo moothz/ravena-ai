@@ -167,6 +167,38 @@ async function main() {
 		assert.ok(!avisoEnviado(bot), "Com envio ok não deveria haver aviso de estorno.");
 		console.log("✓ Teste 3 passou: envio com sucesso não estorna.");
 
+		// -------------------------------------------------------------
+		// TESTE 4: lote com falha parcial estorna apenas o roll que falhou
+		// -------------------------------------------------------------
+		console.log("\n[Teste 4] Lote com falha parcial estorna apenas o roll que falhou...");
+		const rollOk = rollReturnMessage();
+		rollOk.options.waifuRollMeta.rollCount = 3;
+		const rollFail = rollReturnMessage();
+		rollFail.options.waifuRollMeta.rollCount = 5;
+		bot.sendReturnMessages = async () => [
+			{ id: "fake-ok" },
+			{ error: new Error("partial send failure") }
+		];
+		refundCalls.length = 0;
+		bot.resetCapture();
+
+		await commandHandler._sendReturnMessagesWithRefund(bot, [rollOk, rollFail], group, {
+			message: msg3
+		});
+
+		assert.strictEqual(
+			refundCalls.length,
+			1,
+			`Deveria estornar apenas o roll que falhou. Recebido: ${refundCalls.length}`
+		);
+		assert.strictEqual(
+			refundCalls[0].meta.rollCount,
+			5,
+			"Deveria estornar apenas o segundo roll (5), preservando o primeiro (3) que foi entregue."
+		);
+		assert.strictEqual(refundCalls[0].reason, "partial send failure");
+		console.log("✓ Teste 4 passou: falha parcial em lote estorna só o roll que falhou.");
+
 		console.log("\n=== Todos os testes passaram ===");
 	} finally {
 		WaifuCommands.refundFailedRoll = originalRefund;

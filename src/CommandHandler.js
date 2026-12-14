@@ -1693,10 +1693,11 @@ class CommandHandler {
 	) {
 		let sendFailed = false;
 		let sendError = null;
+		let resultsList = null;
 		if (!silent && bot && typeof bot.sendReturnMessages === "function") {
 			try {
 				const sendResults = await bot.sendReturnMessages(result, group);
-				const resultsList = Array.isArray(sendResults) ? sendResults : [sendResults];
+				resultsList = Array.isArray(sendResults) ? sendResults : [sendResults];
 				const failedItem = resultsList.find((r) => r && r.error);
 				if (failedItem) {
 					sendFailed = true;
@@ -1710,33 +1711,44 @@ class CommandHandler {
 
 		if (sendFailed) {
 			const msgList = Array.isArray(result) ? result : [result];
-			const failedRollMsg = msgList.find(
-				(m) => m instanceof ReturnMessage && m.options?.waifuRollMeta
-			);
-			if (failedRollMsg && failedRollMsg.options?.waifuRollMeta) {
-				const meta = failedRollMsg.options.waifuRollMeta;
-				try {
-					const WaifuCommands = require("./functions/WaifuCommands");
-					if (typeof WaifuCommands.refundFailedRoll === "function") {
-						await WaifuCommands.refundFailedRoll(meta, sendError?.message || "media_send_failed");
-					}
-				} catch (refErr) {
-					this.logger.error("Erro ao chamar refundFailedRoll no CommandHandler:", refErr);
-				}
+			const sameLength = Array.isArray(resultsList) && resultsList.length === msgList.length;
+			const failedRollEntries = [];
+			for (let i = 0; i < msgList.length; i++) {
+				const m = msgList[i];
+				if (!(m instanceof ReturnMessage) || !m.options?.waifuRollMeta) continue;
+				if (sameLength && !resultsList[i]?.error) continue;
+				failedRollEntries.push({
+					msg: m,
+					error: sameLength ? resultsList[i].error : sendError
+				});
+			}
 
-				// Envia aviso humanizado no chat para tranquilizar o usuário
-				try {
-					const targetChat = failedRollMsg.chatId || message?.group || message?.author;
-					const count = meta.rollCount || 1;
-					const aviso =
-						count > 1
-							? `Tivemos uma falha ao enviar as imagens dos seus rolls no WhatsApp. Os ${count} rolls já foram devolvidos para a sua conta, pode tentar de novo!`
-							: `Tivemos uma falha ao enviar a imagem do seu roll no WhatsApp. O seu roll já foi devolvido para a sua conta, pode tentar de novo!`;
-					if (bot && typeof bot.sendMessage === "function" && targetChat) {
-						await bot.sendMessage(targetChat, aviso);
+			if (failedRollEntries.length > 0) {
+				const WaifuCommands = require("./functions/WaifuCommands");
+				for (const { msg: failedRollMsg, error: itemError } of failedRollEntries) {
+					const meta = failedRollMsg.options.waifuRollMeta;
+					try {
+						if (typeof WaifuCommands.refundFailedRoll === "function") {
+							await WaifuCommands.refundFailedRoll(meta, itemError?.message || "media_send_failed");
+						}
+					} catch (refErr) {
+						this.logger.error("Erro ao chamar refundFailedRoll no CommandHandler:", refErr);
 					}
-				} catch (notifyErr) {
-					this.logger.warn("Erro ao enviar aviso de estorno de roll:", notifyErr.message);
+
+					// Envia aviso humanizado no chat para tranquilizar o usuário
+					try {
+						const targetChat = failedRollMsg.chatId || message?.group || message?.author;
+						const count = meta.rollCount || 1;
+						const aviso =
+							count > 1
+								? `Tivemos uma falha ao enviar as imagens dos seus rolls no WhatsApp. Os ${count} rolls já foram devolvidos para a sua conta, pode tentar de novo!`
+								: `Tivemos uma falha ao enviar a imagem do seu roll no WhatsApp. O seu roll já foi devolvido para a sua conta, pode tentar de novo!`;
+						if (bot && typeof bot.sendMessage === "function" && targetChat) {
+							await bot.sendMessage(targetChat, aviso);
+						}
+					} catch (notifyErr) {
+						this.logger.warn("Erro ao enviar aviso de estorno de roll:", notifyErr.message);
+					}
 				}
 			} else if (command?.category === "stickers") {
 				try {
