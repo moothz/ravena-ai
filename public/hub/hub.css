@@ -735,3 +735,63 @@ body[data-page="hub"] .card {
 	flex: 1;
 	min-width: 0;
 }
+
+/* ── Abas do hub (Seus Jogos · Memória · Feedbacks) ─────────────────
+   Card de largura total (span-all), abaixo do "Seu saldo". A barra de
+   abas gruda abaixo da topbar ao rolar; os botões ficam numa linha
+   única com rolagem horizontal no mobile (padrão waifuletes). */
+.hub-tabs-card {
+	position: relative;
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	margin-bottom: 16px;
+	/* sem overflow:hidden: é ele que permite a barra grudar (sticky) */
+}
+
+.hub-tabs {
+	position: sticky;
+	top: var(--topbar-h);
+	z-index: 40;
+	display: flex;
+	flex-wrap: nowrap;
+	gap: 4px;
+	padding: 6px;
+	border-bottom: 1px solid var(--line);
+	border-radius: var(--radius) var(--radius) 0 0;
+	background: var(--surface);
+	overflow-x: auto;
+	overflow-y: hidden;
+	overscroll-behavior-x: contain;
+	scroll-snap-type: x proximity;
+	scrollbar-width: none;
+	-webkit-overflow-scrolling: touch;
+}
+
+.hub-tabs::-webkit-scrollbar {
+	display: none;
+}
+
+.hub-tabs button {
+	flex: 1 0 auto;
+	scroll-snap-align: center;
+	min-height: var(--touch);
+	padding: 8px 14px;
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--muted);
+	font: inherit;
+	font-weight: 600;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.hub-tabs button[aria-selected="true"] {
+	background: var(--primary-soft);
+	color: var(--primary);
+}
+
+.hub-tab-body {
+	padding: 14px 16px 16px;
+}

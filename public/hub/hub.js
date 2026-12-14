@@ -1250,7 +1250,7 @@ function summaryCard(o) {
 	return card;
 }
 
-function gamesCard(o) {
+function gamesContent(o) {
 	const rows = [];
 	if (o.waifuletes) {
 		const w = o.waifuletes;
@@ -1288,15 +1288,26 @@ function gamesCard(o) {
 			)
 		);
 	}
-	return rows.length ? section("hub-jogos", "Seus jogos", rows) : null;
+	return rows.length
+		? rows
+		: [
+				h("p", {
+					class: "field-hint",
+					text: "Ainda nada nos jogos. Toque num app acima para começar a jogar."
+				})
+			];
 }
 
-function factsCard(o) {
-	if (!o.fatos) return null;
-	return section(
-		"hub-fatos",
-		"O que a Ravena-AI lembra de você",
-		o.fatos.length
+function factsContent(o) {
+	if (!o.fatos)
+		return [
+			h("p", {
+				class: "field-hint",
+				text: "Não consegui ler o que a Ravena-AI lembra de você agora. Tente de novo em instantes."
+			})
+		];
+	return [
+		o.fatos?.length
 			? h(
 					"ul",
 					{ class: "facts" },
@@ -1307,7 +1318,7 @@ function factsCard(o) {
 					text: "Ainda nada. A Ravena-AI aprende conforme você conversa nos grupos."
 				}),
 		h("p", { class: "field-hint", text: "No privado, !fatos mostra a lista com um resumo." })
-	);
+	];
 }
 
 const ravenaLabel = (n) => (n === null ? "Ravenas" : `Ravenas (${n})`);
@@ -1435,7 +1446,7 @@ const FEEDBACK_STATUS = {
 	recusada: { label: "Recusada", icon: "❌" }
 };
 
-function feedbackCard(data) {
+function feedbackContent(data) {
 	const items = Array.isArray(data?.feedback) ? data.feedback : [];
 	const rows = items.map((f) => {
 		const st = FEEDBACK_STATUS[f.status] || FEEDBACK_STATUS.aberta;
@@ -1473,17 +1484,17 @@ function feedbackCard(data) {
 			linhas
 		);
 	});
-	return section(
-		"hub-feedback",
-		"Suas sugestões e bugs",
-		rows.length
+	return [
+		...(rows.length
 			? rows
-			: h("p", {
-					class: "field-hint",
-					text: "Ainda nada. Mande !sugestao ou !bug no WhatsApp e eles aparecem aqui, com o status de cada um."
-				}),
+			: [
+					h("p", {
+						class: "field-hint",
+						text: "Ainda nada. Mande !sugestao ou !bug no WhatsApp e eles aparecem aqui, com o status de cada um."
+					})
+				]),
 		h("p", { class: "field-hint", text: "No WhatsApp, !sugestoes mostra a mesma lista." })
-	);
+	];
 }
 
 async function loadFeedback() {
@@ -1492,6 +1503,83 @@ async function loadFeedback() {
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * Centraliza a aba ativa dentro da barra com rolagem horizontal (mobile).
+ * Não faz nada quando a barra cabe inteira na tela (desktop) ou está oculta.
+ * Mesmo comportamento do waifuletes (Api.centerActiveTab).
+ */
+function centerActiveTab(strip, button) {
+	if (!strip || !button || strip.scrollWidth <= strip.clientWidth + 1) return;
+	const sRect = strip.getBoundingClientRect();
+	const bRect = button.getBoundingClientRect();
+	const target = strip.scrollLeft + (bRect.left - sRect.left) - (sRect.width - bRect.width) / 2;
+	const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+	strip.scrollTo({ left: Math.max(0, target), behavior: reduce ? "auto" : "smooth" });
+}
+
+/**
+ * Card de abas do hub (Seus Jogos · Memória · Feedbacks), abaixo do saldo e
+ * com a mesma largura dele. Padrão waifuletes: os botões ficam numa linha
+ * única com rolagem horizontal no mobile, e a barra gruda abaixo da topbar
+ * ao rolar (sticky no desktop e no mobile).
+ */
+function hubTabsCard(tabs, initial = 0) {
+	const body = h("div", { class: "hub-tab-body", id: "hub-tabpanel", role: "tabpanel" });
+	const buttons = tabs.map(([label], i) =>
+		h("button", {
+			type: "button",
+			role: "tab",
+			id: `hub-tab-${i}`,
+			text: label,
+			"aria-selected": i === initial ? "true" : "false",
+			"aria-controls": "hub-tabpanel",
+			tabindex: i === initial ? 0 : -1,
+			onClick: () => select(i)
+		})
+	);
+	const strip = h(
+		"div",
+		{ class: "hub-tabs", role: "tablist", "aria-label": "Seções do hub" },
+		buttons
+	);
+	const select = (index) => {
+		buttons.forEach((b, i) => {
+			b.setAttribute("aria-selected", i === index ? "true" : "false");
+			b.tabIndex = i === index ? 0 : -1;
+		});
+		body.setAttribute("aria-labelledby", `hub-tab-${index}`);
+		body.replaceChildren(...tabs[index][1]());
+		centerActiveTab(strip, buttons[index]);
+	};
+	strip.addEventListener("keydown", (e) => {
+		const current = buttons.findIndex((b) => b.getAttribute("aria-selected") === "true");
+		let next = null;
+		if (e.key === "ArrowRight") next = (current + 1) % buttons.length;
+		else if (e.key === "ArrowLeft") next = (current - 1 + buttons.length) % buttons.length;
+		else if (e.key === "Home") next = 0;
+		else if (e.key === "End") next = buttons.length - 1;
+		if (next === null) return;
+		e.preventDefault();
+		select(next);
+		buttons[next].focus();
+	});
+	select(initial);
+	// A centralização inicial só funciona com o card já no DOM.
+	requestAnimationFrame(() => {
+		const active = buttons.find((b) => b.getAttribute("aria-selected") === "true");
+		centerActiveTab(strip, active);
+	});
+	let resizeTimer = null;
+	window.addEventListener("resize", () => {
+		clearTimeout(resizeTimer);
+		resizeTimer = setTimeout(() => {
+			const active = buttons.find((b) => b.getAttribute("aria-selected") === "true");
+			centerActiveTab(strip, active);
+		}, 150);
+	});
+	return h("section", { class: "hub-tabs-card span-all", "aria-label": "Seus dados" }, strip, body);
 }
 
 function markNav(current) {
@@ -1515,6 +1603,7 @@ async function hub() {
 	markNav("hub");
 	setupRavenas();
 	showFlash();
+	const feedbackPromise = loadFeedback();
 	let o;
 	try {
 		o = await call("GET", "/api/hub/overview");
@@ -1522,11 +1611,7 @@ async function hub() {
 		if (err.status === 401) return location.replace("/hub/entrar");
 		return loadFailed();
 	}
-	const games = gamesCard(o);
-	const facts = factsCard(o);
-	const feedbackData = await loadFeedback();
-	const feedback = feedbackData ? feedbackCard(feedbackData) : null;
-	if (!games || !facts) (games || facts)?.classList.add("span-all");
+	const feedbackData = await feedbackPromise;
 	page(
 		`Olá, @${o.username}`,
 		"Tudo seu na Ravena-AI num lugar só. Toque num jogo para entrar já logado.",
@@ -1544,9 +1629,22 @@ async function hub() {
 				)
 			: null,
 		summaryCard(o),
-		games,
-		facts,
-		feedback
+		hubTabsCard([
+			["Seus Jogos", () => gamesContent(o)],
+			["Memória", () => factsContent(o)],
+			[
+				"Feedbacks",
+				() =>
+					feedbackData
+						? feedbackContent(feedbackData)
+						: [
+								h("p", {
+									class: "field-hint",
+									text: "Não consegui buscar suas sugestões e bugs agora. Tente de novo em instantes."
+								})
+							]
+			]
+		])
 	);
 	document.title = "Hub · Ravena-AI";
 	installBanner();
