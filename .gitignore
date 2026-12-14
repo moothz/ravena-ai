@@ -234,3 +234,5 @@ data/ytdlp/
 
 # IDE
 .idea/
+data/admin-ignored.json
+data/feedback-media

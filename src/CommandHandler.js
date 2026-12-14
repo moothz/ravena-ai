@@ -1670,6 +1670,111 @@ class CommandHandler {
 		);
 	}
 
+	/**
+	 * Envia as ReturnMessages e, quando o envio falha, executa o estorno
+	 * automático de rolls de Waifu (e o aviso de sticker) a partir do
+	 * waifuRollMeta que acompanha a mensagem.
+	 *
+	 * Usada pelos dois caminhos de envio (comando fixo e comando
+	 * customizado) para que nenhum dos dois perca o estorno quando o
+	 * WhatsApp falhar.
+	 *
+	 * @param {Object} bot
+	 * @param {ReturnMessage|ReturnMessage[]} result
+	 * @param {Object} group
+	 * @param {{ silent?: boolean, command?: Object, message?: Object }} opts
+	 * @returns {Promise<{ sendFailed: boolean, sendError: Error|null }>}
+	 */
+	async _sendReturnMessagesWithRefund(
+		bot,
+		result,
+		group,
+		{ silent = false, command, message } = {}
+	) {
+		let sendFailed = false;
+		let sendError = null;
+		let resultsList = null;
+		if (!silent && bot && typeof bot.sendReturnMessages === "function") {
+			try {
+				const sendResults = await bot.sendReturnMessages(result, group);
+				resultsList = Array.isArray(sendResults) ? sendResults : [sendResults];
+				const failedItem = resultsList.find((r) => r && r.error);
+				if (failedItem) {
+					sendFailed = true;
+					sendError = failedItem.error;
+				}
+			} catch (sendErr) {
+				sendFailed = true;
+				sendError = sendErr;
+			}
+		}
+
+		if (sendFailed) {
+			const msgList = Array.isArray(result) ? result : [result];
+			const sameLength = Array.isArray(resultsList) && resultsList.length === msgList.length;
+			const failedRollEntries = [];
+			for (let i = 0; i < msgList.length; i++) {
+				const m = msgList[i];
+				if (!(m instanceof ReturnMessage) || !m.options?.waifuRollMeta) continue;
+				if (sameLength && !resultsList[i]?.error) continue;
+				failedRollEntries.push({
+					msg: m,
+					error: sameLength ? resultsList[i].error : sendError
+				});
+			}
+
+			if (failedRollEntries.length > 0) {
+				const WaifuCommands = require("./functions/WaifuCommands");
+				for (const { msg: failedRollMsg, error: itemError } of failedRollEntries) {
+					const meta = failedRollMsg.options.waifuRollMeta;
+					try {
+						if (typeof WaifuCommands.refundFailedRoll === "function") {
+							await WaifuCommands.refundFailedRoll(meta, itemError?.message || "media_send_failed");
+						}
+					} catch (refErr) {
+						this.logger.error("Erro ao chamar refundFailedRoll no CommandHandler:", refErr);
+					}
+
+					// Envia aviso humanizado no chat para tranquilizar o usuário
+					try {
+						const targetChat = failedRollMsg.chatId || message?.group || message?.author;
+						const count = meta.rollCount || 1;
+						const aviso =
+							count > 1
+								? `Tivemos uma falha ao enviar as imagens dos seus rolls no WhatsApp. Os ${count} rolls já foram devolvidos para a sua conta, pode tentar de novo!`
+								: `Tivemos uma falha ao enviar a imagem do seu roll no WhatsApp. O seu roll já foi devolvido para a sua conta, pode tentar de novo!`;
+						if (bot && typeof bot.sendMessage === "function" && targetChat) {
+							await bot.sendMessage(targetChat, aviso);
+						}
+					} catch (notifyErr) {
+						this.logger.warn("Erro ao enviar aviso de estorno de roll:", notifyErr.message);
+					}
+				}
+			} else if (command?.category === "stickers") {
+				try {
+					const failedStickerMsg = msgList.find((m) => m instanceof ReturnMessage);
+					const targetChat = failedStickerMsg?.chatId || message?.group || message?.author;
+					const rawReason = String(
+						sendError?.data?.error || sendError?.message || ""
+					).toLowerCase();
+					let aviso =
+						"❌ Não consegui enviar a figurinha para o WhatsApp agora. Tente novamente em instantes!";
+					if (rawReason.includes("audio") || rawReason.includes("opus")) {
+						aviso =
+							"❌ Não consegui finalizar a figurinha com som porque o áudio falhou no envio. Tente enviar outro áudio ou gravar novamente!";
+					}
+					if (bot && typeof bot.sendMessage === "function" && targetChat) {
+						await bot.sendMessage(targetChat, aviso);
+					}
+				} catch (notifyErr) {
+					this.logger.warn("Erro ao enviar aviso de falha de sticker:", notifyErr.message);
+				}
+			}
+		}
+
+		return { sendFailed, sendError };
+	}
+
 	async _executeFixedCommandImpl(
 		bot,
 		message,
@@ -1947,79 +2052,13 @@ class CommandHandler {
 							}
 						});
 
-						// Envia as ReturnMessages
-						sendFailed = false;
-						let sendError = null;
-						if (!silent && bot && typeof bot.sendReturnMessages === "function") {
-							try {
-								const sendResults = await bot.sendReturnMessages(result, group);
-								const resultsList = Array.isArray(sendResults) ? sendResults : [sendResults];
-								const failedItem = resultsList.find((r) => r && r.error);
-								if (failedItem) {
-									sendFailed = true;
-									sendError = failedItem.error;
-								}
-							} catch (sendErr) {
-								sendFailed = true;
-								sendError = sendErr;
-							}
-						}
-
-						// Detecta falha de envio de rolls de Waifu e executa estorno automático
-						if (sendFailed) {
-							const msgList = Array.isArray(result) ? result : [result];
-							const failedRollMsg = msgList.find(
-								(m) => m instanceof ReturnMessage && m.options?.waifuRollMeta
-							);
-							if (failedRollMsg && failedRollMsg.options?.waifuRollMeta) {
-								const meta = failedRollMsg.options.waifuRollMeta;
-								try {
-									const WaifuCommands = require("./functions/WaifuCommands");
-									if (typeof WaifuCommands.refundFailedRoll === "function") {
-										await WaifuCommands.refundFailedRoll(
-											meta,
-											sendError?.message || "media_send_failed"
-										);
-									}
-								} catch (refErr) {
-									this.logger.error("Erro ao chamar refundFailedRoll no CommandHandler:", refErr);
-								}
-
-								// Envia aviso humanizado no chat para tranquilizar o usuário
-								try {
-									const targetChat = failedRollMsg.chatId || message.group || message.author;
-									const count = meta.rollCount || 1;
-									const aviso =
-										count > 1
-											? `Tivemos uma falha ao enviar as imagens dos seus rolls no WhatsApp. Os ${count} rolls já foram devolvidos para a sua conta, pode tentar de novo!`
-											: `Tivemos uma falha ao enviar a imagem do seu roll no WhatsApp. O seu roll já foi devolvido para a sua conta, pode tentar de novo!`;
-									if (bot && typeof bot.sendMessage === "function" && targetChat) {
-										await bot.sendMessage(targetChat, aviso);
-									}
-								} catch (notifyErr) {
-									this.logger.warn("Erro ao enviar aviso de estorno de roll:", notifyErr.message);
-								}
-							} else if (command.category === "stickers") {
-								try {
-									const failedStickerMsg = msgList.find((m) => m instanceof ReturnMessage);
-									const targetChat = failedStickerMsg?.chatId || message.group || message.author;
-									const rawReason = String(
-										sendError?.data?.error || sendError?.message || ""
-									).toLowerCase();
-									let aviso =
-										"❌ Não consegui enviar a figurinha para o WhatsApp agora. Tente novamente em instantes!";
-									if (rawReason.includes("audio") || rawReason.includes("opus")) {
-										aviso =
-											"❌ Não consegui finalizar a figurinha com som porque o áudio falhou no envio. Tente enviar outro áudio ou gravar novamente!";
-									}
-									if (bot && typeof bot.sendMessage === "function" && targetChat) {
-										await bot.sendMessage(targetChat, aviso);
-									}
-								} catch (notifyErr) {
-									this.logger.warn("Erro ao enviar aviso de falha de sticker:", notifyErr.message);
-								}
-							}
-						}
+						// Envia as ReturnMessages e, se o envio falhar, estorna rolls de Waifu
+						const sendOutcome = await this._sendReturnMessagesWithRefund(bot, result, group, {
+							silent,
+							command,
+							message
+						});
+						sendFailed = sendOutcome.sendFailed;
 					}
 				}
 
@@ -2409,7 +2448,11 @@ class CommandHandler {
 				// Envia todas as mensagens de retorno
 				if (returnMessages.length > 0) {
 					// Enviar mensagem no grupo ou pv?
-					if (!silent) await bot.sendReturnMessages(returnMessages, group);
+					await this._sendReturnMessagesWithRefund(bot, returnMessages, group, {
+						silent,
+						command,
+						message
+					});
 				}
 				finalResult = returnMessages;
 			} else {
@@ -2449,11 +2492,19 @@ class CommandHandler {
 
 					if (Array.isArray(rawReturn)) {
 						returnMessage = rawReturn.map((m) => applyOptionsToMessage(m));
-						if (!silent && returnMessage.length > 0)
-							await bot.sendReturnMessages(returnMessage, group);
+						if (returnMessage.length > 0)
+							await this._sendReturnMessagesWithRefund(bot, returnMessage, group, {
+								silent,
+								command,
+								message
+							});
 					} else {
 						returnMessage = applyOptionsToMessage(rawReturn);
-						if (!silent) await bot.sendReturnMessages(returnMessage, group);
+						await this._sendReturnMessagesWithRefund(bot, returnMessage, group, {
+							silent,
+							command,
+							message
+						});
 					}
 				}
 				finalResult = returnMessage;
