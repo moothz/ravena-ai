@@ -1603,6 +1603,7 @@ async function hub() {
 	markNav("hub");
 	setupRavenas();
 	showFlash();
+	const feedbackPromise = loadFeedback();
 	let o;
 	try {
 		o = await call("GET", "/api/hub/overview");
@@ -1610,7 +1611,7 @@ async function hub() {
 		if (err.status === 401) return location.replace("/hub/entrar");
 		return loadFailed();
 	}
-	const feedbackData = await loadFeedback();
+	const feedbackData = await feedbackPromise;
 	page(
 		`Olá, @${o.username}`,
 		"Tudo seu na Ravena-AI num lugar só. Toque num jogo para entrar já logado.",
