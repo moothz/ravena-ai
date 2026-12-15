@@ -101,7 +101,7 @@ async function runTests() {
 	telegramCalls.length = 0;
 	const textoBug = "pesquei 5 peixes mas só 2 apareceram na mochila depois do update";
 	resp = await bug.method(botFake, msgGrupo("!bug"), textoBug.split(" "), groupTeste);
-	assert.match(resp.content, /Bug reportado com sucesso/, "Confirmação ao usuário");
+	assert.match(resp.content, /Bug #\d+ reportado com sucesso/, "Confirmação ao usuário (com ID)");
 	assert.strictEqual(telegramCalls.length, 1, "Uma chamada ao Telegram");
 	const bugText = telegramCalls[0].data.text;
 	console.log("   Mensagem gerada:\n", bugText, "\n");
@@ -136,7 +136,7 @@ async function runTests() {
 	telegramCalls.length = 0;
 	const textoSug = "criem um comando de lista de tarefas no grupo";
 	resp = await sugestao.method(botFake, msgGrupo("!sugestao"), textoSug.split(" "), groupTeste);
-	assert.match(resp.content, /Sugestão enviada/, "Confirmação ao usuário");
+	assert.match(resp.content, /Sugestão #\d+ enviada/, "Confirmação ao usuário (com ID)");
 	assert.strictEqual(telegramCalls.length, 1, "Uma chamada ao Telegram");
 	const sugText = telegramCalls[0].data.text;
 	console.log("   Mensagem gerada:\n", sugText, "\n");
@@ -479,7 +479,7 @@ async function runTests() {
 	telegramCalls.length = 0;
 	const textoDuv = "por que o comando !pesca demorou tantinho pra responder hoje no grupo?";
 	resp = await duvida.method(botFake, msgGrupo("!duvida"), textoDuv.split(" "), groupTeste);
-	assert.match(resp.content, /Dúvida enviada/, "Confirmação ao usuário");
+	assert.match(resp.content, /Dúvida #\d+ enviada/, "Confirmação ao usuário (com ID)");
 	assert.strictEqual(telegramCalls.length, 1, "Uma chamada ao Telegram");
 	const duvText = telegramCalls[0].data.text;
 	console.log("   Mensagem gerada:\n", duvText, "\n");

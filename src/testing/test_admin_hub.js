@@ -218,7 +218,9 @@ function testAdminImports() {
 					.filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l))
 					.join("\n");
 				for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
-					if (!fs.existsSync(path.resolve(path.dirname(full), m[1])))
+					// Cachebuster (?v=…) não faz parte do nome do arquivo
+					const target = m[1].split("?")[0];
+					if (!fs.existsSync(path.resolve(path.dirname(full), target)))
 						missing.push(`${path.relative(root, full)} → ${m[1]}`);
 				}
 			}

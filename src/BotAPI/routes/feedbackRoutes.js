@@ -191,9 +191,7 @@ function registerFeedbackRoutes(api, opts = {}) {
 			if (body.notifyUser === true && updated && updated.status !== "aberta") {
 				const tg = TelegramNotificationService.getInstance();
 				const override =
-					typeof body.mensagem === "string" && body.mensagem.trim()
-						? body.mensagem
-						: null;
+					typeof body.mensagem === "string" && body.mensagem.trim() ? body.mensagem : null;
 				notified = await tg.notifyFeedbackUser(updated, null, override);
 				if (notified) await store.markUserNotified(id);
 			}
@@ -208,34 +206,38 @@ function registerFeedbackRoutes(api, opts = {}) {
 
 	// Preview da notificação de desfecho: monta o texto (sem enviar) e o destino,
 	// para o painel exibir num modal editável antes do envio real (POST /notify).
-	api.app.get("/api/admin/feedback/:id/notification-preview", api.authenticateBasic, async (req, res) => {
-		const id = Number(req.params.id);
-		if (!Number.isInteger(id) || id <= 0) {
-			return res.status(400).json({ status: "error", message: "ID inválido." });
-		}
-		try {
-			const row = await getStore().getById(id);
-			if (!row) {
-				return res.status(404).json({ status: "error", message: "Registro não encontrado." });
+	api.app.get(
+		"/api/admin/feedback/:id/notification-preview",
+		api.authenticateBasic,
+		async (req, res) => {
+			const id = Number(req.params.id);
+			if (!Number.isInteger(id) || id <= 0) {
+				return res.status(400).json({ status: "error", message: "ID inválido." });
 			}
-			const notificavel = row.status !== "aberta" && Boolean(row.user_jid);
-			return res.json({
-				status: "ok",
-				notificavel,
-				motivo:
-					row.status === "aberta"
-						? "Status ainda 'aberta' — mude para atendida/recusada para notificar."
-						: !row.user_jid
-							? "Registro sem user_jid — não há para onde enviar."
-							: null,
-				mensagem: notificavel ? buildNotificationText(row) : null,
-				destino: notificationDestino(row)
-			});
-		} catch (error) {
-			api.logger.error(`[feedbackRoutes] Erro no preview de notificação #${id}:`, error);
-			return res.status(500).json({ status: "error", message: "Erro ao montar preview." });
+			try {
+				const row = await getStore().getById(id);
+				if (!row) {
+					return res.status(404).json({ status: "error", message: "Registro não encontrado." });
+				}
+				const notificavel = row.status !== "aberta" && Boolean(row.user_jid);
+				return res.json({
+					status: "ok",
+					notificavel,
+					motivo:
+						row.status === "aberta"
+							? "Status ainda 'aberta' — mude para atendida/recusada/cancelada para notificar."
+							: !row.user_jid
+								? "Registro sem user_jid — não há para onde enviar."
+								: null,
+					mensagem: notificavel ? buildNotificationText(row) : null,
+					destino: notificationDestino(row)
+				});
+			} catch (error) {
+				api.logger.error(`[feedbackRoutes] Erro no preview de notificação #${id}:`, error);
+				return res.status(500).json({ status: "error", message: "Erro ao montar preview." });
+			}
 		}
-	});
+	);
 
 	// Envio real da notificação com o texto (possivelmente editado no modal do painel).
 	// O texto vai literal: sem rebuild e sem reconversão — o preview já veio final.
@@ -256,9 +258,11 @@ function registerFeedbackRoutes(api, opts = {}) {
 				return res.status(404).json({ status: "error", message: "Registro não encontrado." });
 			}
 			if (row.status === "aberta") {
-				return res
-					.status(409)
-					.json({ status: "error", message: "Status ainda 'aberta' — mude para atendida/recusada antes de notificar." });
+				return res.status(409).json({
+					status: "error",
+					message:
+						"Status ainda 'aberta' — mude para atendida/recusada/cancelada antes de notificar."
+				});
 			}
 			if (!row.user_jid) {
 				return res

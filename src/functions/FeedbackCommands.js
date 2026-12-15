@@ -499,6 +499,7 @@ async function sendFeedbackToTelegram(
 		enviado: Boolean(result?.success),
 		chatId: result?.success ? sugestoesChat || null : null,
 		messageId: result?.messageId || null,
+		texto: text,
 		comBotoes: Boolean(sugestoesChat && feedbackId && result?.success)
 	};
 }
@@ -594,7 +595,12 @@ async function handleFeedback(bot, message, args, group, config) {
 	);
 
 	// 2. Encaminha para o Telegram (grupo de sugestões com botões, ou chat admin)
-	const { enviado, chatId, messageId } = await sendFeedbackToTelegram(bot, message, {
+	const {
+		enviado,
+		chatId,
+		messageId,
+		texto: textoTelegram
+	} = await sendFeedbackToTelegram(bot, message, {
 		tipo: config.tipo,
 		texto,
 		group: groupData,
@@ -603,15 +609,20 @@ async function handleFeedback(bot, message, args, group, config) {
 	});
 
 	if (feedbackId && chatId && messageId) {
-		await store.setTelegramMessage(feedbackId, chatId, messageId);
+		await store.setTelegramMessage(feedbackId, chatId, messageId, textoTelegram || null);
 	}
 
 	telemetry.setAttrs({ "ravena.feedback.telegram_sent": enviado ? 1 : 0 });
 
+	// O feedback #70 pediu o ID na confirmação: "💡 Sugestão #12 enviada…".
+	// {id} vira " #12" quando o store gravou o registro, ou "" em fallback.
+	const idTag = feedbackId ? ` #${feedbackId}` : "";
+	const baseConfirm =
+		savedMedia && config.confirmacaoComAnexo ? config.confirmacaoComAnexo : config.confirmacao;
+
 	return new ReturnMessage({
 		chatId: message.group ?? message.author,
-		content:
-			savedMedia && config.confirmacaoComAnexo ? config.confirmacaoComAnexo : config.confirmacao
+		content: baseConfirm.replaceAll("{id}", idTag)
 	});
 }
 
@@ -634,6 +645,7 @@ function feedbackHeaderMeta(tipo) {
 function statusLabel(row) {
 	if (row.status === "atendida") return "✅ Atendida";
 	if (row.status === "recusada") return "❌ Recusada";
+	if (row.status === "cancelada") return "🚫 Cancelada";
 	return "⏳ Em análise";
 }
 
@@ -698,8 +710,13 @@ function buildResolutionUserText(row, info = {}) {
 	const resumo = row.texto.length > 300 ? `${row.texto.slice(0, 300).trim()}…` : row.texto;
 
 	let texto =
-		`${icone} <b>${tipoLabel} #${row.id} — ${row.status === "atendida" ? "Atendida! ✅" : "Recusada ❌"}</b>\n\n` +
-		`Sua mensagem:\n"${resumo}"\n\n`;
+		`${icone} <b>${tipoLabel} #${row.id} — ${
+			row.status === "atendida"
+				? "Atendida! ✅"
+				: row.status === "cancelada"
+					? "Cancelada 🚫"
+					: "Recusada ❌"
+		}</b>\n\n` + `Sua mensagem:\n"${resumo}"\n\n`;
 
 	const comentario = info.comentario || row.comentario;
 	const ehDuvida = row.tipo === "duvida";
@@ -726,6 +743,10 @@ function buildResolutionUserText(row, info = {}) {
 				: "A equipe atendeu sua sugestão. O link do PR aparece aqui e no hub quando a equipe postar.";
 		}
 		if (comentario) texto += `\n\n💬 <b>Comentário da equipe:</b> ${comentario}`;
+	} else if (row.status === "cancelada") {
+		texto +=
+			"Este feedback foi cancelado por você — ele fica registrado como cancelado, sem punição.";
+		if (comentario) texto += `\n\n💬 <b>Observação:</b> ${comentario}`;
 	} else {
 		texto += ehDuvida
 			? "Dessa vez a equipe não vai responder. Obrigado por perguntar — toda dúvida ajuda!"
@@ -755,9 +776,9 @@ const commands = [
 				mensagemCurta:
 					`❌ Descreva o bug com pelo menos ${MIN_BUG_CHARS} caracteres para ajudar a equipe a reproduzir.\n` +
 					"Uso: `!bug <descrição do bug>` (também pode mandar na legenda ou respondendo a uma imagem/vídeo)",
-				confirmacao: "🐛 Bug reportado com sucesso! Obrigado por ajudar a melhorar a Ravena.",
+				confirmacao: "🐛 Bug{id} reportado com sucesso! Obrigado por ajudar a melhorar a Ravena.",
 				confirmacaoComAnexo:
-					"🐛 Bug reportado com anexo com sucesso! Obrigado por ajudar a melhorar a Ravena."
+					"🐛 Bug{id} reportado com anexo com sucesso! Obrigado por ajudar a melhorar a Ravena."
 			})
 	}),
 	new Command({
@@ -779,8 +800,8 @@ const commands = [
 				mensagemCurta:
 					`❌ Escreva sua sugestão com pelo menos ${MIN_SUGGESTION_CHARS} caracteres.\n` +
 					"Uso: `!sugestao <sua sugestão>` (também pode mandar na legenda ou respondendo a uma imagem/vídeo)",
-				confirmacao: "💡 Sugestão enviada para a equipe! Obrigado pela ideia.",
-				confirmacaoComAnexo: "💡 Sugestão enviada com anexo para a equipe! Obrigado pela ideia."
+				confirmacao: "💡 Sugestão{id} enviada para a equipe! Obrigado pela ideia.",
+				confirmacaoComAnexo: "💡 Sugestão{id} enviada com anexo para a equipe! Obrigado pela ideia."
 			})
 	}),
 	new Command({
@@ -801,9 +822,9 @@ const commands = [
 				mensagemCurta:
 					`❌ Escreva sua dúvida com pelo menos ${MIN_DUVIDA_CHARS} caracteres.\n` +
 					"Uso: `!duvida <sua dúvida>` (também pode mandar na legenda ou respondendo a uma imagem/vídeo)",
-				confirmacao: "❓ Dúvida enviada para a equipe! Alguém te responde em breve.",
+				confirmacao: "❓ Dúvida{id} enviada para a equipe! Alguém te responde em breve.",
 				confirmacaoComAnexo:
-					"❓ Dúvida enviada com anexo para a equipe! Alguém te responde em breve."
+					"❓ Dúvida{id} enviada com anexo para a equipe! Alguém te responde em breve."
 			})
 	}),
 	new Command({

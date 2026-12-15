@@ -335,6 +335,16 @@ body[data-page="hub"] .hub-main {
 	border-top: 1px solid var(--line);
 }
 
+.fb-acoes {
+	display: flex;
+	justify-content: flex-end;
+	margin-top: 8px;
+}
+
+.fb-acoes:empty {
+	display: none;
+}
+
 .game-row p {
 	margin: 4px 0 0;
 	color: var(--muted);

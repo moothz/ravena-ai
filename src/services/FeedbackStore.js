@@ -84,6 +84,7 @@ const SCHEMA = `
 		texto TEXT NOT NULL,
 		telegram_chat_id TEXT,
 		telegram_message_id INTEGER,
+		telegram_text TEXT,
 		user_notified INTEGER NOT NULL DEFAULT 0,
 		pr_url TEXT,
 		pr_titulo TEXT,
@@ -107,7 +108,8 @@ const SCHEMA = `
 const STATUS = {
 	ABERTA: "aberta",
 	ATENDIDA: "atendida",
-	RECUSADA: "recusada"
+	RECUSADA: "recusada",
+	CANCELADA: "cancelada"
 };
 
 /**
@@ -166,6 +168,7 @@ class FeedbackStore {
 			db.run("ALTER TABLE feedback ADD COLUMN media_mimetype TEXT", () => {});
 			db.run("ALTER TABLE feedback ADD COLUMN media_kind TEXT", () => {});
 			db.run("ALTER TABLE feedback ADD COLUMN media_size INTEGER", () => {});
+			db.run("ALTER TABLE feedback ADD COLUMN telegram_text TEXT", () => {});
 		}
 	}
 
@@ -320,13 +323,14 @@ class FeedbackStore {
 	 * @param {number} id
 	 * @param {string|number} chatId
 	 * @param {number} messageId
+	 * @param {string} [text] texto enviado no Telegram (para editar a msg no cancelamento)
 	 */
-	async setTelegramMessage(id, chatId, messageId) {
+	async setTelegramMessage(id, chatId, messageId, text = null) {
 		try {
 			await this.database.dbRun(
 				DB_NAME,
-				"UPDATE feedback SET telegram_chat_id = ?, telegram_message_id = ?, atualizado_em = ? WHERE id = ?",
-				[String(chatId), messageId, Date.now(), id]
+				"UPDATE feedback SET telegram_chat_id = ?, telegram_message_id = ?, telegram_text = ?, atualizado_em = ? WHERE id = ?",
+				[String(chatId), messageId, text, Date.now(), id]
 			);
 		} catch (err) {
 			this.logger.error(
@@ -441,6 +445,43 @@ class FeedbackStore {
 	}
 
 	/**
+	 * Cancela um feedback pelo próprio usuário (hub/!hub): só dono e só enquanto
+	 * estiver "aberta". Marca status "cancelada" com resolvida_por "usuario" —
+	 * o registro permanece no banco (cancelamento suave, não apaga a linha).
+	 * @param {number} id
+	 * @param {Array<string>} keys chaves do usuário (todas as plataformas da conta)
+	 * @returns {Promise<{ok: boolean, reason?: string, row?: Object}>}
+	 */
+	async cancelByUser(id, keys) {
+		const row = await this.getById(id);
+		if (!row) return { ok: false, reason: "not_found" };
+		const clean = (Array.isArray(keys) ? keys : [keys]).map((k) => normalizeKey(k)).filter(Boolean);
+		const owns =
+			clean.includes(normalizeKey(row.user_key)) ||
+			(row.user_alt && clean.includes(normalizeKey(row.user_alt)));
+		if (!owns) return { ok: false, reason: "forbidden" };
+		if (row.status !== STATUS.ABERTA) {
+			return { ok: false, reason: "nao_aberta", status: row.status };
+		}
+		const now = Date.now();
+		try {
+			const res = await this.database.dbRun(
+				DB_NAME,
+				"UPDATE feedback SET status = ?, resolvida_por = ?, resolvida_em = ?, atualizado_em = ? WHERE id = ? AND status = ?",
+				[STATUS.CANCELADA, "usuario", now, now, id, STATUS.ABERTA]
+			);
+			if (res && res.changes === 0) {
+				const latest = await this.getById(id);
+				return { ok: false, reason: "nao_aberta", status: latest ? latest.status : row.status };
+			}
+		} catch (err) {
+			this.logger.error(`[cancelByUser] Erro ao cancelar feedback #${id}: ${err.message}`);
+			return { ok: false, reason: "erro" };
+		}
+		return { ok: true, row: await this.getById(id) };
+	}
+
+	/**
 	 * Grava a triagem automática (texto grande) de um feedback, gerada em background
 	 * pelo FeedbackTriageService. Não altera status nem campos de desfecho.
 	 * @param {number} id
@@ -534,7 +575,7 @@ class FeedbackStore {
 					[]
 				)
 			]);
-			const counts = { total: 0, aberta: 0, atendida: 0, recusada: 0 };
+			const counts = { total: 0, aberta: 0, atendida: 0, recusada: 0, cancelada: 0 };
 			for (const row of countRows || []) {
 				const n = Number(row.n) || 0;
 				counts.total += n;
@@ -543,7 +584,10 @@ class FeedbackStore {
 			return { items: items || [], counts };
 		} catch (err) {
 			this.logger.error(`[listAll] Erro ao listar feedbacks: ${err.message}`);
-			return { items: [], counts: { total: 0, aberta: 0, atendida: 0, recusada: 0 } };
+			return {
+				items: [],
+				counts: { total: 0, aberta: 0, atendida: 0, recusada: 0, cancelada: 0 }
+			};
 		}
 	}
 
