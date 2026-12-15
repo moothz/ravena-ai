@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * Rotas do painel /admin — área "Sugestões & Bugs" (public/admin/areas/feedback.js).
+ * Rotas do painel /admin — área "Sugestões, Bugs & Dúvidas" (public/admin/areas/feedback.js).
  *
  * - GET    /api/admin/feedback          lista com filtros (status, tipo, q, limit) + contadores
  * - GET    /api/admin/feedback/:id      detalhe de um registro
