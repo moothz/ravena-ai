@@ -55,6 +55,7 @@ ENV NODE_OPTIONS="--max-http-header-size=65536"
 
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
+RUN node -e "require('sharp'); require('canvas'); require('better-sqlite3')"
 
 # Copy application source
 COPY . .

@@ -210,6 +210,9 @@ test();
     docker compose up -d --build whatsgoapi
     ```
   - **REGRA DE OURO:** NUNCA sugira apenas `docker restart` quando arquivos de código, serviços, rotas ou dependências forem modificados. Sempre forneça diretamente os comandos completos com `--build`, evitando que o usuário precise intervir para questionar se precisa de rebuild.
+- **Smoke test de módulos nativos no build e verificação obrigatória pós-subida:**
+  - O `Dockerfile` deve sempre manter a validação de carregamento dos módulos nativos (`node -e "require('sharp'); require('canvas'); require('better-sqlite3')"`) tanto na etapa `deps` quanto na imagem final de runtime. O `npm ci` ignora silenciosamente falhas em `optionalDependencies` (como `@img/sharp-libvips-linux-x64`) e sai com código `0`; sem esse smoke test, uma imagem quebrada substitui o container em produção.
+  - Sempre que o usuário autorizar a execução de `make up` / rebuild, **nunca** considere o deploy concluído apenas porque o comando retornou exit code `0`. Aguarde alguns segundos e confira o estado do container (`docker ps --filter name=<container>`, garantindo que não está em `Restarting`) e os logs recentes (`docker logs --tail 40 <container>`) antes de reportar sucesso.
 
 # Commands
 ## SuperAdmin
