@@ -243,7 +243,7 @@ async function runTests() {
 	resp = await commands
 		.find((c) => c.name === "sugestoes")
 		.method(botFake, msgPv("!sugestoes"), [], null);
-	assert.match(resp.content, /Suas sugestões e bugs/, "Cabeçalho da listagem");
+	assert.match(resp.content, /Suas sugestões, bugs e dúvidas/, "Cabeçalho da listagem");
 	assert.match(resp.content, new RegExp(`#${idGrupo}`), "Lista o feedback enviado");
 	assert.match(resp.content, /Em análise/, "Status em análise");
 
@@ -461,6 +461,74 @@ async function runTests() {
 	assert.strictEqual(deleted, true, "Registro removido");
 	assert.strictEqual(fs.existsSync(savedImgPath), false, "Arquivo removido do disco");
 	delete process.env.TELEGRAM_GRUPO_SUGESTOES;
+
+	// 20. !duvida recusa mensagem curta
+	console.log("▶️ Teste 20: !duvida recusa mensagem curta");
+	const duvida = getCommand("duvida");
+	telegramCalls.length = 0;
+	resp = await duvida.method(botFake, msgGrupo("!duvida"), ["so"], null);
+	assert.match(
+		resp.content,
+		/pelo menos 15 caracteres/,
+		"Recusa deve pedir mínimo de 15 caracteres"
+	);
+	assert.strictEqual(telegramCalls.length, 0, "Nenhuma chamada ao Telegram em recusa");
+
+	// 21. !duvida completo → cabeçalho ❓ Dúvida, sem configurações do grupo
+	console.log("▶️ Teste 21: !duvida envia com cabeçalho de dúvida e sem configurações");
+	telegramCalls.length = 0;
+	const textoDuv = "por que o comando !pesca demorou tantinho pra responder hoje no grupo?";
+	resp = await duvida.method(botFake, msgGrupo("!duvida"), textoDuv.split(" "), groupTeste);
+	assert.match(resp.content, /Dúvida enviada/, "Confirmação ao usuário");
+	assert.strictEqual(telegramCalls.length, 1, "Uma chamada ao Telegram");
+	const duvText = telegramCalls[0].data.text;
+	console.log("   Mensagem gerada:\n", duvText, "\n");
+	assert.match(duvText, /❓ <b>Dúvida<\/b>/, "Cabeçalho de dúvida com emoji");
+	assert.doesNotMatch(duvText, /Configurações do grupo/, "Dúvida não leva configurações do grupo");
+	assert.match(duvText, /Grupos em comum com o usuário:/, "Dúvida mantém grupos em comum");
+	assert.match(duvText, /Recebido pela 'ravena-teste'/, "Timestamp/bot na dúvida");
+	assert.match(
+		duvText,
+		new RegExp(textoDuv.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+		"Texto do usuário incluído"
+	);
+
+	// 22. Alias escondido !dúvida e comando !duvida registrados
+	console.log("▶️ Teste 22: alias escondido !dúvida e comandos registrados");
+	const duvCmd = getCommand("duvida");
+	assert.ok(duvCmd.aliases.includes("dúvida"), "Alias !dúvida funciona");
+	assert.ok(duvCmd.hiddenAliases.includes("dúvida"), "Alias !dúvida é escondido das listagens");
+	assert.ok(duvCmd.aliases.includes("pergunta"), "Alias !pergunta funciona");
+
+	// 23. !sugestoes lista a dúvida com ❓ e o store filtra por tipo duvida
+	console.log("▶️ Teste 23: !sugestoes lista dúvidas e listAll filtra por tipo");
+	telegramCalls.length = 0;
+	resp = await commands
+		.find((c) => c.name === "sugestoes")
+		.method(botFake, msgPv("!sugestoes"), [], null);
+	assert.match(resp.content, /Suas sugestões, bugs e dúvidas/, "Cabeçalho cita dúvidas");
+	assert.match(resp.content, /❓/, "Listagem indica a dúvida com ❓");
+	const soDuvidas = await store.listAll({ tipo: "duvida" });
+	assert.ok(soDuvidas.items.length >= 1, "Filtro por tipo duvida retorna itens");
+	assert.ok(
+		soDuvidas.items.every((i) => i.tipo === "duvida"),
+		"Filtro por tipo retorna só dúvidas"
+	);
+
+	// 24. Desfecho de dúvida: texto ao usuário com rótulo e wording corretos
+	console.log("▶️ Teste 24: buildResolutionUserText tem rótulo de dúvida");
+	const { buildResolutionUserText } = require("../functions/FeedbackCommands");
+	const rowDuv = soDuvidas.items[0];
+	const textoAtendida = buildResolutionUserText({ ...rowDuv, status: "atendida" });
+	assert.match(textoAtendida, /<b>Dúvida #\d+ — Atendida! ✅<\/b>/, "Cabeçalho de dúvida atendida");
+	assert.match(textoAtendida, /respondeu sua dúvida/, "Wording de dúvida atendida");
+	const textoRecusada = buildResolutionUserText({ ...rowDuv, status: "recusada" });
+	assert.match(textoRecusada, /Dessa vez a equipe não vai responder/, "Wording de dúvida recusada");
+	assert.match(
+		textoRecusada,
+		/❓ <b>Dúvida #\d+ — Recusada ❌<\/b>/,
+		"Cabeçalho de dúvida recusada"
+	);
 
 	fs.rmSync(tmpDir, { recursive: true, force: true });
 	axios.post = originalPost;

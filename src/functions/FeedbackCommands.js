@@ -4,8 +4,11 @@
  * - !bug <mensagem>: reporta um bug (mínimo 30 caracteres).
  * - !sugestao <mensagem>: envia uma sugestão (mínimo 15 caracteres).
  *   Alias escondido: !sugestão.
- * - !sugestoes: lista as sugestões e bugs que o usuário enviou, com o status
- *   de cada um (em análise / atendida / recusada) e o link do PR quando houver.
+ * - !duvida <mensagem>: tira uma dúvida sobre o grupo ou o bot (mínimo 15
+ *   caracteres). Alias escondido: !dúvida.
+ * - !sugestoes: lista os feedbacks (bugs, sugestões e dúvidas) que o usuário
+ *   enviou, com o status de cada um (em análise / atendida / recusada) e o
+ *   link do PR quando houver.
  *
  * Todo feedback é gravado no SQLite dedicado (FeedbackStore — feedback.db) e
  * encaminhado para o grupo de sugestões do Telegram (TELEGRAM_GRUPO_SUGESTOES).
@@ -14,6 +17,7 @@
  * (tratados em TelegramNotificationService.handleCallbackQuery).
  * Quando enviado de um grupo, a mensagem inclui contexto extra para ajudar a
  * achar o bug: status do admin do usuário, grupos em comum e toggles do g-info.
+ * A seção de configurações do grupo só entra no report de bug.
  */
 
 const Logger = require("../utils/Logger");
@@ -34,6 +38,7 @@ const adminUtils = AdminUtils.getInstance();
 
 const MIN_BUG_CHARS = 30;
 const MIN_SUGGESTION_CHARS = 15;
+const MIN_DUVIDA_CHARS = 15;
 const TIMEZONE = "America/Sao_Paulo";
 const MAX_COMMON_GROUPS = 20;
 const MAX_MUTED_ITEMS = 15;
@@ -185,7 +190,7 @@ function buildGroupSettingsSection(group) {
  * @param {Object} bot bot que recebeu a mensagem
  * @param {Object} message mensagem original
  * @param {Object} params
- * @param {"bug"|"sugestao"} params.tipo
+ * @param {"bug"|"sugestao"|"duvida"} params.tipo
  * @param {string} params.texto texto do usuário
  * @param {Object} [params.group] grupo já carregado pelo CommandHandler
  * @param {number} [params.feedbackId] id no feedback.db (vira "#id" no cabeçalho)
@@ -220,18 +225,19 @@ async function buildFeedbackTelegramText(
 
 	// Cabeçalho
 	const idTag = feedbackId ? ` #${feedbackId}` : "";
+	const headerMeta = feedbackHeaderMeta(tipo);
 	let header = "";
 	if (isGroup) {
 		const groupLabel = group?.titulo || group?.name || "";
 		header =
-			`${tipo === "bug" ? "🐞 <b>Bug report</b>" : "💡 <b>Sugestão</b>"}${idTag} ` +
+			`${headerMeta.emoji} <b>${headerMeta.label}</b>${idTag} ` +
 			`de '${escapeHtml(userNumber)}' (${escapeHtml(userName)})` +
 			(groupLabel
 				? `, grupo '${escapeHtml(groupLabel)}' (<code>${escapeHtml(message.group)}</code>)`
 				: `, grupo (<code>${escapeHtml(message.group)}</code>)`);
 	} else {
 		header =
-			`${tipo === "bug" ? "🐞 <b>Bug report</b>" : "💡 <b>Sugestão</b>"}${idTag} ` +
+			`${headerMeta.emoji} <b>${headerMeta.label}</b>${idTag} ` +
 			`de '${escapeHtml(userNumber)}' (${escapeHtml(userName)}), no PV`;
 	}
 
@@ -381,7 +387,7 @@ async function extractFeedbackMedia(message) {
  * @param {Object} bot bot que recebeu a mensagem
  * @param {Object} message mensagem original
  * @param {Object} params
- * @param {"bug"|"sugestao"} params.tipo
+ * @param {"bug"|"sugestao"|"duvida"} params.tipo
  * @param {string} params.texto texto do usuário
  * @param {Object} [params.group] grupo já carregado pelo CommandHandler
  * @param {number} [params.feedbackId] id no feedback.db
@@ -498,7 +504,7 @@ async function sendFeedbackToTelegram(
 }
 
 /**
- * Processa um comando de feedback (!bug ou !sugestao).
+ * Processa um comando de feedback (!bug, !sugestao ou !duvida).
  * @param {Object} bot
  * @param {Object} message
  * @param {Array} args
@@ -610,6 +616,17 @@ async function handleFeedback(bot, message, args, group, config) {
 }
 
 /**
+ * Rótulo e emoji do cabeçalho do feedback no Telegram, por tipo.
+ * @param {"bug"|"sugestao"|"duvida"} tipo
+ * @returns {{emoji: string, label: string}}
+ */
+function feedbackHeaderMeta(tipo) {
+	if (tipo === "bug") return { emoji: "🐞", label: "Bug report" };
+	if (tipo === "duvida") return { emoji: "❓", label: "Dúvida" };
+	return { emoji: "💡", label: "Sugestão" };
+}
+
+/**
  * Rótulo de status para listagem ao usuário.
  * @param {Object} row linha do feedback.db
  * @returns {string}
@@ -642,13 +659,13 @@ async function handleListarFeedbacks(bot, message) {
 		return new ReturnMessage({
 			chatId: message.group ?? message.author,
 			content:
-				"📭 Você ainda não enviou sugestões nem bugs.\n" +
-				"Use `!sugestao <sua ideia>` ou `!bug <descrição>` e eles aparecem aqui."
+				"📭 Você ainda não enviou sugestões, bugs nem dúvidas.\n" +
+				"Use `!sugestao <sua ideia>`, `!bug <descrição>` ou `!duvida <sua dúvida>` e eles aparecem aqui."
 		});
 	}
 
 	const lines = rows.map((row) => {
-		const icone = row.tipo === "bug" ? "🐞" : "💡";
+		const icone = row.tipo === "bug" ? "🐞" : row.tipo === "duvida" ? "❓" : "💡";
 		const mediaTag = row.media_file ? (row.media_kind === "video" ? " 🎬" : " 🖼️") : "";
 		const resumo = row.texto.length > 60 ? `${row.texto.slice(0, 60).trim()}…` : row.texto;
 		let linha = `#${row.id} ${icone}${mediaTag} "${resumo}" — ${statusLabel(row)}`;
@@ -662,7 +679,7 @@ async function handleListarFeedbacks(bot, message) {
 	return new ReturnMessage({
 		chatId: message.group ?? message.author,
 		content:
-			`📋 <b>Suas sugestões e bugs</b> (últimos ${rows.length}):\n\n` +
+			`📋 <b>Suas sugestões, bugs e dúvidas</b> (últimos ${rows.length}):\n\n` +
 			lines.join("\n") +
 			`\n\nAcompanhe tudo no hub: mande !hub no privado.`
 	});
@@ -676,8 +693,8 @@ async function handleListarFeedbacks(bot, message) {
  * @returns {string}
  */
 function buildResolutionUserText(row, info = {}) {
-	const icone = row.tipo === "bug" ? "🐞" : "💡";
-	const tipoLabel = row.tipo === "bug" ? "Bug" : "Sugestão";
+	const icone = row.tipo === "bug" ? "🐞" : row.tipo === "duvida" ? "❓" : "💡";
+	const tipoLabel = row.tipo === "bug" ? "Bug" : row.tipo === "duvida" ? "Dúvida" : "Sugestão";
 	const resumo = row.texto.length > 300 ? `${row.texto.slice(0, 300).trim()}…` : row.texto;
 
 	let texto =
@@ -685,13 +702,16 @@ function buildResolutionUserText(row, info = {}) {
 		`Sua mensagem:\n"${resumo}"\n\n`;
 
 	const comentario = info.comentario || row.comentario;
+	const ehDuvida = row.tipo === "duvida";
 
 	if (row.status === "atendida") {
 		const prUrl = info.prUrl || row.pr_url;
 		const prTitulo = info.prTitulo || row.pr_titulo;
 		const prDescricao = info.prDescricao || row.pr_descricao;
 		if (prUrl) {
-			texto += "A equipe atendeu sua sugestão. Dá uma olhada no PR:\n";
+			texto += ehDuvida
+				? "A equipe respondeu sua dúvida. Dá uma olhada no PR:\n"
+				: "A equipe atendeu sua sugestão. Dá uma olhada no PR:\n";
 			texto += `${prUrl}\n`;
 			if (prTitulo) texto += `\n<b>${prTitulo}</b>\n`;
 			if (prDescricao) {
@@ -701,16 +721,19 @@ function buildResolutionUserText(row, info = {}) {
 			}
 			texto += "\nToque no link para ver os detalhes completos.";
 		} else {
-			texto +=
-				"A equipe atendeu sua sugestão. O link do PR aparece aqui e no hub quando a equipe postar.";
+			texto += ehDuvida
+				? "A equipe respondeu sua dúvida. O link do PR aparece aqui e no hub quando a equipe postar."
+				: "A equipe atendeu sua sugestão. O link do PR aparece aqui e no hub quando a equipe postar.";
 		}
 		if (comentario) texto += `\n\n💬 <b>Comentário da equipe:</b> ${comentario}`;
 	} else {
-		texto += "Dessa vez a equipe não vai atender. Obrigado por mandar — toda ideia ajuda!";
+		texto += ehDuvida
+			? "Dessa vez a equipe não vai responder. Obrigado por perguntar — toda dúvida ajuda!"
+			: "Dessa vez a equipe não vai atender. Obrigado por mandar — toda ideia ajuda!";
 		if (comentario) texto += `\n\n💬 <b>Motivo:</b> ${comentario}`;
 	}
 
-	texto += "\n\nAcompanhe suas sugestões em !sugestoes ou no hub (!hub).";
+	texto += "\n\nAcompanhe seus feedbacks em !sugestoes ou no hub (!hub).";
 	return texto;
 }
 
@@ -761,10 +784,33 @@ const commands = [
 			})
 	}),
 	new Command({
+		name: "duvida",
+		aliases: ["pergunta", "dúvida"],
+		hiddenAliases: ["dúvida"],
+		cooldown: 30,
+		description:
+			"Tira uma dúvida sobre o grupo ou o bot — a equipe responde (aceita imagem/vídeo na legenda ou reply)",
+		usage: "!duvida <sua dúvida (mín. 15 caracteres)> (opcional: legenda/reply de imagem ou vídeo)",
+		category: "geral",
+		needsArgs: true,
+		minArgs: 1,
+		method: async (bot, message, args, group) =>
+			handleFeedback(bot, message, args, group, {
+				tipo: "duvida",
+				minChars: MIN_DUVIDA_CHARS,
+				mensagemCurta:
+					`❌ Escreva sua dúvida com pelo menos ${MIN_DUVIDA_CHARS} caracteres.\n` +
+					"Uso: `!duvida <sua dúvida>` (também pode mandar na legenda ou respondendo a uma imagem/vídeo)",
+				confirmacao: "❓ Dúvida enviada para a equipe! Alguém te responde em breve.",
+				confirmacaoComAnexo:
+					"❓ Dúvida enviada com anexo para a equipe! Alguém te responde em breve."
+			})
+	}),
+	new Command({
 		name: "sugestoes",
-		aliases: ["minhas-sugestoes", "meus-bugs"],
+		aliases: ["minhas-sugestoes", "meus-bugs", "minhas-duvidas"],
 		cooldown: 20,
-		description: "Lista suas sugestões e bugs com o status de cada um",
+		description: "Lista suas sugestões, bugs e dúvidas com o status de cada um",
 		usage: "!sugestoes",
 		category: "geral",
 		method: handleListarFeedbacks
@@ -773,6 +819,7 @@ const commands = [
 
 module.exports = {
 	commands,
+	feedbackHeaderMeta,
 	findCommonGroups,
 	buildFeedbackTelegramText,
 	buildResolutionUserText,

@@ -443,9 +443,9 @@ Estes comandos e utilitários são carregados dinamicamente e podem ser usados p
 ---
 
 ### 📁 Módulo: `FeedbackCommands.js`
-**Sobre:** Feedback da comunidade (bugs e sugestões) com acompanhamento de status
+**Sobre:** Feedback da comunidade (bugs, sugestões e dúvidas) com acompanhamento de status
 
-**Tags:** `bug,sugestao,feedback,reportar,melhoria`
+**Tags:** `bug,sugestao,duvida,feedback,reportar,melhoria,pergunta`
 
 **Detalhes Técnicos:** Grava cada feedback no SQLite dedicado `feedback.db` (FeedbackStore) e encaminha para o grupo de sugestões do Telegram (`TELEGRAM_GRUPO_SUGESTOES`, botões Atendido/Recusado); sem o grupo configurado, cai no chat administrativo atual sem botões. A equipe resolve por botão ou por mensagem manual no grupo (`#<id> atendida <link do PR>` / `#<id> recusada`), e o usuário é avisado na plataforma de origem e vê o status no `!sugestoes` e no hub
 
@@ -456,7 +456,10 @@ Estes comandos e utilitários são carregados dinamicamente e podem ser usados p
 - **`!sugestao`**: Envia uma sugestão de melhoria para a Ravena (mínimo 15 caracteres). Aceita imagem ou vídeo na legenda ou respondendo a uma mídia
   - *Categoria:* geral
   - *Uso/Exemplos:* `!sugestao criem um comando de lista de tarefas no grupo`
-- **`!sugestoes`**: Lista as sugestões e bugs que o usuário enviou, com status (em análise / atendida / recusada) e link do PR quando houver
+- **`!duvida`**: Tira uma dúvida sobre o grupo ou o bot — a equipe responde (mínimo 15 caracteres). Aceita imagem ou vídeo na legenda ou respondendo a uma mídia
+  - *Categoria:* geral
+  - *Uso/Exemplos:* `!duvida por que o !pesca demorou tanto pra responder hoje?`
+- **`!sugestoes`**: Lista os feedbacks (sugestões, bugs e dúvidas) que o usuário enviou, com status (em análise / atendida / recusada) e link do PR quando houver
   - *Categoria:* geral
   - *Uso/Exemplos:* `!sugestoes`
 

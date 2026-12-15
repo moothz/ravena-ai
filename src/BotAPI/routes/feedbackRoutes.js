@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * Rotas do painel /admin — área "Sugestões & Bugs" (public/admin/areas/feedback.js).
+ * Rotas do painel /admin — área "Sugestões, Bugs & Dúvidas" (public/admin/areas/feedback.js).
  *
  * - GET    /api/admin/feedback          lista com filtros (status, tipo, q, limit) + contadores
  * - GET    /api/admin/feedback/:id      detalhe de um registro
@@ -10,6 +10,7 @@
  * - DELETE /api/admin/feedback/:id      remove um registro (e o anexo em disco, se houver)
  */
 
+const crypto = require("crypto");
 const { requireSameOriginJson } = require("../middleware/security");
 const FeedbackStore = require("../../services/FeedbackStore");
 const TelegramNotificationService = require("../../services/TelegramNotificationService");
@@ -196,7 +197,13 @@ function registerFeedbackRoutes(api, opts = {}) {
 		}
 		const secret = String(process.env.FEEDBACK_TRIAGEM_HERMES_SECRET || "").trim();
 		const provided = String(req.headers["x-feedback-triage-secret"] || "");
-		if (!secret || provided !== secret) {
+		const secretBuf = Buffer.from(secret);
+		const providedBuf = Buffer.from(provided);
+		if (
+			!secret ||
+			secretBuf.length !== providedBuf.length ||
+			!crypto.timingSafeEqual(secretBuf, providedBuf)
+		) {
 			return res.status(401).json({ status: "error", message: "Segredo de triagem inválido." });
 		}
 		const body = req.body && typeof req.body === "object" ? req.body : {};
