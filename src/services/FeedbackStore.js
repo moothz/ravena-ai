@@ -21,7 +21,7 @@ const telemetry = require("../telemetry");
 const DB_NAME = "feedback";
 const MAX_PR_DESCRICAO = 4000;
 const MAX_COMENTARIO = 1000;
-const MAX_TRIAGEM = 4000;
+const MAX_TRIAGEM = 12000;
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024; // 20 MB
 
 const MIME_TO_EXT = {

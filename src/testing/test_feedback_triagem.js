@@ -2,7 +2,7 @@
 // Testes da triagem em background de feedbacks (FeedbackTriageService + campo
 // "triagem" no FeedbackStore + rota interna de write-back do Hermes + filtro
 // padrão "Abertas" da área admin):
-// - store: setTriagem grava sem tocar status, trunca em 4000 chars, updateAdmin aceita triagem
+// - store: setTriagem grava sem tocar status, trunca em 12000 chars, updateAdmin aceita triagem
 // - serviço: motor (default llm / hermes / off), prompt com colocação do usuário,
 //   falha do LLM não derruba o fluxo, hermes assina o webhook e despacha,
 //   fallback do hermes para o llm sem env
@@ -81,7 +81,7 @@ async function runTests() {
 
 	// ---------------------------------------------------------------- store
 
-	console.log("▶️ Teste 1: setTriagem grava sem tocar status e trunca em 4000 chars");
+	console.log("▶️ Teste 1: setTriagem grava sem tocar status e trunca em 12000 chars");
 	const row = await store.create({
 		tipo: "bug",
 		user_key: "5511999990001",
@@ -98,13 +98,13 @@ async function runTests() {
 	assert.strictEqual(row.status, "aberta", "Status inicial aberta");
 	assert.strictEqual(row.triagem, null, "Triagem initially vazia");
 
-	const textoLongo = "x".repeat(5000);
+	const textoLongo = "x".repeat(13000);
 	const atualizada = await store.setTriagem(row.id, textoLongo);
 	assert.ok(atualizada, "setTriagem devolve a linha");
 	assert.ok(atualizada.triagem, "Triagem gravada");
 	assert.ok(
-		atualizada.triagem.length <= 4000,
-		`Truncada em <=4000 (veio ${atualizada.triagem.length})`
+		atualizada.triagem.length <= 12000,
+		`Truncada em <=12000 (veio ${atualizada.triagem.length})`
 	);
 	assert.ok(atualizada.triagem.endsWith("…"), "Corte marcado com reticências");
 	assert.strictEqual(atualizada.status, "aberta", "setTriagem NÃO altera status");
