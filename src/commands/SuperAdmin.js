@@ -1907,7 +1907,15 @@ Break down the cost by category and provide a total estimated cost.`;
 							donor.valor,
 							donor.bonusesProcessedAmount || 0
 						);
-						if (bonusRes.success && bonusRes.delta && bonusRes.delta.deltaAmount > 0) {
+						const hasCosmeticsRes =
+							bonusRes.cosmetics &&
+							(bonusRes.cosmetics.backgrounds.length > 0 ||
+								bonusRes.cosmetics.borders.length > 0);
+						if (
+							bonusRes.success &&
+							bonusRes.delta &&
+							(bonusRes.delta.deltaAmount > 0 || hasCosmeticsRes)
+						) {
 							bonusMsg = DonorBonusService.formatBonusMessage(bonusRes);
 						}
 					}
@@ -1988,7 +1996,15 @@ Break down the cost by category and provide a total estimated cost.`;
 							donor.valor,
 							donor.bonusesProcessedAmount || 0
 						);
-						if (bonusRes.success && bonusRes.delta && bonusRes.delta.deltaAmount > 0) {
+						const hasCosmeticsRes =
+							bonusRes.cosmetics &&
+							(bonusRes.cosmetics.backgrounds.length > 0 ||
+								bonusRes.cosmetics.borders.length > 0);
+						if (
+							bonusRes.success &&
+							bonusRes.delta &&
+							(bonusRes.delta.deltaAmount > 0 || hasCosmeticsRes)
+						) {
 							bonusMsg = DonorBonusService.formatBonusMessage(bonusRes);
 						}
 					}
