@@ -8,6 +8,8 @@
 //   fallback do hermes para o llm sem env
 // - comando: !bug dispara a triagem SEM awaiting (resposta volta com o LLM ainda pendente)
 // - rota interna: POST /internal/feedback/:id/triagem (segredo ok/errado, corpo vazio, id desconhecido)
+// - rotas admin: notification-preview (monta texto+destino sem enviar) e notify (envio literal
+//   com override editado; PUT notifyUser sem override reconstrói a mensagem)
 // - admin: entrouNaArea (pura) decide o reset do filtro para "Abertas" na entrada
 
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
@@ -365,6 +367,109 @@ async function runTests() {
 		"triagem vinda do agente Hermes",
 		"formatRow expõe triagem"
 	);
+
+	// ------------------------------------------------- preview/notify admin
+
+	console.log(
+		"▶️ Teste 13: rotas admin notification-preview + notify (modal editável do painel)"
+	);
+	const rowNtf = await store.create({
+		tipo: "duvida",
+		userKey: "5511888880002",
+		userJid: "5511888880002@s.whatsapp.net",
+		userName: "maria",
+		platform: "whatsapp",
+		grupoTitulo: "Batata Frita",
+		texto: "quantos zinthos e moedas e tudo eu tenho?"
+	});
+	const previewAberta = await fetch(
+		`${base}/api/admin/feedback/${rowNtf.id}/notification-preview`
+	);
+	const previewAbertaBody = await previewAberta.json();
+	assert.strictEqual(previewAberta.status, 200, "Preview responde 200");
+	assert.strictEqual(previewAbertaBody.notificavel, false, "Status aberta → não notificável");
+	assert.match(previewAbertaBody.motivo, /aberta/i, "Motivo cita o status aberta");
+	assert.strictEqual(previewAbertaBody.mensagem, null, "Sem mensagem quando não notificável");
+
+	await store.updateAdmin(rowNtf.id, {
+		status: "atendida",
+		prUrl: "https://github.com/moothz/ravena-ai/pull/999",
+		prTitulo: "feat: consolida saldos",
+		comentario: "Veja !banco no grupo."
+	});
+	const preview = await fetch(
+		`${base}/api/admin/feedback/${rowNtf.id}/notification-preview`
+	);
+	const previewBody = await preview.json();
+	assert.strictEqual(previewBody.notificavel, true, "Atendida → notificável");
+	assert.match(previewBody.mensagem, /Atendida! ✅/, "Mensagem de atendida montada");
+	assert.match(previewBody.mensagem, /quantos zinthos e moedas/, "Cita a mensagem do usuário");
+	assert.match(previewBody.mensagem, /pull\/999/, "Cita o PR");
+	assert.match(previewBody.mensagem, /\*Dúvida #/, "Negrito WhatsApp (*...*) aplicado");
+	assert.strictEqual(
+		previewBody.destino.usuario.numero,
+		"5511888880002",
+		"Destino traz o número do usuário"
+	);
+	assert.match(previewBody.destino.canal, /privada/i, "Canal é mensagem privada");
+
+	const notifyVazio = await fetch(`${base}/api/admin/feedback/${rowNtf.id}/notify`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ mensagem: "  " })
+	});
+	assert.strictEqual(notifyVazio.status, 400, "Mensagem vazia → 400");
+	const notifyDesconhecido = await fetch(`${base}/api/admin/feedback/999998/notify`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ mensagem: "x" })
+	});
+	assert.strictEqual(notifyDesconhecido.status, 404, "Id desconhecido → 404");
+	const notifyAberta = await fetch(`${base}/api/admin/feedback/${row.id}/notify`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ mensagem: "x" })
+	});
+	assert.strictEqual(notifyAberta.status, 409, "Status aberta → 409");
+
+	// Bot fake capturando o envio: override vai literal, sem rebuild.
+	const TelegramNotificationService = require("../services/TelegramNotificationService");
+	const tgService = TelegramNotificationService.getInstance();
+	const enviados = [];
+	tgService.bots = [
+		{ isConnected: true, sendMessage: async (jid, text) => enviados.push({ jid, text }) }
+	];
+	const notifyOk = await fetch(`${base}/api/admin/feedback/${rowNtf.id}/notify`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ mensagem: "Texto editado pela equipe ✅" })
+	});
+	const notifyOkBody = await notifyOk.json();
+	assert.strictEqual(notifyOk.status, 200, "Notify com bot conectado → 200");
+	assert.strictEqual(notifyOkBody.notified, true, "notified true");
+	assert.strictEqual(enviados.length, 1, "Bot recebeu 1 mensagem");
+	assert.strictEqual(
+		enviados[0].jid,
+		"5511888880002@s.whatsapp.net",
+		"Enviou ao JID do usuário"
+	);
+	assert.strictEqual(enviados[0].text, "Texto editado pela equipe ✅", "Override enviado literal");
+	assert.strictEqual(notifyOkBody.item.userNotified, true, "userNotified marcado");
+
+	// PUT com notifyUser sem override → mensagem reconstruída (caminho legado).
+	enviados.length = 0;
+	const putNtf = await fetch(`${base}/api/admin/feedback/${rowNtf.id}`, {
+		method: "PUT",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ status: "recusada", notifyUser: true })
+	});
+	const putNtfBody = await putNtf.json();
+	assert.strictEqual(putNtf.status, 200, "PUT notifyUser → 200");
+	assert.strictEqual(putNtfBody.notified, true, "notified true no PUT");
+	assert.strictEqual(enviados.length, 1, "Bot recebeu a mensagem do PUT");
+	assert.match(enviados[0].text, /Recusada ❌/, "PUT sem override reconstrói a mensagem");
+	delete tgService.bots;
+
 	server.close();
 
 	// ------------------------------------------------------------ admin UI

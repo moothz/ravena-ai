@@ -674,9 +674,11 @@ class TelegramNotificationService {
 	 * Avisa o usuário (na plataforma de origem) que seu feedback foi atendido/recusado.
 	 * @param {Object} row linha do feedback.db
 	 * @param {Object} [prInfo] { url, titulo, descricao } do PR, quando houver
+	 * @param {string} [mensagemOverride] texto final pronto (preview/edição da equipe) —
+	 *   quando dado, é enviado literal: sem rebuild e sem reconversão WhatsApp
 	 * @returns {Promise<boolean>}
 	 */
-	async notifyFeedbackUser(row, prInfo = null) {
+	async notifyFeedbackUser(row, prInfo = null, mensagemOverride = null) {
 		if (!row?.user_jid) return false;
 		const bot =
 			this.findBotInstance(row.bot_id) ||
@@ -688,15 +690,21 @@ class TelegramNotificationService {
 			return false;
 		}
 
-		const { buildResolutionUserText } = require("../functions/FeedbackCommands");
-		let text = buildResolutionUserText(row, {
-			prUrl: prInfo?.url || row.pr_url,
-			prTitulo: prInfo?.titulo || row.pr_titulo,
-			prDescricao: prInfo?.descricao || row.pr_descricao,
-			comentario: row.comentario || null
-		});
-		if (row.platform !== "telegram" && row.platform !== "discord") {
-			text = this.feedbackTextToWhatsApp(text);
+		let text;
+		const override = typeof mensagemOverride === "string" ? mensagemOverride.trim() : "";
+		if (override) {
+			text = mensagemOverride;
+		} else {
+			const { buildResolutionUserText } = require("../functions/FeedbackCommands");
+			text = buildResolutionUserText(row, {
+				prUrl: prInfo?.url || row.pr_url,
+				prTitulo: prInfo?.titulo || row.pr_titulo,
+				prDescricao: prInfo?.descricao || row.pr_descricao,
+				comentario: row.comentario || null
+			});
+			if (row.platform !== "telegram" && row.platform !== "discord") {
+				text = this.feedbackTextToWhatsApp(text);
+			}
 		}
 
 		try {

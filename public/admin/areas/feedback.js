@@ -12,6 +12,7 @@ import {
 	api,
 	send,
 	card,
+	field,
 	pill,
 	empty,
 	errorNotice,
@@ -28,48 +29,6 @@ const STATUS_META = {
 };
 
 const filter = { status: "aberta", tipo: "", q: "" };
-
-/**
- * Estilos do formulário/visualização de feedback (desktop-first): labels acima
- * dos campos, controles em largura total e colunas lado a lado em telas largas.
- * Injetado uma vez no <head> (idempotente).
- */
-function injetarEstilosFeedback() {
-	if (typeof document === "undefined" || document.getElementById("fb-area-styles")) return;
-	const st = document.createElement("style");
-	st.id = "fb-area-styles";
-	st.textContent = `
-		.fb-form { display: grid; gap: 14px; }
-		.fb-cols { display: grid; gap: 18px; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; }
-		@media (max-width: 1100px) { .fb-cols { grid-template-columns: 1fr; } }
-		.fb-col { display: grid; gap: 14px; align-content: start; }
-		.fb-field { display: grid; gap: 5px; }
-		.fb-label { display: block; margin: 0; font: 600 var(--text-xs) / 1.2 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
-		.fb-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-		.fb-form input[type="text"], .fb-form input[type="url"], .fb-form input[type="search"], .fb-form select, .fb-form textarea {
-			width: 100%; box-sizing: border-box; padding: 9px 11px;
-			font-family: inherit; font-size: var(--text-sm); line-height: 1.45;
-			color: var(--fg); background: var(--raised);
-			border: 1px solid var(--control-border); border-radius: 8px;
-		}
-		.fb-form input:focus, .fb-form select:focus, .fb-form textarea:focus { outline: none; box-shadow: inset 0 0 0 1px var(--selected); }
-		.fb-form textarea { resize: vertical; }
-		.fb-texto-ta { min-height: 130px; }
-		.fb-comentario-ta { min-height: 80px; }
-		.fb-triagem-ta { min-height: 640px; line-height: 1.55; }
-		.fb-checks { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
-		.fb-checks label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-size: var(--text-sm); }
-		.fb-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-		.fb-triagem-box { margin-top: 2px; border-left: 3px solid var(--accent, #6366f1); padding: 8px 12px; background: rgba(127,127,127,.06); border-radius: 6px; }
-		.fb-triagem-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
-		.fb-triagem-text { white-space: pre-wrap; font-size: .92em; line-height: 1.5; }
-		.fb-triagem-text.colapsada { max-height: 300px; overflow: hidden; position: relative; }
-		.fb-triagem-text.colapsada::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 48px; background: linear-gradient(transparent, rgba(0,0,0,.28)); pointer-events: none; }
-	`;
-	document.head.appendChild(st);
-}
-
-if (typeof document !== "undefined") injetarEstilosFeedback();
 
 /**
  * Decide se o hash atual representa ENTRAR na área vindo de fora dela
@@ -159,79 +118,195 @@ function buildMediaBlock(item, { compact = false } = {}) {
 	);
 }
 
+/**
+ * Modal de preview da notificação de desfecho: mostra o destino (usuário/origem)
+ * e o texto que será enviado, editável antes do envio real (POST /notify).
+ */
+function abrirModalNotificacao({ item, preview, onConfirm }) {
+	const destino = preview.destino || {};
+	const usuario = destino.usuario || {};
+	const destinoTxt = [
+		usuario.nome || "Sem nome",
+		usuario.numero ? `(${usuario.numero})` : null,
+		destino.plataforma ? `— ${destino.plataforma}` : null
+	]
+		.filter(Boolean)
+		.join(" ");
+
+	const ta = h("textarea", {
+		rows: 12,
+		style:
+			"width: 100%; box-sizing: border-box; font-family: inherit; font-size: var(--text-sm); line-height: 1.5; color: var(--fg); background: var(--work, rgba(127,127,127,.08)); border: 1px solid var(--control-border); border-radius: 8px; padding: 10px 12px;"
+	});
+	ta.value = preview.mensagem || "";
+
+	const errBox = h("p", {
+		role: "alert",
+		style: "margin: 0; color: var(--bad, #dc2626); font-size: .85em;"
+	});
+	const confirmBtn = h("button", {
+		type: "button",
+		class: "btn btn-primary",
+		text: "Enviar notificação"
+	});
+	const closeBtn = h("button", { type: "button", class: "btn btn-quiet", text: "Cancelar" });
+
+	const overlay = h(
+		"div",
+		{
+			style:
+				"position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 24px;"
+		},
+		h(
+			"div",
+			{
+				style:
+					"background: var(--card, #17171f); border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 12px; width: 100%; max-width: 760px; max-height: 88vh; overflow: auto; padding: 18px 20px; display: grid; gap: 12px;"
+			},
+			h(
+				"div",
+				{ style: "display: grid; gap: 4px;" },
+				h("strong", { text: `Notificar usuário — feedback #${item.id}` }),
+				h("span", {
+					class: "faint",
+					style: "font-size: .85em;",
+					text: `Destino: ${destinoTxt} · ${destino.canal || "mensagem privada"}${
+						destino.grupoTitulo ? ` · origem: grupo ${destino.grupoTitulo}` : ""
+					}${destino.botId ? ` · bot ${destino.botId}` : ""}`
+				}),
+				h("span", {
+					class: "faint",
+					style: "font-size: .8em;",
+					text: "Edite o texto se algo estiver estranho — o que estiver aqui é o que será enviado."
+				})
+			),
+			ta,
+			errBox,
+			h(
+				"div",
+				{ style: "display: flex; gap: 8px; justify-content: flex-end;" },
+				closeBtn,
+				confirmBtn
+			)
+		)
+	);
+
+	const fechar = () => overlay.remove();
+	closeBtn.addEventListener("click", fechar);
+	overlay.addEventListener("click", (ev) => {
+		if (ev.target === overlay) fechar();
+	});
+	confirmBtn.addEventListener("click", async () => {
+		confirmBtn.disabled = true;
+		errBox.textContent = "";
+		try {
+			await onConfirm(ta.value);
+			fechar();
+		} catch (err) {
+			errBox.textContent = err?.message || "Erro ao enviar notificação.";
+			confirmBtn.disabled = false;
+		}
+	});
+	document.body.appendChild(overlay);
+	ta.focus();
+}
+
 function buildEditor(item, { onSaved, onCancel }) {
-	const tipoSel = h(
-		"select",
-		{ id: "fb-tipo" },
-		h("option", { value: "sugestao", text: "💡 Sugestão" }),
-		h("option", { value: "bug", text: "🐞 Bug" }),
-		h("option", { value: "duvida", text: "❓ Dúvida" })
-	);
-	tipoSel.value = item.tipo || "sugestao";
-
-	const statusSel = h(
-		"select",
-		{ id: "fb-status" },
-		h("option", { value: "aberta", text: "⏳ Em análise (aberta)" }),
-		h("option", { value: "atendida", text: "✅ Atendida" }),
-		h("option", { value: "recusada", text: "❌ Recusada" })
-	);
-	statusSel.value = item.status || "aberta";
-
-	const textoTa = h("textarea", { id: "fb-texto", rows: 5, class: "fb-texto-ta" });
-	textoTa.value = item.texto || "";
-
-	const comentarioTa = h("textarea", {
-		id: "fb-comentario",
+	const tipoField = field({
+		label: "Tipo",
+		type: "select",
+		name: "tipo",
+		options: [
+			{ value: "sugestao", label: "💡 Sugestão" },
+			{ value: "bug", label: "🐞 Bug" },
+			{ value: "duvida", label: "❓ Dúvida" }
+		],
+		value: item.tipo || "sugestao"
+	});
+	const statusField = field({
+		label: "Status",
+		type: "select",
+		name: "status",
+		options: [
+			{ value: "aberta", label: "⏳ Em análise (aberta)" },
+			{ value: "atendida", label: "✅ Atendida" },
+			{ value: "recusada", label: "❌ Recusada" }
+		],
+		value: item.status || "aberta"
+	});
+	const textoField = field({
+		label: "Mensagem do usuário",
+		type: "textarea",
+		name: "texto",
+		value: item.texto || "",
+		rows: 4,
+		wide: true
+	});
+	const mediaField = item.hasMedia
+		? h(
+				"div",
+				{ class: "fld wide" },
+				h("span", { class: "fld-label", text: "Anexo enviado pelo usuário" }),
+				buildMediaBlock(item)
+			)
+		: null;
+	const comentarioField = field({
+		label: "Comentário / motivo da equipe",
+		type: "textarea",
+		name: "comentario",
+		value: item.comentario || "",
 		rows: 3,
-		class: "fb-comentario-ta",
+		wide: true,
 		placeholder: "ex.: Já existe o comando !g-semPrefixo para isso."
 	});
-	comentarioTa.value = item.comentario || "";
-
-	const triagemTa = h("textarea", {
-		id: "fb-triagem",
-		rows: 26,
-		class: "fb-triagem-ta",
+	const triagemField = field({
+		label: "🧠 Triagem (análise em background — editável)",
+		type: "textarea",
+		name: "triagem",
+		value: item.triagem || "",
+		rows: 18,
+		wide: true,
 		placeholder:
 			"Triagem em background (LLM/Hermes): resumo, classificação, causa provável, solução pré-encaminhada e próximos passos. Edite à vontade — a equipe pode corrigir."
 	});
-	triagemTa.value = item.triagem || "";
-
-	const prUrlInput = h("input", {
-		id: "fb-pr-url",
+	const prUrlField = field({
+		label: "Link do PR (GitHub)",
 		type: "url",
+		name: "prUrl",
+		value: item.prUrl || "",
 		placeholder: "https://github.com/moothz/ravena-ai/pull/123"
 	});
-	prUrlInput.value = item.prUrl || "";
-
-	const prTituloInput = h("input", {
-		id: "fb-pr-titulo",
+	const prTituloField = field({
+		label: "Título do PR",
 		type: "text",
-		placeholder: "Deixe vazio para puxar automaticamente do GitHub"
+		name: "prTitulo",
+		value: item.prTitulo || "",
+		placeholder: "Deixe vazio para puxar auto"
 	});
-	prTituloInput.value = item.prTitulo || "";
-
-	const prDescTa = h("textarea", {
-		id: "fb-pr-desc",
+	const prDescField = field({
+		label: "Descrição do PR",
+		type: "textarea",
+		name: "prDescricao",
+		value: item.prDescricao || "",
 		rows: 3,
+		wide: true,
 		placeholder: "Deixe vazio para puxar automaticamente do GitHub"
 	});
-	prDescTa.value = item.prDescricao || "";
-
-	const notifyChk = h("input", { id: "fb-notify", type: "checkbox" });
-	notifyChk.checked = false;
-
-	const fetchPrChk = h("input", { id: "fb-fetch-pr", type: "checkbox" });
-	fetchPrChk.checked = false;
-
-	const errBox = h("p", { class: "faint", role: "alert", style: "color: var(--bad, #dc2626);" });
-
-	const saveBtn = h("button", {
-		type: "submit",
-		class: "btn btn-primary",
-		text: "Salvar alterações"
+	const fetchPrField = field({
+		label: "Recarregar título/descrição do GitHub",
+		type: "checkbox",
+		name: "fetchPr",
+		value: true
 	});
+
+	const errBox = h("p", {
+		class: "faint",
+		role: "alert",
+		style: "color: var(--bad, #dc2626); grid-column: 1 / -1; margin: 0;"
+	});
+
+	const saveBtn = h("button", { type: "submit", class: "btn btn-primary", text: "Salvar" });
+	const notifyBtn = h("button", { type: "button", class: "btn", text: "Salvar + Notificar" });
 	const cancelBtn = h("button", {
 		type: "button",
 		class: "btn btn-quiet",
@@ -239,139 +314,90 @@ function buildEditor(item, { onSaved, onCancel }) {
 		onclick: onCancel
 	});
 
-	const form = h(
+	const formEl = h(
 		"form",
-		{
-			class: "fb-form",
-			onsubmit: async (ev) => {
-				ev.preventDefault();
-				errBox.textContent = "";
-				saveBtn.disabled = true;
-				try {
-					const res = await send("PUT", `/api/admin/feedback/${item.id}`, {
-						tipo: tipoSel.value,
-						status: statusSel.value,
-						texto: textoTa.value,
-						comentario: comentarioTa.value,
-						triagem: triagemTa.value,
-						prUrl: prUrlInput.value,
-						prTitulo: prTituloInput.value,
-						prDescricao: prDescTa.value,
-						fetchPr: fetchPrChk.checked,
-						notifyUser: notifyChk.checked
-					});
-					toast(
-						res?.notified
-							? `Feedback #${item.id} salvo e usuário notificado!`
-							: `Feedback #${item.id} salvo.`
-					);
-					onSaved();
-				} catch (err) {
-					errBox.textContent = err?.message || "Erro ao salvar.";
-					saveBtn.disabled = false;
-				}
-			}
-		},
-		h(
-			"div",
-			{ class: "fb-cols" },
-			// Coluna esquerda: metadados, mensagem, anexo, equipe e PR.
-			h(
-				"div",
-				{ class: "fb-col" },
-				h(
-					"div",
-					{ class: "fb-row2" },
-					h(
-						"div",
-						{ class: "fb-field" },
-						h("span", { class: "fb-label", text: "Tipo" }),
-						tipoSel
-					),
-					h(
-						"div",
-						{ class: "fb-field" },
-						h("span", { class: "fb-label", text: "Status" }),
-						statusSel
-					)
-				),
-				h(
-					"div",
-					{ class: "fb-field" },
-					h("span", { class: "fb-label", text: "Mensagem do usuário" }),
-					textoTa
-				),
-				item.hasMedia
-					? h(
-							"div",
-							{ class: "fb-field" },
-							h("span", { class: "fb-label", text: "Anexo enviado pelo usuário" }),
-							buildMediaBlock(item)
-						)
-					: null,
-				h(
-					"div",
-					{ class: "fb-field" },
-					h("span", { class: "fb-label", text: "Comentário / motivo da equipe" }),
-					comentarioTa
-				),
-				h(
-					"div",
-					{ class: "fb-field" },
-					h("span", { class: "fb-label", text: "Link do PR (GitHub)" }),
-					prUrlInput
-				),
-				h(
-					"div",
-					{ class: "fb-field" },
-					h("span", { class: "fb-label", text: "Título do PR" }),
-					prTituloInput
-				),
-				h(
-					"div",
-					{ class: "fb-field" },
-					h("span", { class: "fb-label", text: "Descrição do PR" }),
-					prDescTa
-				),
-				h(
-					"div",
-					{ class: "fb-checks" },
-					h(
-						"label",
-						null,
-						fetchPrChk,
-						h("span", { text: "Recarregar título/descrição do GitHub" })
-					),
-					h(
-						"label",
-						null,
-						notifyChk,
-						h("span", {
-							text: item.userNotified
-								? "Notificar usuário no WhatsApp novamente"
-								: "Notificar usuário no WhatsApp ao salvar"
-						})
-					)
-				),
-				errBox,
-				h("div", { class: "fb-actions" }, saveBtn, cancelBtn)
-			),
-			// Coluna direita: triagem em largura/altura plenas (desktop-first).
-			h(
-				"div",
-				{ class: "fb-col" },
-				h(
-					"div",
-					{ class: "fb-field" },
-					h("span", {
-						class: "fb-label",
-						text: "🧠 Triagem (análise em background — editável)"
-					}),
-					triagemTa
-				)
-			)
-		)
+		{ class: "form", novalidate: null },
+		tipoField,
+		statusField,
+		textoField,
+		mediaField,
+		comentarioField,
+		triagemField,
+		prUrlField,
+		prTituloField,
+		prDescField,
+		errBox,
+		h("div", { class: "form-actions" }, fetchPrField, saveBtn, notifyBtn, cancelBtn)
 	);
+
+	const collect = () => ({
+		tipo: formEl.elements.tipo.value,
+		status: formEl.elements.status.value,
+		texto: formEl.elements.texto.value,
+		comentario: formEl.elements.comentario.value,
+		triagem: formEl.elements.triagem.value,
+		prUrl: formEl.elements.prUrl.value,
+		prTitulo: formEl.elements.prTitulo.value,
+		prDescricao: formEl.elements.prDescricao.value,
+		fetchPr: formEl.elements.fetchPr.checked
+	});
+
+	const saveFields = async () => {
+		errBox.textContent = "";
+		saveBtn.disabled = true;
+		notifyBtn.disabled = true;
+		try {
+			return await send("PUT", `/api/admin/feedback/${item.id}`, collect());
+		} finally {
+			saveBtn.disabled = false;
+			notifyBtn.disabled = false;
+		}
+	};
+
+	formEl.addEventListener("submit", async (ev) => {
+		ev.preventDefault();
+		try {
+			await saveFields();
+			toast(`Feedback #${item.id} salvo.`);
+			onSaved();
+		} catch (err) {
+			errBox.textContent = err?.message || "Erro ao salvar.";
+		}
+	});
+
+	// Salva os campos editados primeiro (o preview reflete o estado atual) e abre
+	// o modal com destino + mensagem editável; o envio real é POST /notify.
+	notifyBtn.addEventListener("click", async () => {
+		try {
+			await saveFields();
+			const preview = await api(
+				`/api/admin/feedback/${item.id}/notification-preview`,
+				{ fresh: true }
+			);
+			if (!preview?.notificavel) {
+				toast(preview?.motivo || "Não é possível notificar este registro.", {
+					kind: "error"
+				});
+				onSaved();
+				return;
+			}
+			abrirModalNotificacao({
+				item,
+				preview,
+				onConfirm: async (mensagem) => {
+					const res = await send("POST", `/api/admin/feedback/${item.id}/notify`, {
+						mensagem
+					});
+					const dest = res?.destino?.usuario || {};
+					const quem = dest.nome || dest.numero || "usuário";
+					toast(`Notificação enviada para ${quem}.`);
+					onSaved();
+				}
+			});
+		} catch (err) {
+			errBox.textContent = err?.message || "Erro ao salvar/notificar.";
+		}
+	});
 
 	const meta = [
 		item.userName || "Sem nome",
@@ -386,7 +412,7 @@ function buildEditor(item, { onSaved, onCancel }) {
 		title: `Editar #${item.id}`,
 		pill: pill(meta),
 		padded: true,
-		body: form
+		body: formEl
 	});
 }
 
@@ -489,7 +515,8 @@ function buildRow(item, { onRefresh }) {
 		item.triagem
 			? (() => {
 					const txt = h("div", {
-						class: "fb-triagem-text colapsada",
+						style:
+							"white-space: pre-wrap; font-size: .92em; line-height: 1.5; max-height: 300px; overflow: hidden; position: relative;",
 						text: item.triagem
 					});
 					const toggle = h("button", {
@@ -497,16 +524,32 @@ function buildRow(item, { onRefresh }) {
 						class: "btn btn-quiet",
 						text: "Ver completa",
 						onclick: () => {
-							const colapsada = txt.classList.toggle("colapsada");
-							toggle.textContent = colapsada ? "Ver completa" : "Recolher";
+							const colapsada = txt.style.maxHeight === "300px";
+							if (colapsada) {
+								txt.style.maxHeight = "none";
+								txt.style.overflow = "visible";
+								txt.style.position = "static";
+								toggle.textContent = "Recolher";
+							} else {
+								txt.style.maxHeight = "300px";
+								txt.style.overflow = "hidden";
+								txt.style.position = "relative";
+								toggle.textContent = "Ver completa";
+							}
 						}
 					});
 					return h(
 						"div",
-						{ class: "fb-triagem-box" },
+						{
+							style:
+								"margin-top: 2px; border-left: 3px solid var(--accent, #6366f1); padding: 8px 12px; background: rgba(127,127,127,.06); border-radius: 6px;"
+						},
 						h(
 							"div",
-							{ class: "fb-triagem-head" },
+							{
+								style:
+									"display: flex; gap: 8px; align-items: center; margin-bottom: 6px; flex-wrap: wrap;"
+							},
 							pill("🧠 Triagem", "muted"),
 							h("span", {
 								class: "faint",

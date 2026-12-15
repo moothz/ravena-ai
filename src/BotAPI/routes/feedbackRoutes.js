@@ -46,6 +46,39 @@ function formatRow(row) {
 	};
 }
 
+/**
+ * Monta o texto final da notificação de desfecho (mesma montagem do envio real:
+ * buildResolutionUserText + conversão para o formato WhatsApp quando a plataforma
+ * de origem não é telegram/discord). Usado pelo preview do painel.
+ * @param {Object} row linha crua do feedback.db
+ * @returns {string}
+ */
+function buildNotificationText(row) {
+	const { buildResolutionUserText } = require("../../functions/FeedbackCommands");
+	const tg = TelegramNotificationService.getInstance();
+	let text = buildResolutionUserText(row, {
+		prUrl: row.pr_url,
+		prTitulo: row.pr_titulo,
+		prDescricao: row.pr_descricao,
+		comentario: row.comentario || null
+	});
+	if (row.platform !== "telegram" && row.platform !== "discord") {
+		text = tg.feedbackTextToWhatsApp(text);
+	}
+	return text;
+}
+
+/** Bloco de destino da notificação (para o modal de preview do painel). */
+function notificationDestino(row) {
+	return {
+		canal: "mensagem privada do usuário (não no grupo)",
+		plataforma: row.platform || null,
+		usuario: { nome: row.user_name || null, numero: row.user_key || null },
+		grupoTitulo: row.grupo_titulo || null,
+		botId: row.bot_id || null
+	};
+}
+
 function registerFeedbackRoutes(api, opts = {}) {
 	const getStore = () => opts.store || FeedbackStore.getInstance();
 	const write = [api.authenticateBasic, api.strictLimiter, requireSameOriginJson];
@@ -157,7 +190,11 @@ function registerFeedbackRoutes(api, opts = {}) {
 			let notified = false;
 			if (body.notifyUser === true && updated && updated.status !== "aberta") {
 				const tg = TelegramNotificationService.getInstance();
-				notified = await tg.notifyFeedbackUser(updated);
+				const override =
+					typeof body.mensagem === "string" && body.mensagem.trim()
+						? body.mensagem
+						: null;
+				notified = await tg.notifyFeedbackUser(updated, null, override);
 				if (notified) await store.markUserNotified(id);
 			}
 
@@ -166,6 +203,85 @@ function registerFeedbackRoutes(api, opts = {}) {
 		} catch (error) {
 			api.logger.error(`[feedbackRoutes] Erro ao atualizar feedback #${id}:`, error);
 			return res.status(500).json({ status: "error", message: "Erro ao atualizar registro." });
+		}
+	});
+
+	// Preview da notificação de desfecho: monta o texto (sem enviar) e o destino,
+	// para o painel exibir num modal editável antes do envio real (POST /notify).
+	api.app.get("/api/admin/feedback/:id/notification-preview", api.authenticateBasic, async (req, res) => {
+		const id = Number(req.params.id);
+		if (!Number.isInteger(id) || id <= 0) {
+			return res.status(400).json({ status: "error", message: "ID inválido." });
+		}
+		try {
+			const row = await getStore().getById(id);
+			if (!row) {
+				return res.status(404).json({ status: "error", message: "Registro não encontrado." });
+			}
+			const notificavel = row.status !== "aberta" && Boolean(row.user_jid);
+			return res.json({
+				status: "ok",
+				notificavel,
+				motivo:
+					row.status === "aberta"
+						? "Status ainda 'aberta' — mude para atendida/recusada para notificar."
+						: !row.user_jid
+							? "Registro sem user_jid — não há para onde enviar."
+							: null,
+				mensagem: notificavel ? buildNotificationText(row) : null,
+				destino: notificationDestino(row)
+			});
+		} catch (error) {
+			api.logger.error(`[feedbackRoutes] Erro no preview de notificação #${id}:`, error);
+			return res.status(500).json({ status: "error", message: "Erro ao montar preview." });
+		}
+	});
+
+	// Envio real da notificação com o texto (possivelmente editado no modal do painel).
+	// O texto vai literal: sem rebuild e sem reconversão — o preview já veio final.
+	api.app.post("/api/admin/feedback/:id/notify", ...write, async (req, res) => {
+		const id = Number(req.params.id);
+		if (!Number.isInteger(id) || id <= 0) {
+			return res.status(400).json({ status: "error", message: "ID inválido." });
+		}
+		const body = req.body && typeof req.body === "object" ? req.body : {};
+		const mensagem = typeof body.mensagem === "string" ? body.mensagem.trim() : "";
+		if (!mensagem) {
+			return res.status(400).json({ status: "error", message: "Campo 'mensagem' vazio." });
+		}
+		try {
+			const store = getStore();
+			const row = await store.getById(id);
+			if (!row) {
+				return res.status(404).json({ status: "error", message: "Registro não encontrado." });
+			}
+			if (row.status === "aberta") {
+				return res
+					.status(409)
+					.json({ status: "error", message: "Status ainda 'aberta' — mude para atendida/recusada antes de notificar." });
+			}
+			if (!row.user_jid) {
+				return res
+					.status(409)
+					.json({ status: "error", message: "Registro sem user_jid — não há para onde enviar." });
+			}
+			const tg = TelegramNotificationService.getInstance();
+			const notified = await tg.notifyFeedbackUser(row, null, mensagem);
+			if (!notified) {
+				return res
+					.status(502)
+					.json({ status: "error", message: "Falha ao enviar — verifique se há bot conectado." });
+			}
+			await store.markUserNotified(id);
+			return res.json({
+				status: "ok",
+				notified: true,
+				destino: notificationDestino(row),
+				item: formatRow(await store.getById(id))
+			});
+		} catch (error) {
+			api.logger.error(`[feedbackRoutes] Erro ao notificar usuário do feedback #${id}:`, error);
+			return res.status(500).json({ status: "error", message: "Erro ao notificar usuário." });
 		}
 	});
 

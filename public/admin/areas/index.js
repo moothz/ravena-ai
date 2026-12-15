@@ -15,7 +15,7 @@ import carga from "./carga.js";
 import bicho from "./bicho.js";
 import pessoas from "./pessoas.js";
 import hub from "./hub.js";
-import feedback from "./feedback.js";
+import feedback from "./feedback.js?v=20261215-layout";
 import mais from "./mais.js";
 
 export const AREAS = [
