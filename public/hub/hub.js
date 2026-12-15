@@ -1450,7 +1450,8 @@ function feedbackContent(data) {
 	const items = Array.isArray(data?.feedback) ? data.feedback : [];
 	const rows = items.map((f) => {
 		const st = FEEDBACK_STATUS[f.status] || FEEDBACK_STATUS.aberta;
-		const icone = f.tipo === "bug" ? "🐞" : "💡";
+		const icone = f.tipo === "bug" ? "🐞" : f.tipo === "duvida" ? "❓" : "💡";
+		const tipoLabel = f.tipo === "bug" ? "Bug" : f.tipo === "duvida" ? "Dúvida" : "Sugestão";
 		const resumo = f.texto.length > 140 ? `${f.texto.slice(0, 140).trim()}…` : f.texto;
 		const linhas = [
 			h("p", { text: resumo }),
@@ -1479,7 +1480,7 @@ function feedbackContent(data) {
 			"div",
 			{ class: "game-row" },
 			h("strong", {
-				text: `#${f.id} ${icone} ${f.tipo === "bug" ? "Bug" : "Sugestão"} · ${st.icon} ${st.label}`
+				text: `#${f.id} ${icone} ${tipoLabel} · ${st.icon} ${st.label}`
 			}),
 			linhas
 		);
@@ -1490,7 +1491,7 @@ function feedbackContent(data) {
 			: [
 					h("p", {
 						class: "field-hint",
-						text: "Ainda nada. Mande !sugestao ou !bug no WhatsApp e eles aparecem aqui, com o status de cada um."
+						text: "Ainda nada. Mande !sugestao, !bug ou !duvida no WhatsApp e eles aparecem aqui, com o status de cada um."
 					})
 				]),
 		h("p", { class: "field-hint", text: "No WhatsApp, !sugestoes mostra a mesma lista." })
@@ -1640,7 +1641,7 @@ async function hub() {
 						: [
 								h("p", {
 									class: "field-hint",
-									text: "Não consegui buscar suas sugestões e bugs agora. Tente de novo em instantes."
+									text: "Não consegui buscar seus feedbacks agora. Tente de novo em instantes."
 								})
 							]
 			]

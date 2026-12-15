@@ -1,5 +1,5 @@
 /*
- * Sugestões & Bugs (#/feedback e #/feedback/<id>): gestão do feedback.db no painel /admin.
+ * Sugestões, Bugs & Dúvidas (#/feedback e #/feedback/<id>): gestão do feedback.db no painel /admin.
  * Permite filtrar por status/tipo/busca, editar texto, status, comentário/motivo, PR
  * (com preenchimento automático de título/descrição a partir da URL do GitHub), notificar
  * o usuário no WhatsApp opcionalmente e remover registros.
@@ -87,7 +87,8 @@ function buildEditor(item, { onSaved, onCancel }) {
 		"select",
 		{ id: "fb-tipo" },
 		h("option", { value: "sugestao", text: "💡 Sugestão" }),
-		h("option", { value: "bug", text: "🐞 Bug" })
+		h("option", { value: "bug", text: "🐞 Bug" }),
+		h("option", { value: "duvida", text: "❓ Dúvida" })
 	);
 	tipoSel.value = item.tipo || "sugestao";
 
@@ -249,7 +250,8 @@ function buildEditor(item, { onSaved, onCancel }) {
 }
 
 function buildRow(item, { onRefresh }) {
-	const icone = item.tipo === "bug" ? "🐞" : "💡";
+	const icone = item.tipo === "bug" ? "🐞" : item.tipo === "duvida" ? "❓" : "💡";
+	const tipoLabel = item.tipo === "bug" ? "Bug" : item.tipo === "duvida" ? "Dúvida" : "Sugestão";
 	const meta = [
 		item.userName || "Sem nome",
 		item.grupoTitulo ? item.grupoTitulo : "PV",
@@ -328,7 +330,7 @@ function buildRow(item, { onRefresh }) {
 		h(
 			"div",
 			{ style: "display: flex; gap: 8px; align-items: center; flex-wrap: wrap;" },
-			h("strong", { text: `#${item.id} ${icone} ${item.tipo === "bug" ? "Bug" : "Sugestão"}` }),
+			h("strong", { text: `#${item.id} ${icone} ${tipoLabel}` }),
 			statusPill(item.status),
 			item.hasMedia ? pill(item.mediaKind === "video" ? "🎬 Vídeo" : "🖼️ Imagem", "muted") : null,
 			item.userNotified ? pill("Avisado", "muted") : null,
@@ -364,8 +366,8 @@ export default {
 	id: "feedback",
 	icon: "avisos",
 	group: "Pessoas",
-	title: "Sugestões & Bugs",
-	desc: "Acompanhe, edite status, comentários e PRs dos feedbacks enviados pelos usuários.",
+	title: "Sugestões, Bugs & Dúvidas",
+	desc: "Acompanhe, edite status, comentários e PRs dos feedbacks (sugestões, bugs e dúvidas) enviados pelos usuários.",
 	async render(root, ctx) {
 		const editId = ctx.segs[0] ? Number(ctx.segs[0]) : null;
 		const qs = new URLSearchParams();
@@ -390,7 +392,7 @@ export default {
 		};
 
 		if (loadErr) {
-			root.append(errorNotice(loadErr, "sugestões e bugs"));
+			root.append(errorNotice(loadErr, "feedbacks (sugestões, bugs e dúvidas)"));
 			return;
 		}
 
@@ -453,7 +455,8 @@ export default {
 			},
 			h("option", { value: "", text: "Todos os tipos" }),
 			h("option", { value: "sugestao", text: "💡 Sugestões" }),
-			h("option", { value: "bug", text: "🐞 Bugs" })
+			h("option", { value: "bug", text: "🐞 Bugs" }),
+			h("option", { value: "duvida", text: "❓ Dúvidas" })
 		);
 		tipoSel.value = filter.tipo;
 

@@ -446,7 +446,7 @@ class FeedbackStore {
 	 * Lista feedbacks para o painel /admin com filtros opcionais e contadores por status.
 	 * @param {Object} [opts]
 	 * @param {string} [opts.status] aberta | atendida | recusada
-	 * @param {string} [opts.tipo] bug | sugestao
+	 * @param {string} [opts.tipo] bug | sugestao | duvida
 	 * @param {string} [opts.search] busca livre em texto, autor, grupo, comentário, PR ou #id
 	 * @param {number} [opts.limit]
 	 * @param {number} [opts.offset]
@@ -460,7 +460,7 @@ class FeedbackStore {
 			where.push("status = ?");
 			params.push(status);
 		}
-		if (tipo === "bug" || tipo === "sugestao") {
+		if (tipo === "bug" || tipo === "sugestao" || tipo === "duvida") {
 			where.push("tipo = ?");
 			params.push(tipo);
 		}
@@ -524,7 +524,7 @@ class FeedbackStore {
 		const sets = ["atualizado_em = ?"];
 		const params = [now];
 
-		if (patch.tipo === "bug" || patch.tipo === "sugestao") {
+		if (patch.tipo === "bug" || patch.tipo === "sugestao" || patch.tipo === "duvida") {
 			sets.push("tipo = ?");
 			params.push(patch.tipo);
 		}
