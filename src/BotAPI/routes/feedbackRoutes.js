@@ -28,6 +28,7 @@ function formatRow(row) {
 		contexto: row.contexto || null,
 		texto: row.texto || "",
 		comentario: row.comentario || null,
+		triagem: row.triagem || null,
 		hasMedia: Boolean(row.media_file),
 		mediaKind: row.media_kind || null,
 		mediaMimetype: row.media_mimetype || null,
@@ -126,6 +127,7 @@ function registerFeedbackRoutes(api, opts = {}) {
 				status: body.status,
 				texto: body.texto,
 				comentario: body.comentario,
+				triagem: body.triagem,
 				prUrl: body.prUrl,
 				prTitulo: body.prTitulo,
 				prDescricao: body.prDescricao,
@@ -180,6 +182,42 @@ function registerFeedbackRoutes(api, opts = {}) {
 		} catch (error) {
 			api.logger.error(`[feedbackRoutes] Erro ao remover feedback #${id}:`, error);
 			return res.status(500).json({ status: "error", message: "Erro ao remover registro." });
+		}
+	});
+
+	// Write-back da triagem do Hermes: o agente (webhook feedback-triagem) analisa a
+	// colocação em background e grava o texto no campo "triagem" desta rota, autenticada
+	// pelo segredo compartilhado FEEDBACK_TRIAGEM_HERMES_SECRET (header
+	// x-feedback-triage-secret). Idempotente: sobrescreve a triagem anterior.
+	api.app.post("/internal/feedback/:id/triagem", async (req, res) => {
+		const id = Number(req.params.id);
+		if (!Number.isInteger(id) || id <= 0) {
+			return res.status(400).json({ status: "error", message: "ID inválido." });
+		}
+		const secret = String(process.env.FEEDBACK_TRIAGEM_HERMES_SECRET || "").trim();
+		const provided = String(req.headers["x-feedback-triage-secret"] || "");
+		if (!secret || provided !== secret) {
+			return res.status(401).json({ status: "error", message: "Segredo de triagem inválido." });
+		}
+		const body = req.body && typeof req.body === "object" ? req.body : {};
+		const texto = typeof body.triagem === "string" ? body.triagem : "";
+		if (!texto.trim()) {
+			return res.status(400).json({ status: "error", message: "Campo 'triagem' vazio." });
+		}
+		try {
+			const store = getStore();
+			const existing = await store.getById(id);
+			if (!existing) {
+				return res.status(404).json({ status: "error", message: "Registro não encontrado." });
+			}
+			const updated = await store.setTriagem(id, texto);
+			if (!updated) {
+				return res.status(500).json({ status: "error", message: "Erro ao gravar triagem." });
+			}
+			return res.json({ status: "ok", item: formatRow(updated) });
+		} catch (error) {
+			api.logger.error(`[feedbackRoutes] Erro no write-back da triagem #${id}:`, error);
+			return res.status(500).json({ status: "error", message: "Erro ao gravar triagem." });
 		}
 	});
 }

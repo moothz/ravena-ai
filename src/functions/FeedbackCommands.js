@@ -22,6 +22,7 @@ const Command = require("../models/Command");
 const ReturnMessage = require("../models/ReturnMessage");
 const TelegramNotificationService = require("../services/TelegramNotificationService");
 const FeedbackStore = require("../services/FeedbackStore");
+const FeedbackTriageService = require("../services/FeedbackTriageService");
 const { MAX_MEDIA_BYTES, classifyMediaMime } = FeedbackStore;
 const AdminUtils = require("../utils/AdminUtils");
 const telemetry = require("../telemetry");
@@ -573,6 +574,18 @@ async function handleFeedback(bot, message, args, group, config) {
 		"ravena.feedback.has_media": savedMedia ? 1 : 0,
 		"ravena.feedback.media_kind": savedMedia?.kind || "none"
 	});
+
+	// 1.8. Triagem em background (fire-and-forget): dispara a análise da colocação
+	// do usuário (LLMService ou Hermes, via FEEDBACK_TRIAGEM_MOTOR) que preenche o
+	// campo "triagem" do registro. NÃO é aguardada: o fluxo do comando segue (e
+	// responde ao usuário) sem travar nem ser interrompido pela triagem; erros
+	// viram apenas log/telemetria dentro do serviço.
+	FeedbackTriageService.getInstance().triagizar(
+		savedMedia
+			? { ...registro, media_file: savedMedia.file, media_kind: savedMedia.kind }
+			: registro,
+		{ parentSpan: telemetry.activeSpan() }
+	);
 
 	// 2. Encaminha para o Telegram (grupo de sugestões com botões, ou chat admin)
 	const { enviado, chatId, messageId } = await sendFeedbackToTelegram(bot, message, {
