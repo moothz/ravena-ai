@@ -8,6 +8,9 @@ process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 process.env.NOTIFICATIONS_TELEGRAM_BOT_TOKEN = "test-token";
 process.env.HEALTH_CHECK_TELEGRAM_CHAT_ID = "-100222333444";
+// A triagem em background é coberta por test_feedback_triagem.js; aqui só
+// importa o fluxo do comando, então o motor fica desligado (sem LLM real).
+process.env.FEEDBACK_TRIAGEM_MOTOR = "off";
 
 delete process.env.TELEGRAM_GRUPO_SUGESTOES;
 
@@ -408,6 +411,7 @@ async function runTests() {
 				routes[`GET ${routePath}`] = handlers[handlers.length - 1];
 			},
 			put: () => {},
+			post: () => {},
 			delete: () => {}
 		},
 		authenticateBasic: (_req, _res, next) => next(),

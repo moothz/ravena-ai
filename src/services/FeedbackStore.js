@@ -21,6 +21,7 @@ const telemetry = require("../telemetry");
 const DB_NAME = "feedback";
 const MAX_PR_DESCRICAO = 4000;
 const MAX_COMENTARIO = 1000;
+const MAX_TRIAGEM = 4000;
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024; // 20 MB
 
 const MIME_TO_EXT = {
@@ -88,6 +89,7 @@ const SCHEMA = `
 		pr_titulo TEXT,
 		pr_descricao TEXT,
 		comentario TEXT,
+		triagem TEXT,
 		media_file TEXT,
 		media_mimetype TEXT,
 		media_kind TEXT,
@@ -140,6 +142,18 @@ function truncateComentario(text) {
 	return `${clean.slice(0, MAX_COMENTARIO - 1)}…`;
 }
 
+/**
+ * Trunca a triagem automática (texto grande gerado em background) para caber
+ * no banco sem estourar a coluna nem a exibição no painel.
+ * @param {string} text
+ * @returns {string}
+ */
+function truncateTriagem(text) {
+	const clean = String(text || "").trim();
+	if (clean.length <= MAX_TRIAGEM) return clean;
+	return `${clean.slice(0, MAX_TRIAGEM - 1)}…`;
+}
+
 class FeedbackStore {
 	constructor(database) {
 		this.database = database || Database.getInstance();
@@ -147,6 +161,7 @@ class FeedbackStore {
 		const db = this.database.getSQLiteDb(DB_NAME, SCHEMA);
 		if (db && typeof db.run === "function") {
 			db.run("ALTER TABLE feedback ADD COLUMN comentario TEXT", () => {});
+			db.run("ALTER TABLE feedback ADD COLUMN triagem TEXT", () => {});
 			db.run("ALTER TABLE feedback ADD COLUMN media_file TEXT", () => {});
 			db.run("ALTER TABLE feedback ADD COLUMN media_mimetype TEXT", () => {});
 			db.run("ALTER TABLE feedback ADD COLUMN media_kind TEXT", () => {});
@@ -426,6 +441,29 @@ class FeedbackStore {
 	}
 
 	/**
+	 * Grava a triagem automática (texto grande) de um feedback, gerada em background
+	 * pelo FeedbackTriageService. Não altera status nem campos de desfecho.
+	 * @param {number} id
+	 * @param {string} texto
+	 * @returns {Promise<Object|null>} linha atualizada
+	 */
+	async setTriagem(id, texto) {
+		const clean = String(texto || "").trim();
+		if (!id || !clean) return null;
+		try {
+			await this.database.dbRun(
+				DB_NAME,
+				"UPDATE feedback SET triagem = ?, atualizado_em = ? WHERE id = ?",
+				[truncateTriagem(clean), Date.now(), id]
+			);
+		} catch (err) {
+			this.logger.error(`[setTriagem] Erro ao gravar triagem do feedback #${id}: ${err.message}`);
+			return null;
+		}
+		return await this.getById(id);
+	}
+
+	/**
 	 * Marca que o usuário já foi avisado do desfecho (evita duplicar notificação
 	 * quando o desfecho chega por botão e depois por reply manual com o PR).
 	 * @param {number} id
@@ -550,6 +588,11 @@ class FeedbackStore {
 			sets.push("comentario = ?");
 			params.push(clean ? truncateComentario(clean) : null);
 		}
+		if (patch.triagem !== undefined) {
+			const clean = String(patch.triagem || "").trim();
+			sets.push("triagem = ?");
+			params.push(clean ? truncateTriagem(clean) : null);
+		}
 		if (patch.prUrl !== undefined) {
 			const clean = String(patch.prUrl || "").trim();
 			sets.push("pr_url = ?");
@@ -621,6 +664,7 @@ module.exports = {
 	STATUS,
 	normalizeKey,
 	MAX_MEDIA_BYTES,
+	MAX_TRIAGEM,
 	classifyMediaMime,
 	resolveMediaExt
 };

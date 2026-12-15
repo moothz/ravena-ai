@@ -1,8 +1,10 @@
 /*
  * Sugestões, Bugs & Dúvidas (#/feedback e #/feedback/<id>): gestão do feedback.db no painel /admin.
- * Permite filtrar por status/tipo/busca, editar texto, status, comentário/motivo, PR
- * (com preenchimento automático de título/descrição a partir da URL do GitHub), notificar
- * o usuário no WhatsApp opcionalmente e remover registros.
+ * Permite filtrar por status/tipo/busca, editar texto, status, comentário/motivo, triagem
+ * (análise em background gerada por LLM/Hermes e editável pela equipe), PR (com
+ * preenchimento automático de título/descrição a partir da URL do GitHub), notificar o
+ * usuário no WhatsApp opcionalmente e remover registros.
+ * Ao entrar na página, o filtro volta para "Abertas" (refresh interno preserva a escolha).
  */
 
 import {
@@ -25,7 +27,40 @@ const STATUS_META = {
 	recusada: { label: "Recusada", tone: "bad", icon: "❌" }
 };
 
-const filter = { status: "", tipo: "", q: "" };
+const filter = { status: "aberta", tipo: "", q: "" };
+
+/**
+ * Decide se o hash atual representa ENTRAR na área vindo de fora dela
+ * (outro hash que não era #/feedback...). Usado pelo listener de hashchange
+ * para marcar o reset do filtro. Pura e exportada para teste em Node
+ * (src/testing/test_feedback_triagem.js).
+ */
+export function entrouNaArea(hashAnterior, hashAtual) {
+	const ehFeedback = String(hashAtual || "").startsWith("#/feedback");
+	const eraFeedback = hashAnterior !== null && String(hashAnterior).startsWith("#/feedback");
+	return ehFeedback && !eraFeedback;
+}
+
+/** Hash visto pelo último hashchange (inicializado com o hash atual no boot). */
+let ultimoHashVisto = (typeof location !== "undefined" && location.hash) || null;
+/** Mark de reset: a primeira render é sempre "entrada"; depois só hashchange marca. */
+let pendenteReset = true;
+
+function aoMudarHash() {
+	const hashAtual = (typeof location !== "undefined" && location.hash) || "";
+	pendenteReset = entrouNaArea(ultimoHashVisto, hashAtual);
+	ultimoHashVisto = hashAtual;
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+	window.addEventListener("hashchange", aoMudarHash);
+}
+
+function resetarFiltro() {
+	filter.status = "aberta";
+	filter.tipo = "";
+	filter.q = "";
+}
 
 function statusPill(status) {
 	const meta = STATUS_META[status] || STATUS_META.aberta;
@@ -111,6 +146,14 @@ function buildEditor(item, { onSaved, onCancel }) {
 	});
 	comentarioTa.value = item.comentario || "";
 
+	const triagemTa = h("textarea", {
+		id: "fb-triagem",
+		rows: 10,
+		placeholder:
+			"Triagem em background (LLM/Hermes): resumo, classificação, causa provável, solução pré-encaminhada e próximos passos. Edite à vontade — a equipe pode corrigir."
+	});
+	triagemTa.value = item.triagem || "";
+
 	const prUrlInput = h("input", {
 		id: "fb-pr-url",
 		type: "url",
@@ -166,6 +209,7 @@ function buildEditor(item, { onSaved, onCancel }) {
 						status: statusSel.value,
 						texto: textoTa.value,
 						comentario: comentarioTa.value,
+						triagem: triagemTa.value,
 						prUrl: prUrlInput.value,
 						prTitulo: prTituloInput.value,
 						prDescricao: prDescTa.value,
@@ -204,6 +248,12 @@ function buildEditor(item, { onSaved, onCancel }) {
 			null,
 			h("span", { class: "label", text: "Comentário / motivo da equipe" }),
 			comentarioTa
+		),
+		h(
+			"label",
+			null,
+			h("span", { class: "label", text: "🧠 Triagem (análise em background — editável)" }),
+			triagemTa
 		),
 		h("label", null, h("span", { class: "label", text: "Link do PR (GitHub)" }), prUrlInput),
 		h("label", null, h("span", { class: "label", text: "Título do PR" }), prTituloInput),
@@ -345,6 +395,30 @@ function buildRow(item, { onRefresh }) {
 					text: `💬 ${item.comentario}`
 				})
 			: null,
+		item.triagem
+			? h(
+					"div",
+					{
+						style:
+							"margin-top: 2px; border-left: 3px solid var(--accent, #6366f1); padding: 6px 10px; background: rgba(127,127,127,.06); border-radius: 6px;"
+					},
+					h(
+						"div",
+						{ style: "display: flex; gap: 8px; align-items: center; margin-bottom: 4px;" },
+						pill("🧠 Triagem", "muted"),
+						h("span", {
+							class: "faint",
+							style: "font-size: .8em;",
+							text: `${item.triagem.length} chars — análise em background, editável em Editar`
+						})
+					),
+					h("div", {
+						style:
+							"white-space: pre-wrap; font-size: .9em; max-height: 220px; overflow: auto; line-height: 1.45;",
+						text: item.triagem
+					})
+				)
+			: null,
 		item.prUrl
 			? h(
 					"p",
@@ -369,6 +443,12 @@ export default {
 	title: "Sugestões, Bugs & Dúvidas",
 	desc: "Acompanhe, edite status, comentários e PRs dos feedbacks (sugestões, bugs e dúvidas) enviados pelos usuários.",
 	async render(root, ctx) {
+		// Entrada na página (vinda de outra área ou do load inicial): volta o
+		// filtro para "Abertas". Refresh interno (mesmo hash) preserva a escolha.
+		if (pendenteReset) {
+			resetarFiltro();
+			pendenteReset = false;
+		}
 		const editId = ctx.segs[0] ? Number(ctx.segs[0]) : null;
 		const qs = new URLSearchParams();
 		if (filter.status) qs.set("status", filter.status);
