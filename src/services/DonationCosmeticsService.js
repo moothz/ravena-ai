@@ -26,22 +26,22 @@ const BACKGROUND_THRESHOLDS = [
 // Pools de borda por nível (4 designs por tier, sorteio uniforme dentro do tier).
 const BORDER_POOLS = {
 	1: [
-		{ itemId: "border_don_goldrivets", name: "Rebites de Ouro" },
-		{ itemId: "border_don_diamondpoints", name: "Pontos de Diamante" },
-		{ itemId: "border_don_coinrow", name: "Fileira de Moedas" },
-		{ itemId: "border_don_jewelcarving", name: "Entalhe de Joias" }
+		{ itemId: "border_don_gold_studs", name: "Rebites de Ouro" },
+		{ itemId: "border_don_diamond_dots", name: "Pontos de Diamante" },
+		{ itemId: "border_don_money_coins", name: "Fileira de Moedas" },
+		{ itemId: "border_don_jewel_groove", name: "Entalhe de Joias" }
 	],
 	2: [
-		{ itemId: "border_don_vaultmix", name: "Mistura de Cofre" },
+		{ itemId: "border_don_vault_mix", name: "Mistura de Cofre" },
 		{ itemId: "border_don_gemframe", name: "Moldura Gemada" },
-		{ itemId: "border_don_strongboxline", name: "Linha de Caixa-Forte" },
-		{ itemId: "border_don_icytemper", name: "Açoada Gélida" }
+		{ itemId: "border_don_cashline", name: "Linha de Caixa-Forte" },
+		{ itemId: "border_don_icequilt", name: "Açoada Gélida" }
 	],
 	3: [
-		{ itemId: "border_don_treasurecrown", name: "Coroa do Tesouro" },
-		{ itemId: "border_don_midasbrush", name: "Toque de Midas" },
-		{ itemId: "border_don_royalprism", name: "Prisma Real" },
-		{ itemId: "border_don_sovereignscepter", name: "Cetro Soberano" }
+		{ itemId: "border_don_crown", name: "Coroa do Tesouro" },
+		{ itemId: "border_don_midas", name: "Toque de Midas" },
+		{ itemId: "border_don_prism", name: "Prisma Real" },
+		{ itemId: "border_don_sovereign", name: "Cetro Soberano" }
 	]
 };
 
