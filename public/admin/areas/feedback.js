@@ -30,6 +30,48 @@ const STATUS_META = {
 const filter = { status: "aberta", tipo: "", q: "" };
 
 /**
+ * Estilos do formulário/visualização de feedback (desktop-first): labels acima
+ * dos campos, controles em largura total e colunas lado a lado em telas largas.
+ * Injetado uma vez no <head> (idempotente).
+ */
+function injetarEstilosFeedback() {
+	if (typeof document === "undefined" || document.getElementById("fb-area-styles")) return;
+	const st = document.createElement("style");
+	st.id = "fb-area-styles";
+	st.textContent = `
+		.fb-form { display: grid; gap: 14px; }
+		.fb-cols { display: grid; gap: 18px; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; }
+		@media (max-width: 1100px) { .fb-cols { grid-template-columns: 1fr; } }
+		.fb-col { display: grid; gap: 14px; align-content: start; }
+		.fb-field { display: grid; gap: 5px; }
+		.fb-label { display: block; margin: 0; font: 600 var(--text-xs) / 1.2 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+		.fb-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+		.fb-form input[type="text"], .fb-form input[type="url"], .fb-form input[type="search"], .fb-form select, .fb-form textarea {
+			width: 100%; box-sizing: border-box; padding: 9px 11px;
+			font-family: inherit; font-size: var(--text-sm); line-height: 1.45;
+			color: var(--fg); background: var(--raised);
+			border: 1px solid var(--control-border); border-radius: 8px;
+		}
+		.fb-form input:focus, .fb-form select:focus, .fb-form textarea:focus { outline: none; box-shadow: inset 0 0 0 1px var(--selected); }
+		.fb-form textarea { resize: vertical; }
+		.fb-texto-ta { min-height: 130px; }
+		.fb-comentario-ta { min-height: 80px; }
+		.fb-triagem-ta { min-height: 640px; line-height: 1.55; }
+		.fb-checks { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+		.fb-checks label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-size: var(--text-sm); }
+		.fb-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+		.fb-triagem-box { margin-top: 2px; border-left: 3px solid var(--accent, #6366f1); padding: 8px 12px; background: rgba(127,127,127,.06); border-radius: 6px; }
+		.fb-triagem-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+		.fb-triagem-text { white-space: pre-wrap; font-size: .92em; line-height: 1.5; }
+		.fb-triagem-text.colapsada { max-height: 300px; overflow: hidden; position: relative; }
+		.fb-triagem-text.colapsada::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 48px; background: linear-gradient(transparent, rgba(0,0,0,.28)); pointer-events: none; }
+	`;
+	document.head.appendChild(st);
+}
+
+if (typeof document !== "undefined") injetarEstilosFeedback();
+
+/**
  * Decide se o hash atual representa ENTRAR na área vindo de fora dela
  * (outro hash que não era #/feedback...). Usado pelo listener de hashchange
  * para marcar o reset do filtro. Pura e exportada para teste em Node
@@ -136,19 +178,21 @@ function buildEditor(item, { onSaved, onCancel }) {
 	);
 	statusSel.value = item.status || "aberta";
 
-	const textoTa = h("textarea", { id: "fb-texto", rows: 3 });
+	const textoTa = h("textarea", { id: "fb-texto", rows: 5, class: "fb-texto-ta" });
 	textoTa.value = item.texto || "";
 
 	const comentarioTa = h("textarea", {
 		id: "fb-comentario",
-		rows: 2,
+		rows: 3,
+		class: "fb-comentario-ta",
 		placeholder: "ex.: Já existe o comando !g-semPrefixo para isso."
 	});
 	comentarioTa.value = item.comentario || "";
 
 	const triagemTa = h("textarea", {
 		id: "fb-triagem",
-		rows: 10,
+		rows: 26,
+		class: "fb-triagem-ta",
 		placeholder:
 			"Triagem em background (LLM/Hermes): resumo, classificação, causa provável, solução pré-encaminhada e próximos passos. Edite à vontade — a equipe pode corrigir."
 	});
@@ -198,7 +242,7 @@ function buildEditor(item, { onSaved, onCancel }) {
 	const form = h(
 		"form",
 		{
-			style: "display: grid; gap: 12px;",
+			class: "fb-form",
 			onsubmit: async (ev) => {
 				ev.preventDefault();
 				errBox.textContent = "";
@@ -230,56 +274,103 @@ function buildEditor(item, { onSaved, onCancel }) {
 		},
 		h(
 			"div",
-			{ style: "display: grid; grid-template-columns: 1fr 1fr; gap: 10px;" },
-			h("label", null, h("span", { class: "label", text: "Tipo" }), tipoSel),
-			h("label", null, h("span", { class: "label", text: "Status" }), statusSel)
-		),
-		h("label", null, h("span", { class: "label", text: "Mensagem do usuário" }), textoTa),
-		item.hasMedia
-			? h(
+			{ class: "fb-cols" },
+			// Coluna esquerda: metadados, mensagem, anexo, equipe e PR.
+			h(
+				"div",
+				{ class: "fb-col" },
+				h(
 					"div",
-					null,
-					h("span", { class: "label", text: "Anexo enviado pelo usuário" }),
-					buildMediaBlock(item)
-				)
-			: null,
-		h(
-			"label",
-			null,
-			h("span", { class: "label", text: "Comentário / motivo da equipe" }),
-			comentarioTa
-		),
-		h(
-			"label",
-			null,
-			h("span", { class: "label", text: "🧠 Triagem (análise em background — editável)" }),
-			triagemTa
-		),
-		h("label", null, h("span", { class: "label", text: "Link do PR (GitHub)" }), prUrlInput),
-		h("label", null, h("span", { class: "label", text: "Título do PR" }), prTituloInput),
-		h("label", null, h("span", { class: "label", text: "Descrição do PR" }), prDescTa),
-		h(
-			"div",
-			{ style: "display: flex; flex-wrap: wrap; gap: 16px; align-items: center;" },
-			h(
-				"label",
-				{ style: "display: inline-flex; gap: 6px; align-items: center; cursor: pointer;" },
-				fetchPrChk,
-				h("span", { text: "Recarregar título/descrição do GitHub" })
+					{ class: "fb-row2" },
+					h(
+						"div",
+						{ class: "fb-field" },
+						h("span", { class: "fb-label", text: "Tipo" }),
+						tipoSel
+					),
+					h(
+						"div",
+						{ class: "fb-field" },
+						h("span", { class: "fb-label", text: "Status" }),
+						statusSel
+					)
+				),
+				h(
+					"div",
+					{ class: "fb-field" },
+					h("span", { class: "fb-label", text: "Mensagem do usuário" }),
+					textoTa
+				),
+				item.hasMedia
+					? h(
+							"div",
+							{ class: "fb-field" },
+							h("span", { class: "fb-label", text: "Anexo enviado pelo usuário" }),
+							buildMediaBlock(item)
+						)
+					: null,
+				h(
+					"div",
+					{ class: "fb-field" },
+					h("span", { class: "fb-label", text: "Comentário / motivo da equipe" }),
+					comentarioTa
+				),
+				h(
+					"div",
+					{ class: "fb-field" },
+					h("span", { class: "fb-label", text: "Link do PR (GitHub)" }),
+					prUrlInput
+				),
+				h(
+					"div",
+					{ class: "fb-field" },
+					h("span", { class: "fb-label", text: "Título do PR" }),
+					prTituloInput
+				),
+				h(
+					"div",
+					{ class: "fb-field" },
+					h("span", { class: "fb-label", text: "Descrição do PR" }),
+					prDescTa
+				),
+				h(
+					"div",
+					{ class: "fb-checks" },
+					h(
+						"label",
+						null,
+						fetchPrChk,
+						h("span", { text: "Recarregar título/descrição do GitHub" })
+					),
+					h(
+						"label",
+						null,
+						notifyChk,
+						h("span", {
+							text: item.userNotified
+								? "Notificar usuário no WhatsApp novamente"
+								: "Notificar usuário no WhatsApp ao salvar"
+						})
+					)
+				),
+				errBox,
+				h("div", { class: "fb-actions" }, saveBtn, cancelBtn)
 			),
+			// Coluna direita: triagem em largura/altura plenas (desktop-first).
 			h(
-				"label",
-				{ style: "display: inline-flex; gap: 6px; align-items: center; cursor: pointer;" },
-				notifyChk,
-				h("span", {
-					text: item.userNotified
-						? "Notificar usuário no WhatsApp novamente"
-						: "Notificar usuário no WhatsApp ao salvar"
-				})
+				"div",
+				{ class: "fb-col" },
+				h(
+					"div",
+					{ class: "fb-field" },
+					h("span", {
+						class: "fb-label",
+						text: "🧠 Triagem (análise em background — editável)"
+					}),
+					triagemTa
+				)
 			)
-		),
-		errBox,
-		h("div", { style: "display: flex; gap: 8px; flex-wrap: wrap;" }, saveBtn, cancelBtn)
+		)
 	);
 
 	const meta = [
@@ -396,28 +487,37 @@ function buildRow(item, { onRefresh }) {
 				})
 			: null,
 		item.triagem
-			? h(
-					"div",
-					{
-						style:
-							"margin-top: 2px; border-left: 3px solid var(--accent, #6366f1); padding: 6px 10px; background: rgba(127,127,127,.06); border-radius: 6px;"
-					},
-					h(
-						"div",
-						{ style: "display: flex; gap: 8px; align-items: center; margin-bottom: 4px;" },
-						pill("🧠 Triagem", "muted"),
-						h("span", {
-							class: "faint",
-							style: "font-size: .8em;",
-							text: `${item.triagem.length} chars — análise em background, editável em Editar`
-						})
-					),
-					h("div", {
-						style:
-							"white-space: pre-wrap; font-size: .9em; max-height: 220px; overflow: auto; line-height: 1.45;",
+			? (() => {
+					const txt = h("div", {
+						class: "fb-triagem-text colapsada",
 						text: item.triagem
-					})
-				)
+					});
+					const toggle = h("button", {
+						type: "button",
+						class: "btn btn-quiet",
+						text: "Ver completa",
+						onclick: () => {
+							const colapsada = txt.classList.toggle("colapsada");
+							toggle.textContent = colapsada ? "Ver completa" : "Recolher";
+						}
+					});
+					return h(
+						"div",
+						{ class: "fb-triagem-box" },
+						h(
+							"div",
+							{ class: "fb-triagem-head" },
+							pill("🧠 Triagem", "muted"),
+							h("span", {
+								class: "faint",
+								style: "font-size: .8em;",
+								text: `${item.triagem.length} chars — análise em background, editável em Editar`
+							}),
+							toggle
+						),
+						txt
+					);
+				})()
 			: null,
 		item.prUrl
 			? h(
