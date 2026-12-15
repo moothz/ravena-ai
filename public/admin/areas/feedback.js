@@ -140,6 +140,29 @@ function abrirModalNotificacao({ item, preview, onConfirm }) {
 	});
 	ta.value = preview.mensagem || "";
 
+	// A triagem é interna da equipe (o usuário não a vê). Este botão anexa ao
+	// texto editável apenas as seções úteis ao usuário (ENTENDIMENTO + SOLUÇÃO +
+	// PRÓXIMOS PASSOS); o operador corta/edita antes de enviar.
+	const triagemBtn = h("button", {
+		type: "button",
+		class: "btn btn-quiet",
+		text: item.triagem ? "Incluir triagem" : "Sem triagem",
+		disabled: item.triagem ? null : true,
+		onclick: () => {
+			if (!item.triagem) return;
+			if (ta.value.includes("Triagem da equipe:")) {
+				ta.value = ta.value.replace(/\n\n💬 Triagem da equipe:[\s\S]*$/, "").replace(/\s+$/, "");
+				triagemBtn.textContent = "Incluir triagem";
+				return;
+			}
+			const idx = item.triagem.search(/🔎\s*ENTENDIMENTO/);
+			const corpo = idx >= 0 ? item.triagem.slice(idx).trim() : item.triagem.trim();
+			ta.value = `${ta.value.replace(/\s+$/, "")}\n\n💬 Triagem da equipe:\n${corpo}`;
+			triagemBtn.textContent = "Remover triagem";
+			ta.focus();
+		}
+	});
+
 	const errBox = h("p", {
 		role: "alert",
 		style: "margin: 0; color: var(--bad, #dc2626); font-size: .85em;"
@@ -179,6 +202,16 @@ function abrirModalNotificacao({ item, preview, onConfirm }) {
 					style: "font-size: .8em;",
 					text: "Edite o texto se algo estiver estranho — o que estiver aqui é o que será enviado."
 				})
+			),
+			h(
+				"div",
+				{ style: "display: flex; gap: 8px; justify-content: flex-end; align-items: center;" },
+				h("span", {
+					class: "faint",
+					style: "font-size: .8em; margin-right: auto;",
+					text: "A triagem é interna — anexe ao texto se o usuário precisa dela."
+				}),
+				triagemBtn
 			),
 			ta,
 			errBox,
