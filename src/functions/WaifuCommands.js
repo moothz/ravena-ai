@@ -1216,8 +1216,10 @@ function getCharacterWebUrl(characterIdOrChar) {
  */
 function buildRollRankLine(char) {
 	if (!char || typeof char !== "object") return "";
-	const waifuRank = Number(char.waifuRank) || 0;
-	const mudaeRank = Number(char.rank ?? char.mudaeRank) || 0;
+	const rawWaifu = Number(char.waifuRank);
+	const rawMudae = Number(char.rank ?? char.mudaeRank);
+	const waifuRank = Number.isFinite(rawWaifu) && rawWaifu > 0 ? Math.floor(rawWaifu) : 0;
+	const mudaeRank = Number.isFinite(rawMudae) && rawMudae > 0 ? Math.floor(rawMudae) : 0;
 	if (!waifuRank && !mudaeRank) return "";
 	if (waifuRank && mudaeRank) return `> Rank #${waifuRank} (mudae #${mudaeRank})\n`;
 	if (waifuRank) return `> Rank #${waifuRank}\n`;

@@ -9,8 +9,6 @@ const { createMessage } = require("./FakeMessage");
 const WaifuCommands = require("../functions/WaifuCommands");
 const Group = require("../models/Group");
 
-const WEB_BASE = "https://waifuletes.moothz.com";
-
 async function runTests() {
 	console.log("=== Teste de rank na legenda de roll: linha '> Rank #X (mudae #Y)' no !mu-roll ===");
 
@@ -46,6 +44,11 @@ async function runTests() {
 		"Sem nenhum rank deve omitir a linha"
 	);
 	assert.strictEqual(WaifuCommands.buildRollRankLine({}), "", "Personagem sem ranks → linha vazia");
+	assert.strictEqual(
+		WaifuCommands.buildRollRankLine({ waifuRank: -5, rank: Infinity }),
+		"",
+		"Ranks negativos ou não-finitos devem ser ignorados"
+	);
 	assert.strictEqual(WaifuCommands.buildRollRankLine(null), "", "null → linha vazia");
 	assert.strictEqual(WaifuCommands.buildRollRankLine(undefined), "", "undefined → linha vazia");
 	console.log("✓ 1. buildRollRankLine cobre todos os casos (ambos, parcial, ausente).");
@@ -139,6 +142,7 @@ async function runTests() {
 		return originalPost(url, payload);
 	};
 
+	const originalBuildRollGridImage = WaifuCommands.buildRollGridImage;
 	WaifuCommands.buildRollGridImage = async () => Buffer.from("fake-grid");
 
 	try {
@@ -246,6 +250,7 @@ async function runTests() {
 		console.log("=== Todos os testes de rank na legenda de roll passaram ===");
 	} finally {
 		WaifuCommands.api.post = originalPost;
+		WaifuCommands.buildRollGridImage = originalBuildRollGridImage;
 	}
 }
 
