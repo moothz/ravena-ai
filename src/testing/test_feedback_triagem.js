@@ -286,7 +286,7 @@ async function runTests() {
 		groupTeste
 	);
 	const elapsed = Date.now() - t0;
-	assert.match(resp.content, /Bug reportado com sucesso/, "Confirmação ao usuário");
+	assert.match(resp.content, /Bug #\d+ reportado com sucesso/, "Confirmação ao usuário (com ID)");
 	assert.ok(
 		elapsed < 500,
 		`Comando respondeu em ${elapsed}ms (<500ms) com o LLM de 800ms ainda pendente`
@@ -370,9 +370,7 @@ async function runTests() {
 
 	// ------------------------------------------------- preview/notify admin
 
-	console.log(
-		"▶️ Teste 13: rotas admin notification-preview + notify (modal editável do painel)"
-	);
+	console.log("▶️ Teste 13: rotas admin notification-preview + notify (modal editável do painel)");
 	const rowNtf = await store.create({
 		tipo: "duvida",
 		userKey: "5511888880002",
@@ -382,9 +380,7 @@ async function runTests() {
 		grupoTitulo: "Batata Frita",
 		texto: "quantos zinthos e moedas e tudo eu tenho?"
 	});
-	const previewAberta = await fetch(
-		`${base}/api/admin/feedback/${rowNtf.id}/notification-preview`
-	);
+	const previewAberta = await fetch(`${base}/api/admin/feedback/${rowNtf.id}/notification-preview`);
 	const previewAbertaBody = await previewAberta.json();
 	assert.strictEqual(previewAberta.status, 200, "Preview responde 200");
 	assert.strictEqual(previewAbertaBody.notificavel, false, "Status aberta → não notificável");
@@ -397,9 +393,7 @@ async function runTests() {
 		prTitulo: "feat: consolida saldos",
 		comentario: "Veja !banco no grupo."
 	});
-	const preview = await fetch(
-		`${base}/api/admin/feedback/${rowNtf.id}/notification-preview`
-	);
+	const preview = await fetch(`${base}/api/admin/feedback/${rowNtf.id}/notification-preview`);
 	const previewBody = await preview.json();
 	assert.strictEqual(previewBody.notificavel, true, "Atendida → notificável");
 	assert.match(previewBody.mensagem, /Atendida! ✅/, "Mensagem de atendida montada");
@@ -448,11 +442,7 @@ async function runTests() {
 	assert.strictEqual(notifyOk.status, 200, "Notify com bot conectado → 200");
 	assert.strictEqual(notifyOkBody.notified, true, "notified true");
 	assert.strictEqual(enviados.length, 1, "Bot recebeu 1 mensagem");
-	assert.strictEqual(
-		enviados[0].jid,
-		"5511888880002@s.whatsapp.net",
-		"Enviou ao JID do usuário"
-	);
+	assert.strictEqual(enviados[0].jid, "5511888880002@s.whatsapp.net", "Enviou ao JID do usuário");
 	assert.strictEqual(enviados[0].text, "Texto editado pela equipe ✅", "Override enviado literal");
 	assert.strictEqual(notifyOkBody.item.userNotified, true, "userNotified marcado");
 

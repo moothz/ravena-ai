@@ -1443,7 +1443,8 @@ function setupRavenas() {
 const FEEDBACK_STATUS = {
 	aberta: { label: "Em análise", icon: "⏳" },
 	atendida: { label: "Atendida", icon: "✅" },
-	recusada: { label: "Recusada", icon: "❌" }
+	recusada: { label: "Recusada", icon: "❌" },
+	cancelada: { label: "Cancelada", icon: "🚫" }
 };
 
 function feedbackContent(data) {
@@ -1476,13 +1477,46 @@ function feedbackContent(data) {
 				})
 			);
 		}
+		// Cancelamento pelo dono: só enquanto o feedback estiver "aberta".
+		// Marca como "cancelada" no feedback.db (cancelamento suave, não apaga).
+		const acoes = h("div", { class: "fb-acoes" });
+		if (f.status === "aberta") {
+			acoes.append(
+				h("button", {
+					type: "button",
+					class: "btn btn-ghost btn-sm",
+					text: "🚫 Cancelar",
+					onClick: (ev) =>
+						confirmInline(acoes, {
+							message: `Cancelar ${tipoLabel.toLowerCase()} #${f.id}? Ela vira "Cancelada" na base.`,
+							confirmLabel: "Sim, cancelar",
+							onConfirm: () => {
+								const fn = async () => {
+									try {
+										await call("POST", `/api/hub/feedback/${f.id}/cancel`);
+										f.status = "cancelada";
+										toast(`Feedback #${f.id} cancelado.`, "ok");
+										const panel = document.getElementById("hub-tabpanel");
+										if (panel) panel.replaceChildren(...feedbackContent(data));
+									} catch (err) {
+										toast(err.message || "Não deu para cancelar.", "error");
+									}
+								};
+								const yes = acoes.querySelector(".confirm-row .btn-danger");
+								return yes ? busy(yes, "Cancelando…", fn) : fn();
+							}
+						})
+				})
+			);
+		}
 		return h(
 			"div",
 			{ class: "game-row" },
 			h("strong", {
 				text: `#${f.id} ${icone} ${tipoLabel} · ${st.icon} ${st.label}`
 			}),
-			linhas
+			linhas,
+			acoes
 		);
 	});
 	return [

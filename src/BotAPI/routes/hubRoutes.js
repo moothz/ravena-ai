@@ -127,6 +127,100 @@ function registerHubRoutes(api, { service, overview, openers, jobs, groups } = {
 	});
 
 	app.post(
+		"/api/hub/feedback/:id/cancel",
+		api.strictLimiter,
+		requireSameOriginJson,
+		requireSession,
+		async (req, res) => {
+			try {
+				const id = Number(req.params.id);
+				if (!Number.isInteger(id) || id <= 0)
+					throw new AccountError("invalid_id", "Id de feedback inválido.", 400);
+				const identities = await accounts().identities(req.account.accountId);
+				const FeedbackStore = require("../../services/FeedbackStore");
+				const result = await telemetry.withSpan(
+					"hub feedback.cancel",
+					{ attributes: { "ravena.feedback.id": id } },
+					() =>
+						FeedbackStore.getInstance().cancelByUser(
+							id,
+							identities.map((i) => i.platformId)
+						)
+				);
+				if (!result.ok) {
+					if (result.reason === "not_found" || result.reason === "forbidden")
+						throw new AccountError("not_found", "Esse feedback não existe (ou não é seu).", 404);
+					if (result.reason === "nao_aberta")
+						throw new AccountError(
+							"nao_aberta",
+							`Esse feedback já foi ${result.status === "atendida" ? "atendido" : result.status === "recusada" ? "recusado" : "resolvido"} — não dá mais para cancelar.`,
+							409
+						);
+					throw new AccountError(
+						"cancel_failed",
+						"Não deu para cancelar agora. Tente de novo.",
+						502
+					);
+				}
+				const row = result.row;
+				telemetry.setAttrs({
+					"ravena.feedback.tipo": row.tipo,
+					"app.outcome": "ok"
+				});
+				// Marca a mensagem no grupo de sugestões (se houver) e tira os botões.
+				if (row.telegram_chat_id && row.telegram_message_id && row.telegram_text) {
+					try {
+						const TelegramNotificationService = require("../../services/TelegramNotificationService");
+						const tg = TelegramNotificationService.getInstance();
+						const kind = row.media_kind;
+						const pseudoMsg =
+							kind === "image"
+								? { photo: [{}] }
+								: kind === "video"
+									? { video: [{}] }
+									: kind === "document" || kind === "audio"
+										? { document: [{}] }
+										: {};
+						const now = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+						await tg.editMessageTextOrCaption(
+							row.telegram_chat_id,
+							row.telegram_message_id,
+							pseudoMsg,
+							`${row.telegram_text}\n\n🚫 <b>Cancelada pelo usuário</b> em ${now}`,
+							{ reply_markup: { inline_keyboard: [] } }
+						);
+					} catch (tgErr) {
+						// Cancelamento já gravado; falha de edição no Telegram não derruba a resposta.
+						api.logger.warn(
+							`[hub feedback.cancel] Falha ao marcar msg #${row.telegram_message_id}: ${tgErr.message}`
+						);
+					}
+				}
+				res.setHeader("Cache-Control", "no-store");
+				return res.json({
+					feedback: {
+						id: row.id,
+						tipo: row.tipo,
+						status: row.status,
+						texto: row.texto,
+						comentario: row.comentario || null,
+						hasMedia: Boolean(row.media_file),
+						mediaKind: row.media_kind || null,
+						prUrl: row.pr_url || null,
+						prTitulo: row.pr_titulo || null,
+						prDescricao: row.pr_descricao || null,
+						criadoEm: row.criado_em,
+						resolvidaEm: row.resolvida_em
+					}
+				});
+			} catch (err) {
+				telemetry.setAttrs({ "app.outcome": "error" });
+				return fail(res, err);
+			}
+		}
+	);
+
+	app.post(
 		"/api/hub/groups/open",
 		api.strictLimiter,
 		requireSameOriginJson,

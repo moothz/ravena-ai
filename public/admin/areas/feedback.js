@@ -25,7 +25,8 @@ import {
 const STATUS_META = {
 	aberta: { label: "Em análise", tone: "warn", icon: "⏳" },
 	atendida: { label: "Atendida", tone: "ok", icon: "✅" },
-	recusada: { label: "Recusada", tone: "bad", icon: "❌" }
+	recusada: { label: "Recusada", tone: "bad", icon: "❌" },
+	cancelada: { label: "Cancelada", tone: "muted", icon: "🚫" }
 };
 
 const filter = { status: "aberta", tipo: "", q: "" };
@@ -263,7 +264,8 @@ function buildEditor(item, { onSaved, onCancel }) {
 		options: [
 			{ value: "aberta", label: "⏳ Em análise (aberta)" },
 			{ value: "atendida", label: "✅ Atendida" },
-			{ value: "recusada", label: "❌ Recusada" }
+			{ value: "recusada", label: "❌ Recusada" },
+			{ value: "cancelada", label: "🚫 Cancelada (pelo usuário)" }
 		],
 		value: item.status || "aberta"
 	});
@@ -403,10 +405,9 @@ function buildEditor(item, { onSaved, onCancel }) {
 	notifyBtn.addEventListener("click", async () => {
 		try {
 			await saveFields();
-			const preview = await api(
-				`/api/admin/feedback/${item.id}/notification-preview`,
-				{ fresh: true }
-			);
+			const preview = await api(`/api/admin/feedback/${item.id}/notification-preview`, {
+				fresh: true
+			});
 			if (!preview?.notificavel) {
 				toast(preview?.motivo || "Não é possível notificar este registro.", {
 					kind: "error"
@@ -516,6 +517,14 @@ function buildRow(item, { onRefresh }) {
 					class: "btn btn-quiet",
 					text: "⏳ Reabrir",
 					onclick: () => quickStatus("aberta")
+				})
+			: null,
+		item.status === "aberta"
+			? h("button", {
+					type: "button",
+					class: "btn btn-quiet",
+					text: "🚫 Cancelar",
+					onclick: () => quickStatus("cancelada")
 				})
 			: null,
 		delBtn
@@ -687,7 +696,8 @@ export default {
 			{ val: "", label: `Todas (${counts.total})` },
 			{ val: "aberta", label: `⏳ Abertas (${counts.aberta})` },
 			{ val: "atendida", label: `✅ Atendidas (${counts.atendida})` },
-			{ val: "recusada", label: `❌ Recusadas (${counts.recusada})` }
+			{ val: "recusada", label: `❌ Recusadas (${counts.recusada})` },
+			{ val: "cancelada", label: `🚫 Canceladas (${counts.cancelada})` }
 		].map((b) =>
 			h("button", {
 				type: "button",
