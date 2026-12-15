@@ -465,11 +465,15 @@ class FeedbackStore {
 		}
 		const now = Date.now();
 		try {
-			await this.database.dbRun(
+			const res = await this.database.dbRun(
 				DB_NAME,
-				"UPDATE feedback SET status = ?, resolvida_por = ?, resolvida_em = ?, atualizado_em = ? WHERE id = ?",
-				[STATUS.CANCELADA, "usuario", now, now, id]
+				"UPDATE feedback SET status = ?, resolvida_por = ?, resolvida_em = ?, atualizado_em = ? WHERE id = ? AND status = ?",
+				[STATUS.CANCELADA, "usuario", now, now, id, STATUS.ABERTA]
 			);
+			if (res && res.changes === 0) {
+				const latest = await this.getById(id);
+				return { ok: false, reason: "nao_aberta", status: latest ? latest.status : row.status };
+			}
 		} catch (err) {
 			this.logger.error(`[cancelByUser] Erro ao cancelar feedback #${id}: ${err.message}`);
 			return { ok: false, reason: "erro" };

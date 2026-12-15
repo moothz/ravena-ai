@@ -1486,9 +1486,9 @@ function feedbackContent(data) {
 					type: "button",
 					class: "btn btn-ghost btn-sm",
 					text: "🚫 Cancelar",
-					onClick: (ev) =>
+					onClick: () =>
 						confirmInline(acoes, {
-							message: `Cancelar ${tipoLabel.toLowerCase()} #${f.id}? Ela vira "Cancelada" na base.`,
+							message: `Cancelar ${tipoLabel.toLowerCase()} #${f.id}? O status vira "Cancelada" na base.`,
 							confirmLabel: "Sim, cancelar",
 							onConfirm: () => {
 								const fn = async () => {
