@@ -1207,6 +1207,23 @@ function getCharacterWebUrl(characterIdOrChar) {
 	return `${WAIFULETES_WEB_URL}/c/${encodeURIComponent(String(shortId).trim())}`;
 }
 
+/**
+ * Monta a linha de ranks de um personagem para legendas de roll (descrição, nunca na imagem).
+ * Formato completo: "> Rank #<waifuRank> (mudae #<mudaeRank>)".
+ * Sem ranks disponíveis retorna "" (linha omitida).
+ * @param {object} char personagem retornado pela API do Waifuletes (campos rank/waifuRank)
+ * @returns {string} linha pronta com quebra de linha final, ou "" se sem ranks
+ */
+function buildRollRankLine(char) {
+	if (!char || typeof char !== "object") return "";
+	const waifuRank = Number(char.waifuRank) || 0;
+	const mudaeRank = Number(char.rank ?? char.mudaeRank) || 0;
+	if (!waifuRank && !mudaeRank) return "";
+	if (waifuRank && mudaeRank) return `> Rank #${waifuRank} (mudae #${mudaeRank})\n`;
+	if (waifuRank) return `> Rank #${waifuRank}\n`;
+	return `> Mudae #${mudaeRank}\n`;
+}
+
 const rollTextSegmenter = new Intl.Segmenter("pt-BR", { granularity: "grapheme" });
 
 /**
@@ -2433,6 +2450,7 @@ function makeRollHandler(genderFilter) {
 					text += ` 💎 *[VIP]*`;
 				}
 				text += "\n";
+				text += buildRollRankLine(character);
 
 				if (firstRollData?.dailyMarryLimit?.limitReached) {
 					const pluralLabel =
@@ -2459,6 +2477,7 @@ function makeRollHandler(genderFilter) {
 					const shares = firstRollData.instantMarriageShares || 1;
 					const displayName = await getUserName(message);
 					let marryText = `💍 *Parabéns, ${displayName}!* Você se casou com *${character.name}*! 🎉\n`;
+					marryText += buildRollRankLine(character);
 					marryText += `⚡ *CASAMENTO INSTANTÂNEO POR COTA!* Você possuía *${shares}/4 cotas* (${shares * 25}%) e o casamento ocorreu imediatamente sem consumir cooldown!\n`;
 					marryText += `🔑 Chaves: *1/10*\n`;
 					if (firstRollData.refundedCompetitorsCount > 0) {
@@ -2808,6 +2827,8 @@ function makeRollHandler(genderFilter) {
 					characterName: char.name,
 					series: char.series,
 					rarity,
+					mudaeRank: char.rank ?? null,
+					waifuRank: char.waifuRank ?? null,
 					isMythic,
 					marriedRollRefunded: Boolean(r.marriedRollRefunded),
 					soulmateBonusRolls: Number(r.soulmateBonusRolls) || 0,
@@ -2922,6 +2943,7 @@ function makeRollHandler(genderFilter) {
 					const normRarity = String(s.rarity).toUpperCase();
 					const emojiRarity = RARITY_EMOJI[normRarity] || "⚪";
 					text += `${emojiNum} ${emojiRarity} ${truncateRollText(s.characterName, 20)} — ${truncateRollText(s.series || "", 20)} (🎉 Casado com você sem cooldown!)\n`;
+					text += buildRollRankLine(s);
 					if (normRarity === "LEGENDARY") {
 						notifySpecialMarriage(
 							bot,
@@ -2956,6 +2978,7 @@ function makeRollHandler(genderFilter) {
 					const emojiRarity = RARITY_EMOJI[normRarity] || "⚪";
 					if (s.isMythic) {
 						text += `${emojiNum} ${emojiRarity} ${truncateRollText(s.characterName, 20)} — ${truncateRollText(s.series || "", 20)} (🔮 Criação Mítica — Vínculo Sagrado)\n`;
+						text += buildRollRankLine(s);
 					} else {
 						const keysCount = s.keyProgress?.currentKeys || 1;
 						const isSoulmateNow = s.keyProgress?.becameSoulmateNow;
@@ -2965,6 +2988,7 @@ function makeRollHandler(genderFilter) {
 								? ` (💖 Soulmate • +${s.soulmateBonusRolls} rolls)`
 								: ` (🔑 Chaves: ${keysCount}/10)`;
 						text += `${emojiNum} ${emojiRarity} ${truncateRollText(s.characterName, 20)} — ${truncateRollText(s.series || "", 20)}${soulmateTag}\n`;
+						text += buildRollRankLine(s);
 						if (isSoulmateNow) {
 							notifySoulmateAchievement(
 								bot,
@@ -2999,6 +3023,7 @@ function makeRollHandler(genderFilter) {
 							: 0;
 					const exclTag = exclSecs > 0 ? ` (${exclSecs}s 🔐)` : "";
 					text += `${emojiNum} ${emojiRarity} ${truncateRollText(s.characterName, 20)} — ${truncateRollText(s.series || "", 20)}${exclTag}\n`;
+					text += buildRollRankLine(s);
 					const wishSlotWebUrl = getCharacterWebUrl(s.numericId || s.characterId);
 					if (wishSlotWebUrl) {
 						text += `> ${wishSlotWebUrl}\n`;
@@ -3019,6 +3044,7 @@ function makeRollHandler(genderFilter) {
 							: 0;
 					const exclTag = exclSecs > 0 ? ` (${exclSecs}s 🔐)` : "";
 					text += `${emojiNum} ${emojiRarity} ${truncateRollText(s.characterName, 20)} — ${truncateRollText(s.series || "", 20)}${exclTag}\n`;
+					text += buildRollRankLine(s);
 					const singleSlotWebUrl = getCharacterWebUrl(s.numericId || s.characterId);
 					if (singleSlotWebUrl) {
 						text += `> ${singleSlotWebUrl}\n`;
@@ -3041,6 +3067,7 @@ function makeRollHandler(genderFilter) {
 					const mythicTag = s.isMythic ? " 🔮 [Mítico]" : "";
 					const refundTag = s.marriedRollRefunded ? " 🎟️ [Refund]" : "";
 					text += `${emojiNum} ${emojiRarity} ${truncateRollText(s.characterName, 20)} — ${truncateRollText(s.series || "", 20)}${ownerInfo}${mythicTag}${refundTag}\n`;
+					text += buildRollRankLine(s);
 				});
 				text += "\n";
 			}
@@ -12432,6 +12459,7 @@ module.exports = {
 	isUserActiveInGroup,
 	escapeXml,
 	getCharacterWebUrl,
+	buildRollRankLine,
 	truncateRollText,
 	resolveWaifuImageUrl,
 	generateSingleRollPlaceholderBuffer,
