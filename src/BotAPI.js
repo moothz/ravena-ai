@@ -734,8 +734,9 @@ class BotAPI {
 	 * @param {string} message - Mensagem da doação
 	 * @param {number} [donationTotal=0] - Total acumulado de doações
 	 * @param {Object} [existingDonor=null] - Registro do doador
+	 * @param {Object} [bonusResult=null] - Resultado de awardDonorBonuses (anuncia cosméticos de doação)
 	 */
-	async notifyGroupsAboutDonation(name, amount, message, donationTotal = 0, existingDonor = null) {
+	async notifyGroupsAboutDonation(name, amount, message, donationTotal = 0, existingDonor = null, bonusResult = null) {
 		try {
 			const ignorar = isPrivateDonationMessage(message);
 
@@ -750,6 +751,10 @@ class BotAPI {
 				`Compartilho aqui com todos sua mensagem:\n` +
 				`💬 ${message}\n\n${totalMsg}` +
 				`\`\`\`!doar ou !donate pra conhecer os outros apoiadores e doar também\`\`\``;
+
+			if (bonusResult && bonusResult.cosmeticsSummary) {
+				donationMsg += `\n\n${bonusResult.cosmeticsSummary} entregues no inventário de ${name} no Waifuletes!`;
+			}
 
 			const donor = existingDonor || (await this.database.getDonorByName(name));
 			const cleanNum = donor && donor.numero ? String(donor.numero).replace(/\D/g, "") : "";

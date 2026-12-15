@@ -54,10 +54,11 @@ function registerWebhooksRoutes(api) {
 			const donationTotal = await api.database.addDonation(nome, valor, undefined, msg);
 
 			let donor = null;
+			let bonusResult = null;
 			try {
 				donor = await api.database.getDonorByName(nome);
 				if (donor && donor.numero) {
-					const bonusResult = await DonorBonusService.awardDonorBonuses(
+					bonusResult = await DonorBonusService.awardDonorBonuses(
 						donor,
 						donationTotal,
 						donor.bonusesProcessedAmount || 0
@@ -75,7 +76,14 @@ function registerWebhooksRoutes(api) {
 				api.logger.error("[donate_tipa] Erro ao processar bônus do doador:", bonusError);
 			}
 
-			await api.notifyGroupsAboutDonation(nome, valor, msg, donationTotal, donor);
+			await api.notifyGroupsAboutDonation(
+				nome,
+				valor,
+				msg,
+				donationTotal,
+				donor,
+				bonusResult
+			);
 			res.send("ok");
 		} catch (error) {
 			api.logger.error("Erro ao processar webhook de doação:", error);

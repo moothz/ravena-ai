@@ -31,6 +31,7 @@ const DonationMapper = {
 		const runasProcessed = extra.runasProcessedAmount ?? extra.zinthosProcessedAmount ?? 0;
 		const rollsProcessed = extra.rollsProcessedAmount ?? 0;
 		const dailyMarryProcessed = extra.dailyMarryProcessedAmount ?? 0;
+		const cosmeticsProcessed = extra.cosmeticsProcessedAmount ?? 0;
 
 		return {
 			...extra,
@@ -43,7 +44,8 @@ const DonationMapper = {
 			runasProcessedAmount: runasProcessed,
 			zinthosProcessedAmount: runasProcessed,
 			rollsProcessedAmount: rollsProcessed,
-			dailyMarryProcessedAmount: dailyMarryProcessed
+			dailyMarryProcessedAmount: dailyMarryProcessed,
+			cosmeticsProcessedAmount: cosmeticsProcessed
 		};
 	},
 

@@ -753,6 +753,14 @@ class Database {
 		this.triggerBackupStart();
 		return this.coreRepo.updateDonorDailyMarryProcessed(name, amount);
 	}
+	async updateDonorCosmeticsProcessed(name, amount) {
+		if (this.testMode) {
+			this.logger.debug("[TestMode] updateDonorCosmeticsProcessed() bloqueado");
+			return true;
+		}
+		this.triggerBackupStart();
+		return this.coreRepo.updateDonorCosmeticsProcessed(name, amount);
+	}
 	async updateDonationAmount(name, amount) {
 		if (this.testMode) {
 			this.logger.debug("[TestMode] updateDonationAmount() bloqueado");

@@ -4,6 +4,7 @@ const Database = require("../utils/Database");
 const Command = require("../models/Command");
 const ReturnMessage = require("../models/ReturnMessage");
 const DonorBonusService = require("../services/DonorBonusService");
+const DonationCosmeticsService = require("../services/DonationCosmeticsService");
 const fs = require("fs").promises;
 
 const logger = new Logger("donation-commands");
@@ -319,6 +320,36 @@ async function showDonationPerks(bot, message, args, group) {
 		msg += `• *🔮 Personagens Míticos:* 1 slot mítico a cada R$ 50 doados para forjar seu personagem lendário exclusivo e eternamente casado no painel web!\n`;
 		msg += `• *!mu-chances exclusivo:* Mostra suas probabilidades personalizadas ativas.\n\n`;
 
+		// Estética de Doador — gerada das constantes do DonationCosmeticsService
+		// (fonte única das regras: marcos de background + pools de borda).
+		const bgThresholds = DonationCosmeticsService.BACKGROUND_THRESHOLDS;
+		const bgChunks = [];
+		for (let i = 0; i < bgThresholds.length; i += 4) {
+			bgChunks.push(
+				bgThresholds
+					.slice(i, i + 4)
+					.map((t) => `R$ ${t.min} *${t.name}*`)
+					.join(" · ")
+			);
+		}
+		const borderTierLines = [1, 2, 3]
+			.map(
+				(t) =>
+					`  • Nv. ${t}: ${DonationCosmeticsService.BORDER_POOLS[t]
+						.map((p) => p.name)
+						.join(", ")}`
+			)
+			.join("\n");
+		msg += `🎨 *Estética de Doador (Waifuletes):*\n`;
+		msg += `• *Backgrounds* — 1 item por marco atingido no seu total doado _(limite de 1 por pessoa)_:\n`;
+		msg += bgChunks.map((c) => `  ${c}`).join("\n") + "\n";
+		msg += `• *Bordas* — *1 borda por R$ 5 doados* no seu total, sorteada pela faixa do total após cada doação:\n`;
+		msg += `  • Até R$ 50: 100% Nv. 1\n`;
+		msg += `  • R$ 55 a R$ 100: 80% Nv. 2, 20% Nv. 1\n`;
+		msg += `  • R$ 105 ou mais: 70% Nv. 3, 15% Nv. 2, 15% Nv. 1\n`;
+		msg += `${borderTierLines}\n`;
+		msg += `  _Bordas empilham (a mesma pode repetir); equipe até 1 por personagem no painel web._\n\n`;
+
 		msg += `🩺 *Jogo do Pinto:*\n`;
 		msg += `• *+1% de tamanho* em todos os atributos a cada R$ 1 doado _(respeitando os limites máximos)_.\n\n`;
 
@@ -339,6 +370,11 @@ async function showDonationPerks(bot, message, args, group) {
 			const bonuses = DonorBonusService.calculateBonuses(totalAmount);
 			const extraRolls = bonuses.waifu.extraMaxRolls || 0;
 			const totalMaxRolls = 9 + extraRolls;
+			const ownedCosmetics = donor.numero
+				? await DonationCosmeticsService.listDonationItemsOwned(
+						String(donor.numero).replace(/\D/g, "")
+					)
+				: null;
 
 			msg += `💖 *Você é um apoiador! Agradeço de coração sua ajuda e por acreditar no projeto.*\n\n`;
 			msg += `📊 *Seus Benefícios Acumulados (Total doado: R$ ${totalAmount.toFixed(2)}):*\n\n`;
@@ -387,6 +423,26 @@ async function showDonationPerks(bot, message, args, group) {
 				msg += `  • 🔮 *${bonuses.waifu.mythicSlots}* slot(s) de Personagens Míticos desbloqueado(s) para forjar no painel web (\`!mu-adm\`)!\n`;
 			} else {
 				msg += `  • 🔮 Slots Míticos: _Desbloqueados a cada R$ 50 acumulados no total!_\n`;
+			}
+
+			if (ownedCosmetics && ownedCosmetics.length > 0) {
+				const bgOwned = ownedCosmetics.filter((o) => o.itemId.startsWith("bg_don_"));
+				const bordersOwned = ownedCosmetics.filter((o) =>
+					o.itemId.startsWith("border_don_")
+				);
+				msg += `\n🎨 *Sua Estética de Doador no Waifuletes:*\n`;
+				if (bgOwned.length > 0) {
+					msg += `  • 🖼️ Backgrounds: ${bgOwned.map((o) => o.name).join(", ")}.\n`;
+				}
+				if (bordersOwned.length > 0) {
+					msg += `  • 🔲 Bordas: ${bordersOwned
+						.map(
+							(o) =>
+								`${o.quantity}x ${o.name}${o.tier ? ` (Nv. ${o.tier})` : ""}`
+						)
+						.join(", ")}.\n`;
+				}
+				msg += `  _Equipe backgrounds e bordas no painel web do Waifuletes!_\n`;
 			}
 
 			msg += `\n🩺 *Bônus no !pinto:* +${bonuses.pinto.bonusPercent}% de potencial estético!\n`;
@@ -492,7 +548,7 @@ const helper = {
 	about: "Informações sobre doações, apoio financeiro e vantagens exclusivas para apoiadores",
 	implementation:
 		"Exibe opções de apoio (Pix, QR Code, Tipa.ai) e calcula vantagens nos jogos (Pesca, Slots, Waifus, Pinto, Fazenda)",
-	tags: "doar,doacao,pix,ajuda,apoiar,crowdfunding,vantagens,bonus,fazenda,jardim",
+	tags: "doar,doacao,pix,ajuda,apoiar,crowdfunding,vantagens,bonus,fazenda,jardim,bordas,backgrounds,cosmeticos,estetica",
 	cmds: [
 		{
 			cmd: "!doar",

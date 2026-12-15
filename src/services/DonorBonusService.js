@@ -5,6 +5,7 @@ const FishingGame = require("../functions/FishingGame");
 const SlotsGame = require("../functions/SlotsGame");
 const ShadowGardenBonusService = require("./ShadowGardenBonusService");
 const ShadowGardenClient = require("./ShadowGardenClient");
+const DonationCosmeticsService = require("./DonationCosmeticsService");
 
 const logger = new Logger("donor-bonus-service");
 const database = Database.getInstance();
@@ -486,13 +487,42 @@ async function awardDonorBonuses(
 		delta.deltaDailyMarryBlocks = deltaDailyMarryBlocks;
 		delta.renewClaimCooldowns = delta.deltaAmount >= 20;
 
+		// Cosméticos de doação no Waifuletes (backgrounds por marco + 1 borda por
+		// R$ 5). O replay do histórico sorteia cada bloco pela faixa do total no
+		// momento em que foi atingido; sem histórico, tudo pela faixa do total atual.
+		const previousCosmeticsAmount =
+			donor.cosmeticsProcessedAmount !== undefined && donor.cosmeticsProcessedAmount !== null
+				? Number(donor.cosmeticsProcessedAmount) || 0
+				: 0;
+		const cosmeticsEvents = Array.isArray(donor.historico)
+			? donor.historico
+					.slice()
+					.sort((a, b) => (a.ts || 0) - (b.ts || 0))
+					.reduce((acc, h) => {
+						const prevCum = acc.length ? acc[acc.length - 1] : 0;
+						acc.push(prevCum + (Number(h.valor) || 0));
+						return acc;
+					}, [])
+			: [];
+		const cosmeticsPlan = DonationCosmeticsService.planCosmetics(
+			previousCosmeticsAmount,
+			totalAmount,
+			cosmeticsEvents
+		);
+		const hasCosmetics =
+			cosmeticsPlan.backgrounds.length > 0 || cosmeticsPlan.borders.length > 0;
+		const cosmeticsSummary = hasCosmetics
+			? DonationCosmeticsService.formatCosmeticsSummary(cosmeticsPlan)
+			: "";
+
 		if (
 			delta.deltaAmount <= 0 &&
 			deltaRunas <= 0 &&
 			(delta.deltaMythicSlots || 0) <= 0 &&
 			deltaBonusRolls <= 0 &&
 			!delta.renewClaimCooldowns &&
-			deltaDailyMarryBlocks <= 0
+			deltaDailyMarryBlocks <= 0 &&
+			!hasCosmetics
 		) {
 			return {
 				success: true,
@@ -644,6 +674,30 @@ async function awardDonorBonuses(
 				}
 			}
 
+			// 6.4. Concede cosméticos de doação no Waifuletes (backgrounds + bordas)
+			if (hasCosmetics) {
+				try {
+					const cosmeticsResult = await DonationCosmeticsService.grantDonationCosmetics({
+						cleanNumber,
+						donorName: donor.nome,
+						plan: cosmeticsPlan,
+						source: "donation_reward",
+						totalAmount
+					});
+					if (cosmeticsResult.success) {
+						await database.updateDonorCosmeticsProcessed(donor.nome, totalAmount);
+					} else {
+						logger.warn(
+							`[DonorBonusService] Cosméticos de doação concedidos parcialmente para ${donor.nome}: ${JSON.stringify(cosmeticsResult.errors)}`
+						);
+					}
+				} catch (cErr) {
+					logger.warn(
+						`[DonorBonusService] Falha ao conceder cosméticos de doação para ${cleanNumber}: ${cErr.message}`
+					);
+				}
+			}
+
 			// 7. Atualiza o valor processado no banco de doações (pesca e slots)
 			if (delta.deltaAmount > 0) {
 				await database.updateDonorBonusProcessed(donor.nome, totalAmount);
@@ -672,17 +726,29 @@ async function awardDonorBonuses(
 					fLog.push(`+${delta.deltaFazenda.decors.length} decors`);
 				if (fLog.length > 0) logDetails += `, fazenda: [${fLog.join(", ")}]`;
 			}
+			if (hasCosmetics) {
+				logDetails += `, +${cosmeticsPlan.backgrounds.length} backgrounds, +${cosmeticsPlan.borders.length} bordas waifuletes`;
+			}
 
 			logger.info(
 				`[DonorBonusService] Bônus concedidos com sucesso para ${donor.nome} (${cleanNumber}): ${logDetails}.`
 			);
 		} else {
+			let dryLog = `+${delta.deltaBaits} iscas, +${delta.deltaCoins} moedas, +${deltaRunas} Runas, +${chosenItems.length} itens.`;
+			if (hasCosmetics) {
+				dryLog += ` +${cosmeticsPlan.backgrounds.length} backgrounds, +${cosmeticsPlan.borders.length} bordas waifuletes.`;
+			}
 			logger.info(
-				`[DonorBonusService] [DRY-RUN] Simulação de bônus para ${donor.nome} (${cleanNumber}): +${delta.deltaBaits} iscas, +${delta.deltaCoins} moedas, +${deltaRunas} Runas, +${chosenItems.length} itens.`
+				`[DonorBonusService] [DRY-RUN] Simulação de bônus para ${donor.nome} (${cleanNumber}): ${dryLog}`
 			);
 		}
 
-		const bonusMsg = formatBonusMessage({ success: true, delta, chosenItems });
+		const bonusMsg = formatBonusMessage({
+			success: true,
+			delta,
+			chosenItems,
+			cosmeticsSummary
+		});
 
 		return {
 			success: true,
@@ -693,6 +759,13 @@ async function awardDonorBonuses(
 			previousAmount,
 			delta,
 			chosenItems,
+			cosmetics: hasCosmetics
+				? {
+						backgrounds: cosmeticsPlan.backgrounds,
+						borders: cosmeticsPlan.borders
+					}
+				: null,
+			cosmeticsSummary,
 			bonusMsg
 		};
 	} catch (error) {
@@ -716,7 +789,8 @@ function formatBonusMessage(bonusRes) {
 			(bonusRes.delta.deltaMythicSlots || 0) <= 0 &&
 			(bonusRes.delta.deltaBonusRolls || 0) <= 0 &&
 			!bonusRes.delta.renewClaimCooldowns &&
-			(bonusRes.delta.deltaDailyMarryBlocks || 0) <= 0)
+			(bonusRes.delta.deltaDailyMarryBlocks || 0) <= 0 &&
+			!bonusRes.cosmeticsSummary)
 	) {
 		return "";
 	}
@@ -795,6 +869,11 @@ function formatBonusMessage(bonusRes) {
 	if (delta.deltaDailyMarryBlocks > 0) {
 		const b = delta.deltaDailyMarryBlocks;
 		msg += `\n💍 *Limite Diário de Casamento:* -${b} lendário, -${b} épico, -${b * 5} raros, -${b * 10} incomuns, -${b * 15} comuns liberados no seu limite diário!`;
+	}
+
+	// Cosméticos de Doação (Waifuletes — backgrounds + bordas)
+	if (bonusRes.cosmeticsSummary) {
+		msg += `\n${bonusRes.cosmeticsSummary}`;
 	}
 
 	return msg;
