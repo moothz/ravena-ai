@@ -19,6 +19,10 @@ const database = Database.getInstance();
 const videoCacheManager = new VideoCacheManager(youtubedl, database.databasePath);
 
 // === Rotação de cliente yt-dlp para evitar rate limit ===
+// O experimento SABR-only do YouTube (yt-dlp#12482) quebrou os clients fixos
+// (ios/android/mweb): eles devolvem só storyboards e o formato pedido falha com
+// "Requested format is not available". O client default é o que funciona, então
+// cada download recomeça nele e a rotação só avança em erro recuperável.
 const YT_CLIENTS = ["default", "ios", "android", "mweb"];
 let currentClientIndex = 0;
 
@@ -31,44 +35,103 @@ function advanceClient() {
 	const prev = YT_CLIENTS[currentClientIndex];
 	currentClientIndex = (currentClientIndex + 1) % YT_CLIENTS.length;
 	logger.warn(
-		`[clientRotation] Rate limit no cliente '${prev}', tentando '${YT_CLIENTS[currentClientIndex]}'`
+		`[clientRotation] Erro recuperável no cliente '${prev}', tentando '${YT_CLIENTS[currentClientIndex]}'`
 	);
 }
 
-function isRateLimitError(error) {
-	const msg = (error?.message || error?.stderr || String(error)).toLowerCase();
+function errorText(error) {
+	return String(error?.message || error?.stderr || error || "").toLowerCase();
+}
+
+function isAgeGateError(error) {
+	const msg = errorText(error);
+	return (
+		msg.includes("sign in to confirm your age") ||
+		msg.includes("age-restricted") ||
+		msg.includes("age restricted")
+	);
+}
+
+function isRetryableDownloadError(error) {
+	const msg = errorText(error);
 	return (
 		msg.includes("429") ||
 		msg.includes("too many requests") ||
 		msg.includes("sign in to confirm") ||
-		msg.includes("403")
+		msg.includes("403") ||
+		msg.includes("requested format is not available") ||
+		msg.includes("only images are available") ||
+		msg.includes("sabr")
 	);
 }
 
-async function downloadWithRetry(urlSafe, baseOptions, type = "video") {
-	let lastError;
-	for (let attempt = 0; attempt < YT_CLIENTS.length; attempt++) {
-		const clientName = YT_CLIENTS[currentClientIndex];
-		const options = { ...baseOptions, ...getCurrentClientArgs() };
-		try {
-			logger.info(
-				`[clientRotation] Download com cliente '${clientName}' (tentativa ${attempt + 1}/${YT_CLIENTS.length})`
+async function downloadWithRetry(
+	urlSafe,
+	baseOptions,
+	type = "video",
+	downloader = videoCacheManager
+) {
+	// Recomeça sempre no client default: com o índice global travado num client
+	// fixo quebrado pelo SABR, o download falhava na tentativa 1 sem girar (#241).
+	currentClientIndex = 0;
+	return telemetry.withSpan(
+		"youtube download",
+		{ attributes: { "ravena.youtube.download.type": type } },
+		async (span) => {
+			let lastError;
+			for (let attempt = 0; attempt < YT_CLIENTS.length; attempt++) {
+				const clientName = YT_CLIENTS[currentClientIndex];
+				const options = { ...baseOptions, ...getCurrentClientArgs() };
+				telemetry.setAttrs(
+					{
+						"ravena.youtube.download.attempt": attempt + 1,
+						"ravena.youtube.download.client": clientName
+					},
+					span
+				);
+				try {
+					logger.info(
+						`[clientRotation] Download com cliente '${clientName}' (tentativa ${attempt + 1}/${YT_CLIENTS.length})`
+					);
+					const output =
+						type === "audio"
+							? await downloader.downloadMusicWithCache(urlSafe, options)
+							: await downloader.downloadVideoWithCache(urlSafe, options);
+					telemetry.setAttrs(
+						{
+							"ravena.youtube.download.attempts": attempt + 1,
+							"app.outcome": "ok"
+						},
+						span
+					);
+					return output;
+				} catch (err) {
+					if (isAgeGateError(err)) {
+						// Restrição de idade: trocar de client não resolve; falha na hora.
+						telemetry.setAttrs(
+							{ "app.outcome": "rejected", "app.reject.reason": "age_restricted" },
+							span
+						);
+						throw err;
+					}
+					if (isRetryableDownloadError(err)) {
+						advanceClient();
+						lastError = err;
+					} else {
+						throw err;
+					}
+				}
+			}
+			telemetry.setAttrs(
+				{
+					"ravena.youtube.download.attempts": YT_CLIENTS.length,
+					"app.outcome": "error"
+				},
+				span
 			);
-			if (type === "audio") {
-				return await videoCacheManager.downloadMusicWithCache(urlSafe, options);
-			} else {
-				return await videoCacheManager.downloadVideoWithCache(urlSafe, options);
-			}
-		} catch (err) {
-			if (isRateLimitError(err)) {
-				advanceClient();
-				lastError = err;
-			} else {
-				throw err;
-			}
+			throw lastError;
 		}
-	}
-	throw lastError;
+	);
 }
 
 //logger.info('Módulo YoutubeDownloader carregado');
@@ -380,9 +443,8 @@ async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, cal
 						remuxVideo: "mp4",
 						audioFormat: "aac",
 						ffmpegLocation: process.env.FFMPEG_PATH,
-						...(process.env.YT_USE_COOKIES === "true"
-							? { cookies: path.join(database.databasePath, "www.youtube.com_cookies.txt") }
-							: {}),
+						// Sem cookies no download da mídia (a sessão cookie toma 403 no
+						// CDN; ver comentário no download de áudio e issue #241).
 						jsRuntimes: "node"
 					})
 						.then((output) => {
@@ -403,7 +465,17 @@ async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, cal
 							callback(null, resultado);
 						})
 						.catch((error) => {
-							callback(error, null);
+							logger.error("Erro ao baixar vídeo do YouTube:", error);
+							if (isAgeGateError(error)) {
+								callback(
+									new Error(
+										`Esse vídeo tem restrição de idade (+18) e o YouTube exige login para tocar 😕`
+									),
+									null
+								);
+								return;
+							}
+							callback(new Error(`Não consegui baixar este vídeo 😭`), null);
 						});
 				}
 			})
@@ -461,9 +533,9 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 					extractAudio: true,
 					audioFormat: "mp3",
 					ffmpegLocation: process.env.FFMPEG_PATH,
-					...(process.env.YT_USE_COOKIES === "true"
-						? { cookies: path.join(database.databasePath, "www.youtube.com_cookies.txt") }
-						: {}),
+					// Sem cookies no download da mídia: a sessão cookie toma 403 no
+					// CDN (reproduzido 4/4 em 16/12) e o client default sem cookies
+					// baixa normal. Cookies seguem valendo para a busca de informações.
 					jsRuntimes: "node"
 				};
 
@@ -492,6 +564,15 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 					})
 					.catch((error) => {
 						logger.error("Erro ao baixar áudio do YouTube:", error);
+						if (isAgeGateError(error)) {
+							callback(
+								new Error(
+									`Esse vídeo tem restrição de idade (+18) e o YouTube exige login para tocar 😕`
+								),
+								null
+							);
+							return;
+						}
 						callback(new Error(`Não consegui baixar este áudio 😭`), null);
 					});
 			})
@@ -1040,5 +1121,14 @@ module.exports = {
 	extractYoutubeVideoId,
 	searchYoutubeVideo,
 	extractURLFromString,
-	searchLyrics
+	searchLyrics,
+	__testables: {
+		downloadWithRetry,
+		isRetryableDownloadError,
+		isAgeGateError,
+		getClientIndex: () => currentClientIndex,
+		setClientIndex: (i) => {
+			currentClientIndex = i % YT_CLIENTS.length;
+		}
+	}
 };
