@@ -119,6 +119,15 @@ const GroupMapper = {
 			admins: parse(row.admins, parse(row.json_data, {}).admins || []),
 			removidoAmigavel: !!parse(row.json_data, {}).removidoAmigavel,
 			saidaAmigavel: parse(row.json_data, {}).saidaAmigavel ?? null,
+			greetingAccumulation: (() => {
+				const parsed = parse(row.json_data, {}).greetingAccumulation;
+				const intervalMinutes = Number(parsed && parsed.intervalMinutes);
+				return {
+					enabled: Boolean(parsed && parsed.enabled),
+					intervalMinutes: intervalMinutes > 0 ? intervalMinutes : 30
+				};
+			})(),
+			greetingAccumulationState: parse(row.json_data, {}).greetingAccumulationState ?? {},
 			createdAt: row.created_at ?? Date.now(),
 			updatedAt: row.updated_at ?? Date.now()
 		};

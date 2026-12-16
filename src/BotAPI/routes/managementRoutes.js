@@ -709,6 +709,14 @@ function registerManagementRoutes(api) {
 				api.eventHandler.loadGroups();
 			}
 
+			if (
+				changes.greetingAccumulation !== undefined &&
+				api.eventHandler &&
+				typeof api.eventHandler.handleGreetingAccumulationConfigChange === "function"
+			) {
+				api.eventHandler.handleGreetingAccumulationConfigChange(groupData);
+			}
+
 			if (changes.webhooks !== undefined && typeof api.reloadWebhooks === "function") {
 				await api.reloadWebhooks();
 			}
