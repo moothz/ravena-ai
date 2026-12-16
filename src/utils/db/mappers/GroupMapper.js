@@ -32,6 +32,11 @@ const GroupMapper = {
 		};
 
 		const botsInGroup = parse(row.bots_in_group, []);
+		const rawJsonData = parse(row.json_data, {});
+		const jsonData =
+			rawJsonData && typeof rawJsonData === "object" && !Array.isArray(rawJsonData)
+				? rawJsonData
+				: {};
 
 		return {
 			id: row.id,
@@ -111,14 +116,29 @@ const GroupMapper = {
 			dinamicPersonality:
 				row.dinamic_personality !== undefined && row.dinamic_personality !== null
 					? Boolean(row.dinamic_personality)
-					: (parse(row.json_data, {}).dinamicPersonality ?? true),
+					: (jsonData.dinamicPersonality ?? true),
 			banirSpammers: !!row.banir_spammers,
 			spammerWhitelist: parse(row.spammer_whitelist, []),
-			bannedUsers: parse(row.banned_users, parse(row.json_data, {}).bannedUsers || []),
-			members: parse(row.members, parse(row.json_data, {}).members || []),
-			admins: parse(row.admins, parse(row.json_data, {}).admins || []),
-			removidoAmigavel: !!parse(row.json_data, {}).removidoAmigavel,
-			saidaAmigavel: parse(row.json_data, {}).saidaAmigavel ?? null,
+			bannedUsers: parse(row.banned_users, jsonData.bannedUsers || []),
+			members: parse(row.members, jsonData.members || []),
+			admins: parse(row.admins, jsonData.admins || []),
+			removidoAmigavel: !!jsonData.removidoAmigavel,
+			saidaAmigavel: jsonData.saidaAmigavel ?? null,
+			greetingAccumulation: (() => {
+				const parsed = jsonData.greetingAccumulation;
+				const intervalMinutes = Number(parsed && parsed.intervalMinutes);
+				return {
+					enabled: Boolean(parsed && parsed.enabled),
+					intervalMinutes:
+						Number.isFinite(intervalMinutes) && intervalMinutes > 0 ? intervalMinutes : 30
+				};
+			})(),
+			greetingAccumulationState:
+				jsonData.greetingAccumulationState &&
+				typeof jsonData.greetingAccumulationState === "object" &&
+				!Array.isArray(jsonData.greetingAccumulationState)
+					? jsonData.greetingAccumulationState
+					: {},
 			createdAt: row.created_at ?? Date.now(),
 			updatedAt: row.updated_at ?? Date.now()
 		};

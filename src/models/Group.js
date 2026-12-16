@@ -55,6 +55,12 @@ class Group {
 			enabled: false,
 			intervalMinutes: 30
 		};
+		this.greetingAccumulationState =
+			data.greetingAccumulationState &&
+			typeof data.greetingAccumulationState === "object" &&
+			!Array.isArray(data.greetingAccumulationState)
+				? data.greetingAccumulationState
+				: {};
 
 		// Interacoes Auto
 		this.interact = data.interact ?? {
@@ -129,6 +135,7 @@ class Group {
 			greetings: this.greetings,
 			farewells: this.farewells,
 			greetingAccumulation: this.greetingAccumulation,
+			greetingAccumulationState: this.greetingAccumulationState,
 			interact: this.interact,
 			autoTranslateTo: this.autoTranslateTo,
 			autoStt: this.autoStt,
