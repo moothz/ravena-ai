@@ -24,23 +24,14 @@ const videoCacheManager = new VideoCacheManager(youtubedl, database.databasePath
 // "Requested format is not available". O client default é o que funciona, então
 // cada download recomeça nele e a rotação só avança em erro recuperável.
 const YT_CLIENTS = ["default", "ios", "android", "mweb"];
-let currentClientIndex = 0;
 
-function getCurrentClientArgs() {
-	const client = YT_CLIENTS[currentClientIndex];
+function getClientArgs(client) {
 	return client === "default" ? {} : { extractorArgs: `youtube:player_client=${client}` };
 }
 
-function advanceClient() {
-	const prev = YT_CLIENTS[currentClientIndex];
-	currentClientIndex = (currentClientIndex + 1) % YT_CLIENTS.length;
-	logger.warn(
-		`[clientRotation] Erro recuperável no cliente '${prev}', tentando '${YT_CLIENTS[currentClientIndex]}'`
-	);
-}
-
 function errorText(error) {
-	return String(error?.message || error?.stderr || error || "").toLowerCase();
+	const parts = [error?.message, error?.stderr].filter(Boolean);
+	return (parts.length > 0 ? parts.join("\n") : String(error || "")).toLowerCase();
 }
 
 function isAgeGateError(error) {
@@ -71,17 +62,17 @@ async function downloadWithRetry(
 	type = "video",
 	downloader = videoCacheManager
 ) {
-	// Recomeça sempre no client default: com o índice global travado num client
-	// fixo quebrado pelo SABR, o download falhava na tentativa 1 sem girar (#241).
-	currentClientIndex = 0;
+	// Cada download percorre YT_CLIENTS a partir de "default" com índice local,
+	// evitando deadlock em client fixo quebrado pelo SABR e race condition entre
+	// downloads concorrentes.
 	return telemetry.withSpan(
 		"youtube download",
 		{ attributes: { "ravena.youtube.download.type": type } },
 		async (span) => {
 			let lastError;
 			for (let attempt = 0; attempt < YT_CLIENTS.length; attempt++) {
-				const clientName = YT_CLIENTS[currentClientIndex];
-				const options = { ...baseOptions, ...getCurrentClientArgs() };
+				const clientName = YT_CLIENTS[attempt];
+				const options = { ...baseOptions, ...getClientArgs(clientName) };
 				telemetry.setAttrs(
 					{
 						"ravena.youtube.download.attempt": attempt + 1,
@@ -109,15 +100,31 @@ async function downloadWithRetry(
 					if (isAgeGateError(err)) {
 						// Restrição de idade: trocar de client não resolve; falha na hora.
 						telemetry.setAttrs(
-							{ "app.outcome": "rejected", "app.reject.reason": "age_restricted" },
+							{
+								"ravena.youtube.download.attempts": attempt + 1,
+								"app.outcome": "rejected",
+								"app.reject.reason": "age_restricted"
+							},
 							span
 						);
 						throw err;
 					}
 					if (isRetryableDownloadError(err)) {
-						advanceClient();
 						lastError = err;
+						const nextClient = YT_CLIENTS[attempt + 1];
+						if (nextClient) {
+							logger.warn(
+								`[clientRotation] Erro recuperável no cliente '${clientName}', tentando '${nextClient}'`
+							);
+						}
 					} else {
+						telemetry.setAttrs(
+							{
+								"ravena.youtube.download.attempts": attempt + 1,
+								"app.outcome": "error"
+							},
+							span
+						);
 						throw err;
 					}
 				}
@@ -1126,9 +1133,6 @@ module.exports = {
 		downloadWithRetry,
 		isRetryableDownloadError,
 		isAgeGateError,
-		getClientIndex: () => currentClientIndex,
-		setClientIndex: (i) => {
-			currentClientIndex = i % YT_CLIENTS.length;
-		}
+		YT_CLIENTS
 	}
 };
