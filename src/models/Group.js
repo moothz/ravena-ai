@@ -56,7 +56,9 @@ class Group {
 			intervalMinutes: 30
 		};
 		this.greetingAccumulationState =
-			data.greetingAccumulationState && typeof data.greetingAccumulationState === "object"
+			data.greetingAccumulationState &&
+			typeof data.greetingAccumulationState === "object" &&
+			!Array.isArray(data.greetingAccumulationState)
 				? data.greetingAccumulationState
 				: {};
 

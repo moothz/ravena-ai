@@ -175,7 +175,7 @@ async function main() {
 		"Fila deve sobreviver a saves de outros campos"
 	);
 
-	// 7. Sem o campo no json_data, fromRow devolve o default explícito
+	// 7. Sem o campo no json_data (ou json_data nulo/malformado), fromRow devolve o default explícito
 	const emptyRow = GroupMapper.fromRow({ id: "group-empty@g.us", json_data: "{}" });
 	assert.deepStrictEqual(
 		emptyRow.greetingAccumulation,
@@ -183,6 +183,27 @@ async function main() {
 		"Default explícito quando o campo não existe"
 	);
 	assert.deepStrictEqual(emptyRow.greetingAccumulationState, {});
+
+	const nullJsonRow = GroupMapper.fromRow({ id: "group-null@g.us", json_data: "null" });
+	assert.deepStrictEqual(
+		nullJsonRow.greetingAccumulation,
+		{ enabled: false, intervalMinutes: 30 },
+		"Default explícito quando json_data é 'null'"
+	);
+	assert.deepStrictEqual(nullJsonRow.greetingAccumulationState, {});
+
+	const invalidStateRow = GroupMapper.fromRow({
+		id: "group-invalid@g.us",
+		json_data: JSON.stringify({
+			greetingAccumulation: { enabled: true, intervalMinutes: 0 },
+			greetingAccumulationState: []
+		})
+	});
+	assert.deepStrictEqual(invalidStateRow.greetingAccumulation, {
+		enabled: true,
+		intervalMinutes: 30
+	});
+	assert.deepStrictEqual(invalidStateRow.greetingAccumulationState, {});
 
 	console.log(
 		"EventHandler: acúmulo com timer, agrupamento, variáveis de lista e persistência passaram com sucesso!"
