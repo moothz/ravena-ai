@@ -1609,6 +1609,18 @@ function getNextBaitRegenTime(userData) {
 	};
 }
 
+// Feedback #79: sufixo com o countdown da próxima isca para anexar ao saldo
+// exibido nas respostas da ação (!pesca). A regen é lazy (1 isca/hora, só
+// recalcula quando um comando de pesca roda) e sem o countdown o saldo baixo
+// entre ticks parece travado ("minhas iscas não estão carregando").
+function getBaitCountdownSuffix(userData) {
+	const maxBaits = getMaxBaits(userData);
+	if ((userData.baits ?? 0) >= maxBaits) return "";
+	const regen = getNextBaitRegenTime(userData);
+	const mins = Math.ceil(regen.secondsUntilNextBait / 60);
+	return ` — ⏳ próxima em ${mins}min`;
+}
+
 function formatTimeString(seconds) {
 	const hours = Math.floor(seconds / 3600);
 	const minutes = Math.floor((seconds % 3600) / 60);
@@ -2765,6 +2777,15 @@ async function fishCommand(bot, message, args, group) {
 		await saveUserData(userData);
 		fishingCooldowns[userId] = now + currentCooldown;
 
+		telemetry.setAttrs({
+			"ravena.pesca.baits_remaining": userData.baits ?? 0,
+			"ravena.pesca.baits_max": getMaxBaits(userData),
+			"ravena.pesca.next_bait_minutes":
+				(userData.baits ?? 0) >= getMaxBaits(userData)
+					? 0
+					: Math.ceil(getNextBaitRegenTime(userData).secondsUntilNextBait / 60)
+		});
+
 		// Montar mensagem
 		let targetJid = null;
 		let targetText = "";
@@ -2821,7 +2842,7 @@ async function fishCommand(bot, message, args, group) {
 			return new ReturnMessage({
 				chatId,
 
-				content: `🎣 ${userName} jogou a linha${extraMsg} e... ${effectMessage}${biggestFishLine}\n\n> 🐛 Iscas restantes: ${userData.baits}/${getMaxBaits(userData)}`,
+				content: `🎣 ${userName} jogou a linha${extraMsg} e... ${effectMessage}${biggestFishLine}\n\n> 🐛 Iscas restantes: ${userData.baits}/${getMaxBaits(userData)}${getBaitCountdownSuffix(userData)}`,
 
 				reaction: "🎣",
 
@@ -2861,7 +2882,7 @@ async function fishCommand(bot, message, args, group) {
 
 		fishMessage += `\n\n> 🐳 Seu maior peixe: ${userData.biggestFish.name} (${userData.biggestFish.weight.toFixed(2)} kg)`;
 
-		fishMessage += `\n> 🐛 Iscas restantes: ${userData.baits}/${getMaxBaits(userData)}`;
+		fishMessage += `\n> 🐛 Iscas restantes: ${userData.baits}/${getMaxBaits(userData)}${getBaitCountdownSuffix(userData)}`;
 
 		if (caughtFishes.length === 1 && caughtFishes[0].isRare) {
 			fishMessage += `\n> 🐲 *Galeria de lendários:* ✨ https://ravena.moothz.com/pesca`;
@@ -2930,7 +2951,7 @@ async function processLegendaryFishCatch({
 	let fishMessage = `🏆 INCRÍVEL! _${userName}_${extraMsg} capturou um(a) _raríssimo_ *${rareFish.name}* de _${rareFish.weight.toFixed(2)} kg_! (${rareFish.emoji} ${chanceFinal} de chance)`;
 
 	fishMessage += `\n\n> 🐳 Seu maior peixe: ${userData.biggestFish ? userData.biggestFish.name : rareFish.name} (${(userData.biggestFish ? userData.biggestFish.weight : rareFish.weight).toFixed(2)} kg)`;
-	fishMessage += `\n> 🐛 Iscas restantes: ${userData.baits}/${getMaxBaits(userData)}`;
+	fishMessage += `\n> 🐛 Iscas restantes: ${userData.baits}/${getMaxBaits(userData)}${getBaitCountdownSuffix(userData)}`;
 	fishMessage += `\n> 🐲 *Galeria de lendários:* ✨ https://ravena.moothz.com/pesca`;
 
 	if (effectMessage) {
@@ -5241,6 +5262,7 @@ module.exports = {
 	generateRareFishImage,
 	getWeeklyFishingStats,
 	getNetBaitSuggestion,
+	getBaitCountdownSuffix,
 	formatRemainingTime,
 	transferFish,
 	transferBuff,
