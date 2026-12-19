@@ -734,9 +734,16 @@ class BotAPI {
 	 * @param {string} message - Mensagem da doação
 	 * @param {number} [donationTotal=0] - Total acumulado de doações
 	 * @param {Object} [existingDonor=null] - Registro do doador
-	 * @param {Object} [bonusResult=null] - Resultado de awardDonorBonuses (anuncia cosméticos de doação)
+	 * @param {Object} [bonusResult=null] - Resultado de awardDonorBonuses (anuncia bônus e cosméticos concedidos na doação)
 	 */
-	async notifyGroupsAboutDonation(name, amount, message, donationTotal = 0, existingDonor = null, bonusResult = null) {
+	async notifyGroupsAboutDonation(
+		name,
+		amount,
+		message,
+		donationTotal = 0,
+		existingDonor = null,
+		bonusResult = null
+	) {
 		try {
 			const ignorar = isPrivateDonationMessage(message);
 
@@ -752,8 +759,15 @@ class BotAPI {
 				`💬 ${message}\n\n${totalMsg}` +
 				`\`\`\`!doar ou !donate pra conhecer os outros apoiadores e doar também\`\`\``;
 
-			if (bonusResult && bonusResult.cosmeticsSummary) {
-				donationMsg += `\n\n${bonusResult.cosmeticsSummary} entregues no inventário de ${name} no Waifuletes!`;
+			// Anuncia tudo que o doador recebeu nesta doação (iscas, moedas, Runas,
+			// rolls, itens de pesca, fazenda, slots míticos, casamentos e cosméticos).
+			// bonusMsg já vem formatado por formatBonusMessage e termina na linha 🎨
+			// de cosméticos, quando houver — o sufixo de inventário anexa nela.
+			if (bonusResult && bonusResult.bonusMsg) {
+				donationMsg += `\n${bonusResult.bonusMsg}`;
+				if (bonusResult.cosmetics) {
+					donationMsg += ` entregues no inventário de ${name} no Waifuletes!`;
+				}
 			}
 
 			const donor = existingDonor || (await this.database.getDonorByName(name));
