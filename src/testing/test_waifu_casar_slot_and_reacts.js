@@ -208,6 +208,61 @@ async function runTests() {
 			"✓ Teste 6 passou: !mu-casar sem args avisa sobre múltiplos personagens e não casa com slot 1."
 		);
 
+		// ─── TESTE 7: Personagem com número no nome (!mu-casar 65) — bug #82 ───
+		// Registra um multi-roll com personagem de characterId/characterName numérico
+		// e verifica que !mu-casar 65 casa com o PERSONAGEM (e não cai no erro de slot).
+		console.log("\n[Teste 7] Validando !mu-casar 65 (personagem com número no nome, bug #82)...");
+		capturedMarryCharId = null;
+		const numericRollId = "STZ_ROLL_NUMERIC_82";
+		const numericRolls = [
+			{
+				slot: 1,
+				characterId: "rikuo-himura",
+				characterName: "Rikuo Himura",
+				series: "Gohou Drug",
+				rarity: "COMMON"
+			},
+			{
+				slot: 2,
+				characterId: "65",
+				characterName: "65",
+				series: "Teste Numérico",
+				rarity: "COMMON"
+			},
+			{
+				slot: 3,
+				characterId: "eulerex",
+				characterName: "Eulerex",
+				series: "How NOT to Summon a Demon Lord",
+				rarity: "UNCOMMON"
+			}
+		];
+		WaifuCommands.recordRollMessage(
+			numericRollId,
+			numericRolls,
+			groupId,
+			Date.now() + 300000,
+			userId,
+			null,
+			"Beowulf"
+		);
+
+		const msgCasar65 = createMessage({
+			content: "!mu-casar 65",
+			group: groupId,
+			author: userId
+		});
+		// Sem citação: o claim em activeClaimsByCharGroup já desambigua o número como nome.
+		const res65 = await WaifuCommands.casarWaifu(bot, msgCasar65, ["65"]);
+		assert.strictEqual(
+			capturedMarryCharId,
+			"65",
+			`Deve casar com o personagem "65" (nome numérico), mas casou com: ${capturedMarryCharId}`
+		);
+		console.log(
+			"✓ Teste 7 passou: !mu-casar 65 casou com o personagem de nome numérico (bug #82 corrigido)."
+		);
+
 		console.log("\n=======================================================");
 		console.log("🎉 TODOS OS TESTES PASSARAM COM SUCESSO! 🎉");
 		console.log("=======================================================\n");

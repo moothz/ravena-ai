@@ -214,6 +214,10 @@ class DiscordBot {
 		this.discordClient.on("guildDelete", this._handleGroupLeave.bind(this));
 		this.discordClient.on(Events.Raw, this._forgetChannelsOfLeftGuild.bind(this));
 		this.discordClient.on("guildMemberAdd", this._handleParticipantUpdate.bind(this));
+		// Reações a mensagens (💍 e números dos rolls de waifu): espelha o fluxo de
+		// reação do WhatsAppBotGo → ReactionsHandler.processReaction. Bug #82: no
+		// Discord as reações nunca chegavam ao handler porque faltava este listener.
+		this.discordClient.on("messageReactionAdd", this._handleReactionAdd.bind(this));
 
 		this.discordClient.on("error", (error) => {
 			this.logger.error("!!! ERRO DO CLIENTE DISCORD !!!", error);
@@ -280,6 +284,61 @@ class DiscordBot {
 			}
 		} catch (e) {
 			this.logger.error(`[messageCreate] Erro formatando mensagem do Discord`, message.id, e);
+		}
+	}
+
+	async _handleReactionAdd(reaction, user) {
+		try {
+			if (!reaction || !reaction.message || !user) return;
+			if (user.bot) return; // ignora reações de bots
+			const botUserId = this.discordClient.user?.id ?? this.discordBotId;
+			if (user.id === botUserId) return; // ignora a própria reação do bot
+
+			let message = reaction.message;
+			if (message.partial) {
+				message = await message.fetch().catch(() => null);
+				if (!message) return;
+			}
+			if (this.isSystemGroup(message.channel.id)) return;
+
+			// Emoji da reação: nome unicode (💍, 1️⃣…) ou id de emoji custom
+			const emojiName = reaction.emoji?.name || reaction.emoji?.id || "";
+			if (!emojiName) return;
+
+			// Só processa se o emoji mapeia para algum comando de reação (💍, números…)
+			const reactionCommands = this.reactionHandler?.reactionCommands;
+			if (reactionCommands && !reactionCommands[emojiName]) return;
+
+			// Garante que a mensagem alvo esteja formatada e no cache para o
+			// ReactionsHandler (getMessageById → recoverMsgFromCache → formatMessage).
+			if (!this.recoverMsgFromCache(message.id)) {
+				await this.formatMessageFromDiscord(message);
+			}
+
+			const targetFromMe = message.author.id === botUserId;
+			const reactionPayload = {
+				reaction: emojiName,
+				senderId: user.id,
+				senderIdAlt: null,
+				userName: user.globalName || user.username || user.tag || user.id,
+				msgId: { _serialized: message.id },
+				chatId: message.channel.id,
+				targetAuthor: message.author.id,
+				targetFromMe,
+				key: {
+					id: message.id,
+					remoteJid: message.channel.id,
+					fromMe: targetFromMe
+				}
+			};
+
+			await this.reactionHandler.processReaction(this, reactionPayload);
+
+			if (this.eventHandler && typeof this.eventHandler.onReaction === "function") {
+				this.eventHandler.onReaction(this, reactionPayload);
+			}
+		} catch (error) {
+			this.logger.error(`[messageReactionAdd] Erro ao processar reação:`, error);
 		}
 	}
 
@@ -536,6 +595,13 @@ class DiscordBot {
 			this.logger.error(`[formatMessageFromDiscord] Erro ao formatar mensagem:`, error, message);
 			return null;
 		}
+	}
+
+	// Passthrough de formatação — mesmo contrato do WhatsAppBotGo.formatMessage.
+	// Mensagens do Discord já são formatadas (e cacheadas) por formatMessageFromDiscord;
+	// o ReactionsHandler só precisa do objeto como está.
+	async formatMessage(message) {
+		return message;
 	}
 
 	async _storePublicAttachment(buffer, filename) {

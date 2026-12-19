@@ -3573,7 +3573,12 @@ async function casarWaifu(bot, message, args) {
 			.trim()
 			.replace(/^["']|["']$/g, "");
 		const firstArg = args[0].trim();
-		if (/^\d+$/.test(firstArg) && args.length === 1) {
+		// Bug #82: um argumento puramente numérico pode ser o NOME/ID de um personagem
+		// (ex: "65", "665", "659") e não um número de slot do multi-roll. Tenta casar
+		// por nome/ID/numericId nas claims ativas do grupo antes de interpretar como slot.
+		const numericNameClaim =
+			/^\d+$/.test(firstArg) && args.length === 1 ? findActiveClaim(groupId, firstArg) : null;
+		if (/^\d+$/.test(firstArg) && args.length === 1 && !numericNameClaim) {
 			const slotNum = parseInt(firstArg, 10);
 			let targetSlots = null;
 			let quotedMsg = null;
@@ -3685,7 +3690,9 @@ async function casarWaifu(bot, message, args) {
 		} else {
 			// Busca por ID ou Nome em activeClaimsByCharGroup do grupo
 			const matchedActive =
-				findActiveClaim(groupId, fullInput) || findActiveClaim(groupId, firstArg);
+				numericNameClaim ||
+				findActiveClaim(groupId, fullInput) ||
+				findActiveClaim(groupId, firstArg);
 
 			if (matchedActive) {
 				characterId = matchedActive.characterId;
