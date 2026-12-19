@@ -4193,8 +4193,8 @@ async function divorciarWaifu(bot, message, args) {
 		}
 		if (typeof refundRate === "number" && refundRate < 1) {
 			text += `\n_(${refundRatePercent || `${Math.round(refundRate * 100)}%`} de reembolso — ${dailyDivorceCount}º divórcio ${rarityLabel} hoje)_\n`;
-		} else if (dailyDivorceCount === 1) {
-			text += `\n_(100% integral — 1º divórcio ${rarityLabel} hoje)_\n`;
+		} else if (typeof dailyDivorceCount === "number" && dailyDivorceCount >= 1) {
+			text += `\n_(100% integral — ${dailyDivorceCount}º divórcio ${rarityLabel} hoje)_\n`;
 		} else {
 			text += `\n`;
 		}
@@ -4202,7 +4202,7 @@ async function divorciarWaifu(bot, message, args) {
 		text += `🔑 Chaves perdidas: ${keysLost}\n`;
 		text += `💜 Novo saldo: *${Number(newKakeraBalance).toLocaleString("pt-BR")} Zinthos*`;
 
-		if (typeof nextTierRefundRate === "number") {
+		if (typeof nextTierRefundRate === "number" && nextTierRefundRate < 1) {
 			text += `\n\n⚠️ *Aviso de Soft Limite:* O próximo divórcio de raridade *${rarityLabel}* hoje renderá *${Math.round(nextTierRefundRate * 100)}%* do reembolso. O limite reseta às 04:00 BRT.`;
 		}
 
