@@ -578,6 +578,76 @@ async function runTests() {
 		"Não deve incluir aviso no grupo de avisos para doador com número salvo"
 	);
 
+	// Doador com bônus concedidos → mensagem anuncia o bônus completo + sufixo de inventário nos cosméticos
+	dummyBot.sent = [];
+	const bonusResultFake = {
+		success: true,
+		bonusMsg:
+			"\n🎁 *Bônus concedidos:* +40 iscas, +60 moedas, +1.000 Runas (ᚱ), +30 rolls no Waifuletes!" +
+			"\n🦇 *Fazenda:* +1 Cinzas Líquidas!" +
+			"\n🎨 *Waifuletes:* +1 background (Trama de Moedas)",
+		cosmetics: { backgrounds: [{ name: "Trama de Moedas" }], borders: [] },
+		cosmeticsSummary: "🎨 *Waifuletes:* +1 background (Trama de Moedas)"
+	};
+	await dummyApi.notifyGroupsAboutDonation(
+		"DoadorComNumero",
+		20,
+		"Valeu!",
+		50,
+		null,
+		bonusResultFake
+	);
+	assert.ok(
+		dummyBot.sent[0].msg.includes(
+			"🎁 *Bônus concedidos:* +40 iscas, +60 moedas, +1.000 Runas (ᚱ), +30 rolls no Waifuletes!"
+		),
+		"Mensagem deve anunciar o bônus concedido (iscas, moedas, Runas, rolls)"
+	);
+	assert.ok(
+		dummyBot.sent[0].msg.includes("🦇 *Fazenda:* +1 Cinzas Líquidas!"),
+		"Mensagem deve anunciar o bônus da fazenda"
+	);
+	assert.ok(
+		dummyBot.sent[0].msg.includes(
+			"🎨 *Waifuletes:* +1 background (Trama de Moedas) entregues no inventário de DoadorComNumero no Waifuletes!"
+		),
+		"Linha de cosméticos deve carregar o sufixo de inventário"
+	);
+	assert.ok(
+		dummyBot.sent[0].msg.includes("também```\n\n🎁"),
+		"Bloco de bônus deve vir após o bloco !doar, separado por linha em branco"
+	);
+
+	// Bônus sem cosméticos → sem sufixo de inventário
+	dummyBot.sent = [];
+	await dummyApi.notifyGroupsAboutDonation("DoadorComNumero", 20, "Valeu!", 50, null, {
+		success: true,
+		bonusMsg: "\n🎁 *Bônus concedidos:* +40 iscas!",
+		cosmetics: null,
+		cosmeticsSummary: ""
+	});
+	assert.ok(
+		dummyBot.sent[0].msg.includes("🎁 *Bônus concedidos:* +40 iscas!"),
+		"Mensagem deve anunciar bônus mesmo sem cosméticos"
+	);
+	assert.ok(
+		!dummyBot.sent[0].msg.includes("entregues no inventário"),
+		"Não deve incluir sufixo de inventário sem cosméticos"
+	);
+
+	// Sem bônus pendente (noChanges) → mensagem sem bloco de bônus
+	dummyBot.sent = [];
+	await dummyApi.notifyGroupsAboutDonation("DoadorComNumero", 20, "Valeu!", 50, null, {
+		success: true,
+		noChanges: true,
+		delta: {},
+		message: "Nenhum bônus pendente para conceder"
+	});
+	assert.ok(
+		!dummyBot.sent[0].msg.includes("Bônus concedidos"),
+		"Não deve incluir bloco de bônus quando não há bônus pendente"
+	);
+
 	// Canal de avisos @newsletter NÃO deve receber notificação de doação
 	dummyBot.grupoAvisos = "120363425083483471@newsletter";
 	dummyBot.sent = [];
@@ -594,7 +664,7 @@ async function runTests() {
 	dummyBot.sendMessage = originalSendMessage;
 	dummyBot.grupoAvisos = "avisos@g.us";
 
-	console.log("✓ notifyGroupsAboutDonation com e sem número OK");
+	console.log("✓ notifyGroupsAboutDonation com e sem número + bloco de bônus OK");
 
 	// 6. Teste da resposta de addDonorNumber e addNewDonate no SuperAdmin
 	console.log("\n--- 6. Testando addDonorNumber no SuperAdmin ---");
