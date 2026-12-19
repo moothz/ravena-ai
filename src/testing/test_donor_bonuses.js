@@ -611,7 +611,7 @@ async function runTests() {
 		dummyBot.sent[0].msg.includes(
 			"🎨 *Waifuletes:* +1 background (Trama de Moedas) entregues no inventário de DoadorComNumero no Waifuletes!"
 		),
-		"Linha de cosméticos deve/carregar o sufixo de inventário"
+		"Linha de cosméticos deve carregar o sufixo de inventário"
 	);
 	assert.ok(
 		dummyBot.sent[0].msg.includes("também```\n\n🎁"),

@@ -765,7 +765,7 @@ class BotAPI {
 			// de cosméticos, quando houver — o sufixo de inventário anexa nela.
 			if (bonusResult && bonusResult.bonusMsg) {
 				donationMsg += `\n${bonusResult.bonusMsg}`;
-				if (bonusResult.cosmetics) {
+				if (bonusResult.cosmeticsSummary) {
 					donationMsg += ` entregues no inventário de ${name} no Waifuletes!`;
 				}
 			}
