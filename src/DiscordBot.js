@@ -290,6 +290,9 @@ class DiscordBot {
 	async _handleReactionAdd(reaction, user) {
 		try {
 			if (!reaction || !reaction.message || !user) return;
+			if (user.partial && typeof user.fetch === "function") {
+				user = await user.fetch().catch(() => user);
+			}
 			if (user.bot) return; // ignora reações de bots
 			const botUserId = this.discordClient.user?.id ?? this.discordBotId;
 			if (user.id === botUserId) return; // ignora a própria reação do bot
@@ -299,7 +302,7 @@ class DiscordBot {
 				message = await message.fetch().catch(() => null);
 				if (!message) return;
 			}
-			if (this.isSystemGroup(message.channel.id)) return;
+			if (!message.channel?.id || this.isSystemGroup(message.channel.id)) return;
 
 			// Emoji da reação: nome unicode (💍, 1️⃣…) ou id de emoji custom
 			const emojiName = reaction.emoji?.name || reaction.emoji?.id || "";
@@ -311,11 +314,12 @@ class DiscordBot {
 
 			// Garante que a mensagem alvo esteja formatada e no cache para o
 			// ReactionsHandler (getMessageById → recoverMsgFromCache → formatMessage).
-			if (!this.recoverMsgFromCache(message.id)) {
+			if (!(await this.recoverMsgFromCache(message.id))) {
 				await this.formatMessageFromDiscord(message);
 			}
 
-			const targetFromMe = message.author.id === botUserId;
+			const targetAuthorId = message.author?.id || null;
+			const targetFromMe = targetAuthorId === botUserId;
 			const reactionPayload = {
 				reaction: emojiName,
 				senderId: user.id,
@@ -323,7 +327,7 @@ class DiscordBot {
 				userName: user.globalName || user.username || user.tag || user.id,
 				msgId: { _serialized: message.id },
 				chatId: message.channel.id,
-				targetAuthor: message.author.id,
+				targetAuthor: targetAuthorId,
 				targetFromMe,
 				key: {
 					id: message.id,
@@ -598,10 +602,10 @@ class DiscordBot {
 	}
 
 	// Passthrough de formatação — mesmo contrato do WhatsAppBotGo.formatMessage.
-	// Mensagens do Discord já são formatadas (e cacheadas) por formatMessageFromDiscord;
-	// o ReactionsHandler só precisa do objeto como está.
+	// Retorna cópia rasa para evitar que mutações do ReactionsHandler (author, fromMe,
+	// originReaction) corrompam a mensagem armazenada em memória no CacheManager.
 	async formatMessage(message) {
-		return message;
+		return message && typeof message === "object" ? { ...message } : message;
 	}
 
 	async _storePublicAttachment(buffer, filename) {

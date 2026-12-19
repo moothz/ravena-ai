@@ -244,7 +244,7 @@ async function runTests() {
 			Date.now() + 300000,
 			userId,
 			null,
-			"Beowulf"
+			"JogadorTeste"
 		);
 
 		const msgCasar65 = createMessage({

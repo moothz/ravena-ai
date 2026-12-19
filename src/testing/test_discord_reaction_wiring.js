@@ -19,12 +19,18 @@ async function runTests() {
 		"function",
 		"DiscordBot deve expor o método formatMessage que o ReactionsHandler chama"
 	);
-	const sentinel = { id: "MSG", group: "CH", content: "x" };
+	const sentinel = { id: "MSG", group: "CH", content: "x", author: "BOTID" };
 	const out = await DiscordBot.prototype.formatMessage.call({}, sentinel);
-	assert.strictEqual(
+	assert.deepStrictEqual(
 		out,
 		sentinel,
-		"formatMessage deve retornar a mensagem como está (passthrough)"
+		"formatMessage deve preservar os campos da mensagem formatada"
+	);
+	out.author = "OTHER";
+	assert.strictEqual(
+		sentinel.author,
+		"BOTID",
+		"mutações em formatMessage não devem corromper o objeto em cache"
 	);
 	console.log("✓ Teste 1 passou: formatMessage é passthrough.");
 
@@ -47,7 +53,7 @@ async function runTests() {
 				return true;
 			}
 		},
-		recoverMsgFromCache: (id) => (id === "MSG1" ? { id: "MSG1" } : null),
+		recoverMsgFromCache: async (id) => (id === "MSG1" ? { id: "MSG1" } : null),
 		formatMessageFromDiscord: async (m) => ({ id: m.id, formatted: true }),
 		eventHandler: {
 			onReaction: (bot, payload) => {
@@ -67,7 +73,7 @@ async function runTests() {
 			author: { id: "USER1" }
 		}
 	};
-	const user = { id: "USER1", bot: false, globalName: "Beowulf" };
+	const user = { id: "USER1", bot: false, globalName: "JogadorTeste" };
 
 	await DiscordBot.prototype._handleReactionAdd.call(stub, reaction, user);
 
@@ -75,7 +81,11 @@ async function runTests() {
 	assert.ok(pr, "processReaction deve ser chamado");
 	assert.strictEqual(pr.payload.reaction, "💍", "payload.reaction deve ser o emoji");
 	assert.strictEqual(pr.payload.senderId, "USER1", "payload.senderId deve ser quem reagiu");
-	assert.strictEqual(pr.payload.userName, "Beowulf", "payload.userName deve ser o display name");
+	assert.strictEqual(
+		pr.payload.userName,
+		"JogadorTeste",
+		"payload.userName deve ser o display name"
+	);
 	assert.strictEqual(
 		pr.payload.msgId._serialized,
 		"MSG1",
@@ -124,7 +134,7 @@ async function runTests() {
 	let formattedCalled = false;
 	const stub2 = {
 		...stub,
-		recoverMsgFromCache: () => null, // fora do cache
+		recoverMsgFromCache: async () => null, // fora do cache (assíncrono como CacheManager.getMessageFromCache)
 		formatMessageFromDiscord: async (m) => {
 			formattedCalled = true;
 			return { id: m.id };
