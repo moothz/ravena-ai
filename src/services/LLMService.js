@@ -1173,6 +1173,12 @@ class LLMService {
 				if (process.env.DISABLE_IMAGINE_COMMAND === "true") {
 					return "A geração de imagens está desabilitada temporariamente.";
 				}
+				const clampNum = (val, min, max, round = false) => {
+					const n = Number(val);
+					if (val === undefined || val === null || !Number.isFinite(n)) return undefined;
+					const clamped = Math.min(max, Math.max(min, n));
+					return round ? Math.round(clamped) : clamped;
+				};
 				const { generateImage } = require("../functions/BonsaiCommands");
 				const result = await generateImage(
 					options.bot,
@@ -1183,10 +1189,10 @@ class LLMService {
 					{
 						isProgrammatic: true,
 						freeStyle: true,
-						width: args.width,
-						height: args.height,
-						steps: args.steps,
-						guidance: args.guidance
+						width: clampNum(args.width, 256, 2048, true),
+						height: clampNum(args.height, 256, 2048, true),
+						steps: clampNum(args.steps, 1, 50, true),
+						guidance: clampNum(args.guidance, 0, 20, false)
 					}
 				);
 				const items = Array.isArray(result) ? result : result ? [result] : [];
@@ -1198,9 +1204,20 @@ class LLMService {
 						typeof item.content === "string" ? item.content.trim() : item.options?.caption?.trim()
 					)
 					.filter(Boolean);
-				const res = textParts.length
-					? `Imagem gerada via Bonsai (modo livre, sem estética fixa) e entregue ao usuário. ${textParts.join(" ")}`
-					: "Imagem gerada via Bonsai (modo livre, sem estética fixa) e entregue ao usuário.";
+				const hasMedia = items.some(
+					(item) =>
+						item &&
+						typeof item === "object" &&
+						((item.content && typeof item.content !== "string") || Boolean(item.options?.caption))
+				);
+				let res;
+				if (!hasMedia && textParts.length) {
+					res = `Não foi possível entregar a imagem: ${textParts.join(" ")}`;
+				} else if (textParts.length) {
+					res = `Imagem gerada via Bonsai (modo livre, sem estética fixa) e entregue ao usuário. ${textParts.join(" ")}`;
+				} else {
+					res = "Imagem gerada via Bonsai (modo livre, sem estética fixa) e entregue ao usuário.";
+				}
 				this.logger.info(`[LLMService] Resultado de generate_image (${res.length} caracteres)`);
 				return res;
 			}

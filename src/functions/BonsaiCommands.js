@@ -300,7 +300,9 @@ async function generateImage(bot, message, args, group, skipNotify = true, optio
 		const targetWidth = Number(options.width) || 768;
 		const targetHeight = Number(options.height) || 768;
 		const targetSteps = Number(options.steps) || 6;
-		const targetGuidance = options.guidance !== undefined ? Number(options.guidance) : 3.5;
+		const parsedGuidance = Number(options.guidance);
+		const targetGuidance =
+			options.guidance !== undefined && Number.isFinite(parsedGuidance) ? parsedGuidance : 3.5;
 
 		const generationPromise = (async () => {
 			const startTime = Date.now();
