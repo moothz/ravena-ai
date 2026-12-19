@@ -434,7 +434,7 @@ async function runTests() {
 							dailyDivorceCount: 1,
 							refundRate: 1.0,
 							refundRatePercent: "100%",
-							nextTierRefundRate: 0.8
+							nextTierRefundRate: 1.0
 						}
 					}
 				};
@@ -458,11 +458,38 @@ async function runTests() {
 			"Deve indicar 100% integral para o 1º divórcio da raridade hoje"
 		);
 		assert(
-			resDiv.content.includes("Aviso de Soft Limite") && resDiv.content.includes("80%"),
+			!resDiv.content.includes("Aviso de Soft Limite"),
+			"Não deve exibir aviso de Soft Limite quando o próximo divórcio ainda renderá 100%"
+		);
+
+		// Subteste 8.2: 2º divórcio ainda integral (100%), mas próximo já cai para 80%
+		WaifuCommands.api.post = async () => ({
+			data: {
+				success: true,
+				data: {
+					character: { id: "makima", name: "Makima", rarity: "EPIC" },
+					refundedKakera: 24415,
+					keysLost: 1,
+					newKakeraBalance: 624830,
+					isSoulmate: false,
+					dailyDivorceCount: 2,
+					refundRate: 1.0,
+					refundRatePercent: "100%",
+					nextTierRefundRate: 0.8
+				}
+			}
+		});
+		const resDiv2 = await WaifuCommands.divorciarWaifu(bot, msgDiv, ["makima"]);
+		assert(
+			resDiv2.content.includes("100% integral — 2º divórcio Épico hoje"),
+			"Deve indicar 100% integral no 2º divórcio da raridade hoje"
+		);
+		assert(
+			resDiv2.content.includes("Aviso de Soft Limite") && resDiv2.content.includes("80%"),
 			"Deve alertar que o próximo divórcio renderá 80%"
 		);
 
-		// Subteste 8.2: 2º divórcio com taxa reduzida (80%)
+		// Subteste 8.3: 3º divórcio com taxa reduzida (80%)
 		WaifuCommands.api.post = async () => ({
 			data: {
 				success: true,
@@ -470,21 +497,24 @@ async function runTests() {
 					character: { id: "makima", name: "Makima", rarity: "EPIC" },
 					refundedKakera: 19532,
 					keysLost: 1,
-					newKakeraBalance: 619947,
+					newKakeraBalance: 644362,
 					isSoulmate: false,
-					dailyDivorceCount: 2,
+					dailyDivorceCount: 3,
 					refundRate: 0.8,
 					refundRatePercent: "80%",
-					nextTierRefundRate: 0.5
+					nextTierRefundRate: 0.8
 				}
 			}
 		});
-		const resDiv2 = await WaifuCommands.divorciarWaifu(bot, msgDiv, ["makima"]);
+		const resDiv3 = await WaifuCommands.divorciarWaifu(bot, msgDiv, ["makima"]);
 		assert(
-			resDiv2.content.includes("80% de reembolso — 2º divórcio Épico hoje"),
-			"Deve indicar 80% de reembolso no 2º divórcio"
+			resDiv3.content.includes("80% de reembolso — 3º divórcio Épico hoje"),
+			"Deve indicar 80% de reembolso no 3º divórcio"
 		);
-		assert(resDiv2.content.includes("50%"), "Deve alertar que o próximo divórcio renderá 50%");
+		assert(
+			resDiv3.content.includes("Aviso de Soft Limite") && resDiv3.content.includes("80%"),
+			"Deve alertar que o próximo divórcio renderá 80%"
+		);
 
 		console.log("✅ [TESTE 8 PASSOU] Rendimento do divórcio e Soft Limite validados com sucesso!");
 

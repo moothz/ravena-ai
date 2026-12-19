@@ -4193,8 +4193,8 @@ async function divorciarWaifu(bot, message, args) {
 		}
 		if (typeof refundRate === "number" && refundRate < 1) {
 			text += `\n_(${refundRatePercent || `${Math.round(refundRate * 100)}%`} de reembolso — ${dailyDivorceCount}º divórcio ${rarityLabel} hoje)_\n`;
-		} else if (dailyDivorceCount === 1) {
-			text += `\n_(100% integral — 1º divórcio ${rarityLabel} hoje)_\n`;
+		} else if (typeof dailyDivorceCount === "number" && dailyDivorceCount >= 1) {
+			text += `\n_(100% integral — ${dailyDivorceCount}º divórcio ${rarityLabel} hoje)_\n`;
 		} else {
 			text += `\n`;
 		}
@@ -4202,7 +4202,7 @@ async function divorciarWaifu(bot, message, args) {
 		text += `🔑 Chaves perdidas: ${keysLost}\n`;
 		text += `💜 Novo saldo: *${Number(newKakeraBalance).toLocaleString("pt-BR")} Zinthos*`;
 
-		if (typeof nextTierRefundRate === "number") {
+		if (typeof nextTierRefundRate === "number" && nextTierRefundRate < 1) {
 			text += `\n\n⚠️ *Aviso de Soft Limite:* O próximo divórcio de raridade *${rarityLabel}* hoje renderá *${Math.round(nextTierRefundRate * 100)}%* do reembolso. O limite reseta às 04:00 BRT.`;
 		}
 
@@ -8336,7 +8336,7 @@ async function ajudaWaifus(bot, message) {
 		text += `• O diário é influenciado pela quantidade de personagens no seu harém e pela raridade deles, e cresce com a sequência de dias seguidos até o *dia ${maxDays}*. Cada dia sem resgatar tira *${penalty} dias* da sequência (nunca fica negativa).\n`;
 	}
 	text += `• Quando alguém rola um personagem que já é seu, um cristal de Zinthos é gerado com base no valor da sua waifu.\n`;
-	text += `• Você também pode divorciar personagens com \`!mu-divorciar <id>\` para resgatar Zinthos: o valor considera a raridade base, bônus por chave escalonado (500 a 75k) e a inflação atual de mercado. Se for Soulmate, concede o Divórcio Dourado (4 cotas)! (Possui soft limite diário por raridade: 1º 100%, 2º 80%, 3º 50%, 4º 20%, 5º+ 5%; reseta às 04:00 BRT).\n\n`;
+	text += `• Você também pode divorciar personagens com \`!mu-divorciar <id>\` para resgatar Zinthos: o valor considera a raridade base, bônus por chave escalonado (500 a 75k) e a inflação atual de mercado. Se for Soulmate, concede o Divórcio Dourado (4 cotas)! (Possui soft limite diário por raridade: 1º-2º 100%, 3º-4º 80%, 5º-6º 50%, 7º-8º 20%, 9º+ 5%; reseta às 04:00 BRT).\n\n`;
 
 	text += `🏠 *5. Sistema de Hospedagem & Inatividade*\n`;
 	text += `• Manter seu harém exige recursos! Todo dia às 04:00 BRT é cobrada uma taxa de hospedagem:\n`;
