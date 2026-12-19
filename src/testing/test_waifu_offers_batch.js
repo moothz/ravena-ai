@@ -127,6 +127,21 @@ async function runTests() {
 		assert.match(res.content, /máximo de 50/);
 		console.log("✅ teto de lote");
 
+		// 9. all com mais de 50 ofertas pendentes: limita às 50 primeiras e avisa
+		WaifuCommands.api.get = async () => ({
+			data: { data: Array.from({ length: 55 }, (_, i) => ({ id: `many-${i}` })) }
+		});
+		calls.length = 0;
+		WaifuCommands.api.post = async (url) => {
+			calls.push(url);
+			return { data: { success: true } };
+		};
+		res = await WaifuCommands.negarOfertaCmd(bot, makeMessage(), ["all"]);
+		assert.strictEqual(calls.length, 50, "all deve respeitar teto de 50 por execução");
+		assert.match(res.content, /50 de 50 oferta\(s\) negada\(s\)/);
+		assert.match(res.content, /Lote limitado a 50 de 55/);
+		console.log("✅ all respeita teto de 50");
+
 		console.log("\n✅ Todos os testes de ofertas em lote passaram!");
 	} finally {
 		WaifuCommands.api.post = originalPost;

@@ -9081,11 +9081,13 @@ async function processOfferBatch({ userId, ids, action }) {
 				`/market/offers/${encodeURIComponent(offerId)}/${action === "accept" ? "accept" : "reject"}`,
 				{ userId }
 			);
-			if (action === "accept" && !data?.success) {
+			if (data?.success === false || (action === "accept" && !data?.success)) {
 				results.push({
 					id: offerId,
 					ok: false,
-					message: data?.reason || "Não deu pra aceitar a oferta."
+					message:
+						data?.reason ||
+						(action === "accept" ? "Não deu pra aceitar a oferta." : "Não deu pra negar a oferta.")
 				});
 			} else {
 				results.push({ id: offerId, ok: true, message: data?.message || "" });
@@ -9107,7 +9109,7 @@ async function processOfferBatch({ userId, ids, action }) {
 	return results;
 }
 
-function formatOfferBatchResults(results, action) {
+function formatOfferBatchResults(results, action, { totalPending, commandName } = {}) {
 	const ok = results.filter((r) => r.ok);
 	const failed = results.filter((r) => !r.ok);
 	const verb = action === "accept" ? "aceita(s)" : "negada(s)";
@@ -9120,6 +9122,9 @@ function formatOfferBatchResults(results, action) {
 	if (failed.length > 0) {
 		text += `\n⚠️ ${failed.length} oferta(s) falharam (podem ter sido aceitas/canceladas por outro lado). Confira com \`!mu-ofertas\`.`;
 	}
+	if (totalPending && totalPending > results.length) {
+		text += `\nℹ️ Lote limitado a ${results.length} de ${totalPending} oferta(s) pendente(s). Rode \`${commandName} all\` novamente para processar as restantes.`;
+	}
 	return text;
 }
 
@@ -9131,9 +9136,11 @@ async function runOfferBatch(bot, message, args, action) {
 
 	const parsed = parseOfferIds(args);
 	if (!parsed.all && parsed.ids.length === 0) {
+		telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "missing_args" });
 		return new ReturnMessage({ chatId, content: usageMsg });
 	}
 	if (!parsed.all && parsed.ids.length > OFFER_BATCH_MAX) {
+		telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "batch_too_large" });
 		return new ReturnMessage({
 			chatId,
 			content: `❌ Lote muito grande: máximo de ${OFFER_BATCH_MAX} ofertas por vez.`
@@ -9155,18 +9162,24 @@ async function runOfferBatch(bot, message, args, action) {
 		});
 	}
 	if (ids.length === 0) {
+		telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "no_pending_offers" });
 		return new ReturnMessage({
 			chatId,
 			content: "📬 Você não possui nenhuma oferta pendente no momento."
 		});
 	}
 
-	const results = await processOfferBatch({ userId, ids, action });
+	const totalPending = ids.length;
+	const truncated = totalPending > OFFER_BATCH_MAX;
+	const batchIds = truncated ? ids.slice(0, OFFER_BATCH_MAX) : ids;
+
+	const results = await processOfferBatch({ userId, ids: batchIds, action });
 	const okCount = results.filter((r) => r.ok).length;
 	telemetry.setAttrs({
 		"ravena.waifu.offer_batch.count": results.length,
 		"ravena.waifu.offer_batch.ok": okCount,
-		"ravena.waifu.offer_batch.failed": results.length - okCount
+		"ravena.waifu.offer_batch.failed": results.length - okCount,
+		"ravena.waifu.offer_batch.truncated": truncated
 	});
 
 	if (results.length === 1) {
@@ -9186,7 +9199,13 @@ async function runOfferBatch(bot, message, args, action) {
 				})
 			: new ReturnMessage({ chatId, content: `❌ ${r.message}` });
 	}
-	return new ReturnMessage({ chatId, content: formatOfferBatchResults(results, action) });
+	return new ReturnMessage({
+		chatId,
+		content: formatOfferBatchResults(results, action, {
+			totalPending: truncated ? totalPending : 0,
+			commandName
+		})
+	});
 }
 
 /**
