@@ -8450,8 +8450,8 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-vender <id> <o que procura>\` (alias: \`!mu-anunciar\`) — Anuncia uma waifu do seu harém nos classificados globais.\n`;
 	text += `• \`!mu-classificados\` — Lista as waifus disponíveis nos classificados globais.\n`;
 	text += `• \`!mu-ofertas\` — Lista ofertas pendentes enviadas por outros jogadores para suas waifus.\n`;
-	text += `• \`!mu-of-aceitar <id>\` — Aceita uma proposta de troca (transfere waifus, itens ou zinthos).\n`;
-	text += `• \`!mu-of-negar <id>\` — Nega uma proposta de troca recebida.\n\n`;
+	text += `• \`!mu-of-aceitar <id> [id...] | all\` — Aceita uma ou várias propostas de troca de uma vez (transfere waifus, itens ou zinthos).\n`;
+	text += `• \`!mu-of-negar <id> [id...] | all\` — Nega uma ou várias propostas de troca recebidas de uma vez.\n\n`;
 
 	text += `🛒 *Lojinha & Inventário (Consumíveis):*\n`;
 	text += `• \`!mu-loja [comprar] [item] [qtd]\` — Lista os consumíveis da loja ou compra usando Zinthos.\n`;
@@ -9002,8 +9002,8 @@ async function listarOfertasRecebidasCmd(bot, message) {
 			text += `\n`;
 		});
 
-		text += `Para aceitar: \`!mu-of-aceitar <ID>\`\n`;
-		text += `Para negar: \`!mu-of-negar <ID>\``;
+		text += `Para aceitar: \`!mu-of-aceitar <ID> [ID...] | all\`\n`;
+		text += `Para negar: \`!mu-of-negar <ID> [ID...] | all\``;
 
 		return new ReturnMessage({ chatId, content: text });
 	} catch (err) {
@@ -9020,75 +9020,208 @@ async function listarOfertasRecebidasCmd(bot, message) {
  * Aceita uma oferta via comando bot
  * !mu-of-aceitar <id>
  */
-async function aceitarOfertaCmd(bot, message, args) {
-	const chatId = message.group ?? message.author;
-	const userId = getUserId(message);
+// ─── Ofertas em lote (!mu-of-aceitar / !mu-of-negar) ────────────────────────
+// Aceita vários IDs de uma vez (separados por espaço ou vírgula) ou `all`/`todas`
+// para todas as ofertas pendentes. Os endpoints da API são por-item, então o
+// lote processa em sequência com tolerância a falha parcial.
+const OFFER_BATCH_MAX = 50;
+const OFFER_BATCH_DELAY_MS = 150;
 
-	if (!args || !args[0]) {
-		return new ReturnMessage({
-			chatId,
-			content: "❌ Uso: `!mu-of-aceitar <ID-da-oferta>`\nConsulte os IDs com `!mu-ofertas`."
-		});
+/**
+ * Interpreta os args de !mu-of-aceitar / !mu-of-negar.
+ * @returns {{ all: boolean, ids: string[] }}
+ */
+function parseOfferIds(args) {
+	const tokens = Array.isArray(args)
+		? args
+				.join(" ")
+				.split(/[\s,]+/)
+				.filter(Boolean)
+		: [];
+	if (tokens.some((t) => ["all", "todas", "tudo"].includes(t.toLowerCase()))) {
+		return { all: true, ids: [] };
 	}
+	return { all: false, ids: [...new Set(tokens)] };
+}
 
-	const offerId = args[0].trim();
+async function resolveOfferBatchIds(userId, parsed) {
+	if (!parsed.all) return parsed.ids;
+	const { data } = await api.get(`/market/offers?userId=${encodeURIComponent(userId)}`);
+	const offers = Array.isArray(data?.data) ? data.data : [];
+	return [
+		...new Set(
+			offers
+				.map((o) => o?.id)
+				.filter(Boolean)
+				.map(String)
+		)
+	];
+}
 
-	try {
-		const { data } = await api.post(`/market/offers/${encodeURIComponent(offerId)}/accept`, {
-			userId
-		});
-		if (data.success) {
-			return new ReturnMessage({
-				chatId,
-				content: `🎉 *Oferta Aceita!*\n\n${data.message || "Os personagens e itens foram trocados e transferidos."}`
-			});
-		} else {
-			return new ReturnMessage({
-				chatId,
-				content: `⚠️ ${data.reason || "Não deu pra aceitar a oferta."}`
-			});
-		}
-	} catch (err) {
-		const msg =
-			err?.response?.data?.reason ||
-			err?.response?.data?.error?.message ||
-			err?.message ||
-			"Erro ao aceitar oferta.";
-		return new ReturnMessage({ chatId, content: `❌ ${msg}` });
-	}
+function offerErrorMessage(err, fallback) {
+	return (
+		err?.response?.data?.reason ||
+		err?.response?.data?.error?.message ||
+		err?.response?.data?.message ||
+		err?.message ||
+		fallback
+	);
 }
 
 /**
- * Nega uma oferta via comando bot
- * !mu-of-negar <id>
+ * Processa ofertas uma a uma, sem abortar o lote na primeira falha.
+ * @returns {Promise<Array<{ id: string, ok: boolean, message: string }>>}
  */
-async function negarOfertaCmd(bot, message, args) {
+async function processOfferBatch({ userId, ids, action }) {
+	const results = [];
+	for (let i = 0; i < ids.length; i++) {
+		const offerId = ids[i];
+		try {
+			const { data } = await api.post(
+				`/market/offers/${encodeURIComponent(offerId)}/${action === "accept" ? "accept" : "reject"}`,
+				{ userId }
+			);
+			if (data?.success === false || (action === "accept" && !data?.success)) {
+				results.push({
+					id: offerId,
+					ok: false,
+					message:
+						data?.reason ||
+						(action === "accept" ? "Não deu pra aceitar a oferta." : "Não deu pra negar a oferta.")
+				});
+			} else {
+				results.push({ id: offerId, ok: true, message: data?.message || "" });
+			}
+		} catch (err) {
+			results.push({
+				id: offerId,
+				ok: false,
+				message: offerErrorMessage(
+					err,
+					action === "accept" ? "Erro ao aceitar oferta." : "Erro ao negar oferta."
+				)
+			});
+		}
+		if (i < ids.length - 1 && OFFER_BATCH_DELAY_MS > 0) {
+			await new Promise((resolve) => setTimeout(resolve, OFFER_BATCH_DELAY_MS));
+		}
+	}
+	return results;
+}
+
+function formatOfferBatchResults(results, action, { totalPending, commandName } = {}) {
+	const ok = results.filter((r) => r.ok);
+	const failed = results.filter((r) => !r.ok);
+	const verb = action === "accept" ? "aceita(s)" : "negada(s)";
+	let text = `${action === "accept" ? "🎉" : "👎"} *${ok.length} de ${results.length} oferta(s) ${verb}.*\n\n`;
+	for (const r of results) {
+		text += r.ok
+			? `✅ \`${r.id}\`${r.message ? ` — ${r.message}` : ""}\n`
+			: `❌ \`${r.id}\` — ${r.message}\n`;
+	}
+	if (failed.length > 0) {
+		text += `\n⚠️ ${failed.length} oferta(s) falharam (podem ter sido aceitas/canceladas por outro lado). Confira com \`!mu-ofertas\`.`;
+	}
+	if (totalPending && totalPending > results.length) {
+		text += `\nℹ️ Lote limitado a ${results.length} de ${totalPending} oferta(s) pendente(s). Rode \`${commandName} all\` novamente para processar as restantes.`;
+	}
+	return text;
+}
+
+async function runOfferBatch(bot, message, args, action) {
 	const chatId = message.group ?? message.author;
 	const userId = getUserId(message);
+	const commandName = action === "accept" ? "!mu-of-aceitar" : "!mu-of-negar";
+	const usageMsg = `❌ Uso: \`${commandName} <ID-da-oferta> [ID...] | all\`\nConsulte os IDs com \`!mu-ofertas\`.`;
 
-	if (!args || !args[0]) {
+	const parsed = parseOfferIds(args);
+	if (!parsed.all && parsed.ids.length === 0) {
+		telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "missing_args" });
+		return new ReturnMessage({ chatId, content: usageMsg });
+	}
+	if (!parsed.all && parsed.ids.length > OFFER_BATCH_MAX) {
+		telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "batch_too_large" });
 		return new ReturnMessage({
 			chatId,
-			content: "❌ Uso: `!mu-of-negar <ID-da-oferta>`\nConsulte os IDs com `!mu-ofertas`."
+			content: `❌ Lote muito grande: máximo de ${OFFER_BATCH_MAX} ofertas por vez.`
 		});
 	}
 
-	const offerId = args[0].trim();
+	telemetry.setAttrs({
+		"ravena.waifu.offer_batch.action": action,
+		"ravena.waifu.offer_batch.all": parsed.all
+	});
 
+	let ids;
 	try {
-		await api.post(`/market/offers/${encodeURIComponent(offerId)}/reject`, { userId });
+		ids = await resolveOfferBatchIds(userId, parsed);
+	} catch (err) {
 		return new ReturnMessage({
 			chatId,
-			content: "👎 *Oferta Negada com Sucesso.*\nO proponente foi notificado."
+			content: `❌ ${offerErrorMessage(err, "Erro ao buscar ofertas.")}`
 		});
-	} catch (err) {
-		const msg =
-			err?.response?.data?.error?.message ||
-			err?.response?.data?.message ||
-			err?.message ||
-			"Erro ao negar oferta.";
-		return new ReturnMessage({ chatId, content: `❌ ${msg}` });
 	}
+	if (ids.length === 0) {
+		telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "no_pending_offers" });
+		return new ReturnMessage({
+			chatId,
+			content: "📬 Você não possui nenhuma oferta pendente no momento."
+		});
+	}
+
+	const totalPending = ids.length;
+	const truncated = totalPending > OFFER_BATCH_MAX;
+	const batchIds = truncated ? ids.slice(0, OFFER_BATCH_MAX) : ids;
+
+	const results = await processOfferBatch({ userId, ids: batchIds, action });
+	const okCount = results.filter((r) => r.ok).length;
+	telemetry.setAttrs({
+		"ravena.waifu.offer_batch.count": results.length,
+		"ravena.waifu.offer_batch.ok": okCount,
+		"ravena.waifu.offer_batch.failed": results.length - okCount,
+		"ravena.waifu.offer_batch.truncated": truncated
+	});
+
+	if (results.length === 1) {
+		const r = results[0];
+		if (action === "accept") {
+			return r.ok
+				? new ReturnMessage({
+						chatId,
+						content: `🎉 *Oferta Aceita!*\n\n${r.message || "Os personagens e itens foram trocados e transferidos."}`
+					})
+				: new ReturnMessage({ chatId, content: `⚠️ ${r.message}` });
+		}
+		return r.ok
+			? new ReturnMessage({
+					chatId,
+					content: "👎 *Oferta Negada com Sucesso.*\nO proponente foi notificado."
+				})
+			: new ReturnMessage({ chatId, content: `❌ ${r.message}` });
+	}
+	return new ReturnMessage({
+		chatId,
+		content: formatOfferBatchResults(results, action, {
+			totalPending: truncated ? totalPending : 0,
+			commandName
+		})
+	});
+}
+
+/**
+ * Aceita uma (ou várias) oferta(s) via comando bot
+ * !mu-of-aceitar <id> [id...] | all
+ */
+async function aceitarOfertaCmd(bot, message, args) {
+	return runOfferBatch(bot, message, args, "accept");
+}
+
+/**
+ * Nega uma (ou várias) oferta(s) via comando bot
+ * !mu-of-negar <id> [id...] | all
+ */
+async function negarOfertaCmd(bot, message, args) {
+	return runOfferBatch(bot, message, args, "reject");
 }
 
 /**
@@ -11763,7 +11896,7 @@ const commands = [
 	new Command({
 		name: "mu-of-aceitar",
 		cooldown: 20,
-		description: "Aceita uma oferta recebida nos classificados pelo ID",
+		description: "Aceita uma ou várias ofertas recebidas nos classificados (vários IDs ou all)",
 		category: "mudae",
 		group: "muwaifu-market",
 		needsArgs: true,
@@ -11775,7 +11908,8 @@ const commands = [
 	new Command({
 		name: "mu-of-negar",
 		cooldown: 20,
-		description: "Nega ou recusa uma oferta recebida nos classificados pelo ID",
+		description:
+			"Nega ou recusa uma ou várias ofertas recebidas nos classificados (vários IDs ou all)",
 		category: "mudae",
 		group: "muwaifu-market",
 		needsArgs: true,
@@ -11981,7 +12115,10 @@ const helper = {
 		{
 			cmd: "!mu-of-aceitar / !mu-of-negar",
 			desc: "Aceita ou recusa uma proposta de troca nos seus classificados",
-			usage: ["!mu-of-aceitar <id-da-oferta>", "!mu-of-negar <id-da-oferta>"],
+			usage: [
+				"!mu-of-aceitar <id-da-oferta> [id...] | all",
+				"!mu-of-negar <id-da-oferta> [id...] | all"
+			],
 			category: "mudae"
 		},
 		{
@@ -12459,6 +12596,7 @@ module.exports = {
 	listarOfertasRecebidasCmd,
 	aceitarOfertaCmd,
 	negarOfertaCmd,
+	parseOfferIds,
 	investirWaifuCmd,
 	listarInvestimentosCmd,
 	cotarWaifuCmd,
