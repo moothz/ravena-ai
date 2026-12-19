@@ -5871,10 +5871,8 @@ async function editarColecao(bot, message, args) {
 	const payload = {};
 	if (parts.length >= 2 && parts[1]) payload.name = parts[1];
 	if (parts.length >= 3) {
-		payload.description =
-			parts.slice(2).join("|").trim().toLowerCase() === "limpar"
-				? ""
-				: parts.slice(2).join("|").trim();
+		const rawDesc = parts.slice(2).join("|").trim();
+		payload.description = rawDesc.toLowerCase() === "limpar" ? "" : rawDesc;
 	}
 	if (Object.keys(payload).length === 0) {
 		return new ReturnMessage({
@@ -5888,7 +5886,7 @@ async function editarColecao(bot, message, args) {
 		const { data } = await api.get(`/user/${userId}/collections`);
 		const collections = data.data || [];
 
-		const idx = parseInt(query, 10);
+		const idx = /^\d+$/.test(query) ? parseInt(query, 10) : NaN;
 		let target = null;
 		if (!isNaN(idx) && idx >= 1 && idx <= collections.length) {
 			target = collections[idx - 1];
@@ -5912,8 +5910,8 @@ async function editarColecao(bot, message, args) {
 		);
 		const col = patchData.data || {};
 
-		let msg = `📂 *Coleção "${col.name || target.name}" atualizada com sucesso!*\n`;
-		if (col.description) msg += `📝 _${col.description}_`;
+		let msg = `📂 *Coleção "${col.name || target.name}" atualizada com sucesso!*`;
+		if (col.description) msg += `\n📝 _${col.description}_`;
 		return new ReturnMessage({ chatId, content: msg });
 	} catch (err) {
 		return handleApiError(err, chatId, "Erro ao editar coleção.");
