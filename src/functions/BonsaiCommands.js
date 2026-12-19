@@ -84,6 +84,32 @@ function getBonsaiUrl() {
 
 const aesthetic = "\n\n(Aesthetic: Gothic, lightly purple-ish tinted atmosphere, cartoony)";
 
+// WhatsApp/Telegram limitam a legenda de imagem a ~1024 chars; teto seguro de 1000.
+const MAX_IMAGE_CAPTION_CHARS = 1000;
+
+function buildImageCaption(prompt, generationTime, safetyMsg = "") {
+	return `🎨 *Prompt:* ${prompt}\n📊 *Modelo:* _bonsai-ternary_\n🕐 *Tempo:* ${generationTime}s${safetyMsg}`;
+}
+
+// Caption acima do teto não vai na legenda (o envio seria rejeitado): a mídia
+// vai sem legenda e o texto completo segue como mensagem separada.
+function imageReturnMessages({ chatId, media, caption, isViewOnce = false }) {
+	const messages = [
+		new ReturnMessage({
+			chatId,
+			content: media,
+			options: {
+				...(caption.length <= MAX_IMAGE_CAPTION_CHARS ? { caption } : {}),
+				...(isViewOnce ? { isViewOnce } : {})
+			}
+		})
+	];
+	if (caption.length > MAX_IMAGE_CAPTION_CHARS) {
+		messages.push(new ReturnMessage({ chatId, content: caption, delay: 500 }));
+	}
+	return messages;
+}
+
 /**
  * Tenta obter um prompt refinado a partir de uma imagem + modificações do usuário.
  * Faz duas chamadas LLM:
@@ -434,7 +460,7 @@ async function generateImage(bot, message, args, group, skipNotify = true, optio
 			tempImagePath
 		);
 
-		const caption = `🎨 *Prompt:* ${prompt}\n📊 *Modelo:* _bonsai-ternary_\n🕐 *Tempo:* ${generationTime}s${safetyMsg}`;
+		const caption = buildImageCaption(prompt, generationTime, safetyMsg);
 
 		const media = await bot.createMedia(tempImagePath);
 		const filterNSFW = group?.filters?.nsfw ?? false;
@@ -456,27 +482,10 @@ async function generateImage(bot, message, args, group, skipNotify = true, optio
 					})
 				);
 
-				returnMessages.push(
-					new ReturnMessage({
-						chatId,
-						content: media,
-						options: {
-							caption,
-							isViewOnce: true
-						}
-					})
-				);
+				returnMessages.push(...imageReturnMessages({ chatId, media, caption, isViewOnce: true }));
 			}
 		} else {
-			returnMessages.push(
-				new ReturnMessage({
-					chatId,
-					content: media,
-					options: {
-						caption
-					}
-				})
-			);
+			returnMessages.push(...imageReturnMessages({ chatId, media, caption }));
 		}
 
 		return returnMessages.length === 1 ? returnMessages[0] : returnMessages;
@@ -545,5 +554,8 @@ module.exports = {
 	helper,
 	commands,
 	generateImage,
-	trackBonsaiStats
+	trackBonsaiStats,
+	MAX_IMAGE_CAPTION_CHARS,
+	buildImageCaption,
+	imageReturnMessages
 };
