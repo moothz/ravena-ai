@@ -280,7 +280,7 @@ async function generateImage(bot, message, args, group, skipNotify = true, optio
 			const startTime = Date.now();
 			let response;
 			const requestPayload = {
-				prompt: prompt + aesthetic,
+				prompt: options.freeStyle ? prompt : prompt + aesthetic,
 				width: targetWidth,
 				height: targetHeight,
 				seed: Math.floor(Math.random() * 9999999),
