@@ -5842,6 +5842,83 @@ async function criarColecao(bot, message, args) {
 }
 
 /**
+ * Edita título e/ou descrição de uma coleção já criada
+ * (!mu-col-editar <pasta> | <novo título> | <nova descrição>)
+ * Segmento omitido/vazio preserva o campo atual; descrição vazia ou "limpar" apaga a descrição.
+ */
+async function editarColecao(bot, message, args) {
+	const chatId = message.group ?? message.author;
+	const userId = getUserId(message);
+	const rawInput = (args || []).join(" ").trim();
+
+	if (!rawInput) {
+		return new ReturnMessage({
+			chatId,
+			content:
+				"❌ Informe a pasta e o que deseja editar.\nExemplo: `!mu-col-editar Isekai | Novo Nome`\nSó a descrição: `!mu-col-editar Isekai | | Nova descrição`\nLimpar a descrição: `!mu-col-editar Isekai | | limpar`"
+		});
+	}
+
+	const parts = rawInput.split("|").map((p) => p.trim());
+	const query = parts[0];
+	if (!query) {
+		return new ReturnMessage({
+			chatId,
+			content: "❌ Informe o nome ou número da pasta.\nExemplo: `!mu-col-editar Isekai | Novo Nome`"
+		});
+	}
+
+	const payload = {};
+	if (parts.length >= 2 && parts[1]) payload.name = parts[1];
+	if (parts.length >= 3) {
+		const rawDesc = parts.slice(2).join("|").trim();
+		payload.description = rawDesc.toLowerCase() === "limpar" ? "" : rawDesc;
+	}
+	if (Object.keys(payload).length === 0) {
+		return new ReturnMessage({
+			chatId,
+			content:
+				"❌ Nada para editar: informe um novo título e/ou uma nova descrição.\nExemplo: `!mu-col-editar Isekai | Novo Nome | Nova descrição`"
+		});
+	}
+
+	try {
+		const { data } = await api.get(`/user/${userId}/collections`);
+		const collections = data.data || [];
+
+		const idx = /^\d+$/.test(query) ? parseInt(query, 10) : NaN;
+		let target = null;
+		if (!isNaN(idx) && idx >= 1 && idx <= collections.length) {
+			target = collections[idx - 1];
+		} else {
+			const qLower = query.toLowerCase();
+			target =
+				collections.find((c) => c.id === query || c.name.toLowerCase() === qLower) ||
+				collections.find((c) => c.name.toLowerCase().includes(qLower));
+		}
+
+		if (!target) {
+			return new ReturnMessage({
+				chatId,
+				content: `❌ Coleção "${query}" não encontrada.\nUse \`!mu-colecoes\` para listar suas pastas.`
+			});
+		}
+
+		const { data: patchData } = await api.patch(
+			`/user/${userId}/collections/${encodeURIComponent(target.id)}`,
+			payload
+		);
+		const col = patchData.data || {};
+
+		let msg = `📂 *Coleção "${col.name || target.name}" atualizada com sucesso!*`;
+		if (col.description) msg += `\n📝 _${col.description}_`;
+		return new ReturnMessage({ chatId, content: msg });
+	} catch (err) {
+		return handleApiError(err, chatId, "Erro ao editar coleção.");
+	}
+}
+
+/**
  * Apaga uma coleção (os personagens permanecem no harém geral)
  */
 async function apagarColecao(bot, message, args) {
@@ -8411,6 +8488,7 @@ async function ajudaWaifus(bot, message) {
 	text += `📁 *Coleções (Pastas):*\n`;
 	text += `• \`!mu-colecoes [nome/nº] [| filtro]\` (aliases: \`!mu-colecao\`, \`!mu-cols\`) — Lista suas pastas ou exibe os personagens de uma coleção. Filtro aceita parte do nome/série, raridade (\`raro\`, \`épico\`...) ou \`favoritas\`.\n`;
 	text += `• \`!mu-col-nova <nome>\` (aliases: \`!mu-col-criar\`, \`!mu-col-new\`) — Cria uma nova coleção para organizar o harém (até 100).\n`;
+	text += `• \`!mu-col-editar <pasta> | <novo título> | <nova descrição>\` — Edita título e/ou descrição de uma pasta já criada (campo vazio preserva; descrição \`limpar\` apaga).\n`;
 	text += `• \`!mu-col-del <nome/nº>\` (aliases: \`!mu-col-rm\`) — Apaga uma pasta (personagens voltam ao harém geral).\n`;
 	text += `• \`!mu-col-add <pasta> | <personagem>\` — Move uma waifu do harém para a pasta.\n`;
 	text += `• \`!mu-col-rem <personagem>\` — Remove a waifu de sua pasta atual.\n`;
@@ -10961,6 +11039,18 @@ const commands = [
 		method: criarColecao
 	}),
 	new Command({
+		name: "mu-col-editar",
+		cooldown: 20,
+		description:
+			"Edita o título e/ou a descrição de uma coleção (!mu-col-editar <pasta> | <novo título> | <nova descrição>)",
+		category: "mudae",
+		group: "muwaifu-colecoes",
+		needsArgs: true,
+		reactions: { before: "✏️", after: "✅", error: "❌" },
+		reply: true,
+		method: editarColecao
+	}),
+	new Command({
 		name: "mu-col-del",
 		cooldown: 20,
 		description: "Apaga uma coleção mantendo os personagens no harém geral",
@@ -12532,6 +12622,7 @@ module.exports = {
 	gerenciarFotoHarem,
 	listarColecoes,
 	criarColecao,
+	editarColecao,
 	apagarColecao,
 	adicionarPersonagemColecao,
 	removerPersonagemColecao,

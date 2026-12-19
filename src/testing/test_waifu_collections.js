@@ -26,12 +26,14 @@ async function runTests() {
 	assert.ok(cmdNames.has("mu-col-del"), "Comando !mu-col-del deve estar registrado");
 	assert.ok(cmdNames.has("mu-col-add"), "Comando !mu-col-add deve estar registrado");
 	assert.ok(cmdNames.has("mu-col-rem"), "Comando !mu-col-rem deve estar registrado");
+	assert.ok(cmdNames.has("mu-col-editar"), "Comando !mu-col-editar deve estar registrado");
 	console.log("✓ Todos os comandos de coleções registrados com sucesso!");
 
 	// Mock do axios 'api'
 	const originalPost = WaifuCommands.api.post;
 	const originalGet = WaifuCommands.api.get;
 	const originalDelete = WaifuCommands.api.delete;
+	const originalPatch = WaifuCommands.api.patch;
 
 	async function waitForCaptured(targetCount, maxMs = 5000) {
 		const start = Date.now();
@@ -283,6 +285,23 @@ async function runTests() {
 		}
 
 		throw new Error(`Unexpected DELETE url: ${url}`);
+	};
+
+	WaifuCommands.api.patch = async (url, body) => {
+		if (
+			url.includes("/collections/") &&
+			!url.endsWith("/privacy") &&
+			!url.endsWith("/rules") &&
+			!url.endsWith("/lock")
+		) {
+			const colId = decodeURIComponent(url.split("/collections/")[1]);
+			const col = mockCollections.find((c) => c.id === colId);
+			if (!col) throw new Error("COLLECTION_NOT_FOUND");
+			if (body.name !== undefined) col.name = body.name;
+			if (body.description !== undefined) col.description = body.description || null;
+			return { data: { success: true, data: { ...col } } };
+		}
+		throw new Error(`Unexpected PATCH url: ${url}`);
 	};
 
 	try {
@@ -820,6 +839,68 @@ async function runTests() {
 
 		console.log("✓ Filtro de personagens dentro da coleção verificado com sucesso!");
 
+		// [Teste 11] !mu-col-editar edita título e descrição (feedback #86)
+		console.log("[Teste 11] Testando !mu-col-editar...");
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgEditarDesc = createMessage({
+			content: "!mu-col-editar Isekai | | Waifus de outro mundo, edição",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgEditarDesc);
+		const capEditarDesc = await waitForCaptured(1);
+		const editarDescContent = capEditarDesc[0]?.content || "";
+		assert.ok(
+			editarDescContent.includes('Coleção "Isekai" atualizada com sucesso!'),
+			`Deveria editar só a descrição, recebido: ${editarDescContent}`
+		);
+		assert.strictEqual(
+			mockCollections.find((c) => c.id === "col-1").description,
+			"Waifus de outro mundo, edição"
+		);
+		assert.strictEqual(mockCollections.find((c) => c.id === "col-1").name, "Isekai");
+
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgEditarNome = createMessage({
+			content: "!mu-col-editar 1 | Isekai Renomeada",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgEditarNome);
+		const capEditarNome = await waitForCaptured(1);
+		assert.ok(
+			(capEditarNome[0]?.content || "").includes(
+				'Coleção "Isekai Renomeada" atualizada com sucesso!'
+			)
+		);
+		assert.strictEqual(
+			mockCollections.find((c) => c.id === "col-1").description,
+			"Waifus de outro mundo, edição",
+			"Nome só não pode tocar a descrição"
+		);
+
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgEditarLimpar = createMessage({
+			content: "!mu-col-editar Isekai Renomeada | | limpar",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgEditarLimpar);
+		const capEditarLimpar = await waitForCaptured(1);
+		assert.ok((capEditarLimpar[0]?.content || "").includes("atualizada com sucesso!"));
+		assert.strictEqual(
+			mockCollections.find((c) => c.id === "col-1").description,
+			null,
+			"'limpar' deveria apagar a descrição"
+		);
+		console.log("✓ !mu-col-editar edita título/descrição e limpa com sucesso!");
+
 		console.log("\n🎉 TODOS OS TESTES PASSARAM COM SUCESSO! 🎉");
 		process.exit(0);
 	} catch (err) {
@@ -829,6 +910,7 @@ async function runTests() {
 		WaifuCommands.api.get = originalGet;
 		WaifuCommands.api.post = originalPost;
 		WaifuCommands.api.delete = originalDelete;
+		WaifuCommands.api.patch = originalPatch;
 	}
 }
 
