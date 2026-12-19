@@ -13,7 +13,8 @@ const TOOL_CALLING_POLICY = `### POLÍTICA OBRIGATÓRIA DE USO DE FERRAMENTAS:
 1. SEMPRE que o usuário fizer uma pergunta ou solicitação que possa ser respondida, enriquecida ou executada por uma ferramenta disponível (ex: previsão do tempo, horário/data, pesquisas na web, notícias, cotações/preços, wikipedia, filmes/séries no IMDb, animes, dados de placa de veículo, letras de música, jogos grátis, horóscopo, rankings do chat ou executar comandos nativos do bot via execute_bot_command), você DEVE chamar a ferramenta correspondente diretamente.
 2. Priorize executar a ferramenta para trazer a resposta ou ação pronta ao usuário; você pode complementar sua resposta sugerindo e ensinando o comando correspondente do bot (ex: '!clima <cidade>').
 3. Não peça confirmação prévia nem faça perguntas antes de buscar informações de leitura ou executar comandos. Invoque a ferramenta imediatamente.
-4. Para eventos recentes, dados em tempo real ou informações fora do seu conhecimento prévio, SEMPRE use as ferramentas de busca na web (web_search / fetch_web_content).`;
+4. Para eventos recentes, dados em tempo real ou informações fora do seu conhecimento prévio, SEMPRE use as ferramentas de busca na web (web_search / fetch_web_content).
+5. Para gerar uma imagem a pedido do usuário, use a ferramenta generate_image (geração livre via Bonsai, sem estética fixa) em vez de execute_bot_command com '!imagine' — passe o prompt completo do usuário, sem acrescentar estilo, estética ou contexto próprio.`;
 
 /**
  * Serviço para interagir com APIs de LLM
@@ -480,6 +481,49 @@ class LLMService {
 							}
 						},
 						required: ["command"]
+					}
+				}
+			},
+			{
+				type: "function",
+				function: {
+					name: "generate_image",
+					description:
+						"Gera uma imagem a partir de uma descrição textual usando o modelo Bonsai, em modo livre: o prompt é enviado exatamente como descrito, sem sufixo de estética fixa (diferente de '!imagine'). Use quando o usuário pedir para criar, desenhar ou gerar uma imagem. A imagem gerada é entregue ao usuário automaticamente; responda apenas confirmando em texto.",
+					parameters: {
+						type: "object",
+						properties: {
+							prompt: {
+								type: "string",
+								description:
+									"Descrição completa da imagem desejada, exatamente como o usuário pediu (sem acrescentar estilo, estética ou contexto próprio)."
+							},
+							width: {
+								type: "integer",
+								minimum: 256,
+								maximum: 2048,
+								description: "Largura da imagem em pixels (padrão 768)."
+							},
+							height: {
+								type: "integer",
+								minimum: 256,
+								maximum: 2048,
+								description: "Altura da imagem em pixels (padrão 768)."
+							},
+							steps: {
+								type: "integer",
+								minimum: 1,
+								maximum: 50,
+								description: "Número de passos de geração (padrão 6)."
+							},
+							guidance: {
+								type: "number",
+								minimum: 0,
+								maximum: 20,
+								description: "Força de aderência ao prompt (padrão 3.5)."
+							}
+						},
+						required: ["prompt"]
 					}
 				}
 			}
@@ -1115,6 +1159,66 @@ class LLMService {
 				this.logger.info(
 					`[LLMService] Resultado de get_group_ranking_stats (${res.length} caracteres)`
 				);
+				return res;
+			}
+
+			if (normalizedName === "generate_image") {
+				this.logger.info(`[LLMService] Executando generate_image para: "${args?.prompt}"`);
+				if (!options.bot || !options.message) {
+					return "Erro: Contexto de chat/bot não disponível para gerar a imagem.";
+				}
+				if (!args?.prompt || typeof args.prompt !== "string" || args.prompt.trim().length < 4) {
+					return "Erro: Informe uma descrição (prompt) com pelo menos 4 caracteres para gerar a imagem.";
+				}
+				if (process.env.DISABLE_IMAGINE_COMMAND === "true") {
+					return "A geração de imagens está desabilitada temporariamente.";
+				}
+				const clampNum = (val, min, max, round = false) => {
+					const n = Number(val);
+					if (val === undefined || val === null || !Number.isFinite(n)) return undefined;
+					const clamped = Math.min(max, Math.max(min, n));
+					return round ? Math.round(clamped) : clamped;
+				};
+				const { generateImage } = require("../functions/BonsaiCommands");
+				const result = await generateImage(
+					options.bot,
+					options.message,
+					[args.prompt.trim()],
+					options.group,
+					true,
+					{
+						isProgrammatic: true,
+						freeStyle: true,
+						width: clampNum(args.width, 256, 2048, true),
+						height: clampNum(args.height, 256, 2048, true),
+						steps: clampNum(args.steps, 1, 50, true),
+						guidance: clampNum(args.guidance, 0, 20, false)
+					}
+				);
+				const items = Array.isArray(result) ? result : result ? [result] : [];
+				if (!options.pendingReturnMessages) options.pendingReturnMessages = [];
+				options.pendingReturnMessages.push(...items);
+				const textParts = items
+					.filter((item) => item && typeof item === "object")
+					.map((item) =>
+						typeof item.content === "string" ? item.content.trim() : item.options?.caption?.trim()
+					)
+					.filter(Boolean);
+				const hasMedia = items.some(
+					(item) =>
+						item &&
+						typeof item === "object" &&
+						((item.content && typeof item.content !== "string") || Boolean(item.options?.caption))
+				);
+				let res;
+				if (!hasMedia && textParts.length) {
+					res = `Não foi possível entregar a imagem: ${textParts.join(" ")}`;
+				} else if (textParts.length) {
+					res = `Imagem gerada via Bonsai (modo livre, sem estética fixa) e entregue ao usuário. ${textParts.join(" ")}`;
+				} else {
+					res = "Imagem gerada via Bonsai (modo livre, sem estética fixa) e entregue ao usuário.";
+				}
+				this.logger.info(`[LLMService] Resultado de generate_image (${res.length} caracteres)`);
 				return res;
 			}
 
