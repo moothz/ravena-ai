@@ -1962,7 +1962,37 @@ async function audioStickerFromVideoCommand(bot, message, args, group) {
 	let preloadedVideoMedia = null;
 	let detectedVideoMime = null;
 
-	if (message.type === "video") {
+	if (message.type === "sticker") {
+		// Forma direta: comando na legenda da própria figurinha, que citou um áudio.
+		const parentAudioMsg =
+			typeof message.origin?.getQuotedMessage === "function"
+				? await message.origin.getQuotedMessage().catch(() => null)
+				: null;
+		const parentAudioType = String(parentAudioMsg?.type || "").toLowerCase();
+		const parentAudioViewOnce = Boolean(
+			parentAudioMsg?.isViewOnce || parentAudioMsg?.origin?.isViewOnce
+		);
+		if ((parentAudioType === "audio" || parentAudioType === "ptt") && !parentAudioViewOnce) {
+			return await createAudioStickerFromAudioAndSticker({
+				bot,
+				message,
+				args,
+				group,
+				chatId,
+				audioMsg: parentAudioMsg,
+				quotedStickerMsg: message,
+				cropType: stickerOptions.cropMode,
+				stickerOptions
+			});
+		}
+		await message.origin.react("❌");
+		return new ReturnMessage({
+			chatId,
+			content: parentAudioViewOnce
+				? "❌ O áudio citado pela figurinha é de visualização única e não pode virar figurinha com som."
+				: "Manda um vídeo com !sa na legenda ou responde a um vídeo com !sa para criar uma figurinha com som! 🎬🔊"
+		});
+	} else if (message.type === "video") {
 		videoMsg = message;
 	} else if (message.type === "audio" || message.type === "ptt") {
 		const quotedStickerMsg =
@@ -2239,7 +2269,57 @@ async function squareStickerCommand(bot, message, args, group, cropType) {
 	try {
 		let mediaBuffer, mimeType, quotedMessageId;
 		let isTextBubbleSticker = false;
+		let directStickerMedia = false;
 
+		// Forma direta: comando na legenda da própria figurinha, que citou um áudio.
+		if (message.type === "sticker") {
+			const parentAudioMsg =
+				typeof message.origin?.getQuotedMessage === "function"
+					? await message.origin.getQuotedMessage().catch(() => null)
+					: null;
+			const parentAudioType = String(parentAudioMsg?.type || "").toLowerCase();
+			const parentAudioViewOnce = Boolean(
+				parentAudioMsg?.isViewOnce || parentAudioMsg?.origin?.isViewOnce
+			);
+			if ((parentAudioType === "audio" || parentAudioType === "ptt") && !parentAudioViewOnce) {
+				return await createAudioStickerFromAudioAndSticker({
+					bot,
+					message,
+					args,
+					group,
+					chatId,
+					audioMsg: parentAudioMsg,
+					quotedStickerMsg: message,
+					cropType: stickerOptions.cropMode,
+					stickerOptions
+				});
+			}
+			// Sem áudio aproveitável citado (ou visualização única): reprocessa a própria figurinha.
+			if (message.content && message.content.data) {
+				mediaBuffer = message.content;
+				mimeType = message.content.mimetype;
+			} else if (typeof message.downloadMedia === "function") {
+				const media = await message.downloadMedia().catch(() => null);
+				if (!media || !media.data || !media.mimetype) {
+					await message.origin.react("❌");
+					return new ReturnMessage({
+						chatId,
+						content:
+							"❌ Não consegui baixar essa figurinha (a mídia expirou ou ficou indisponível)."
+					});
+				}
+				mediaBuffer = media;
+				mimeType = media.mimetype;
+			} else {
+				await message.origin.react("❌");
+				return new ReturnMessage({
+					chatId,
+					content: "❌ Não consegui baixar essa figurinha (a mídia expirou ou ficou indisponível)."
+				});
+			}
+			quotedMessageId = message.origin.id._serialized;
+			directStickerMedia = true;
+		}
 		// Extrair mídia e informações necessárias da mensagem direta ou citada
 		if (message.type === "audio" || message.type === "ptt") {
 			const quotedStickerMsg =
@@ -2673,7 +2753,7 @@ async function squareStickerCommand(bot, message, args, group, cropType) {
 				mimeType = "image/png";
 				quotedMessageId = message.origin.id._serialized;
 				isTextBubbleSticker = true;
-			} else {
+			} else if (!directStickerMedia) {
 				await message.origin.react("❌");
 				return new ReturnMessage({
 					chatId,
@@ -2850,7 +2930,7 @@ async function processAutoSticker(bot, message, group) {
 
 // Criar array de comandos usando a classe Command
 const STICKER_OPTIONS_DESC =
-	"Cria uma figurinha (imagem, vídeo, GIF ou documento)! Opções: hq (alta resolução/FPS), longo (até 60s), q (centro), qc (topo), qb (base), qe (esticado), qi (IA), fh/inv (espelhar horizontal), fv (espelhar vertical), 90 (girar 90° horário), -90/270 (anti-horário). Também cria/extrai figurinhas com som.";
+	"Cria uma figurinha (imagem, vídeo, GIF ou documento)! Opções: hq (alta resolução/FPS), longo (até 60s), q (centro), qc (topo), qb (base), qe (esticado), qi (IA), fh/inv (espelhar horizontal), fv (espelhar vertical), 90 (girar 90° horário), -90/270 (anti-horário). Também cria/extrai figurinhas com som: responde a uma figurinha com áudio, responde a um áudio com figurinha, ou usa na legenda de uma figurinha que citou um áudio.";
 
 const commands = [
 	new Command({
@@ -3229,7 +3309,7 @@ const commands = [
 	new Command({
 		name: "sa",
 		description:
-			"Transforma vídeo (ou áudio respondendo a figurinha) em figurinha com som (também aceita opções do !s)",
+			"Transforma vídeo (ou áudio respondendo a figurinha, ou figurinha na legenda que citou um áudio) em figurinha com som (também aceita opções do !s)",
 		category: "stickers",
 		group: "sstickersound",
 		needsMedia: true,
@@ -3248,7 +3328,7 @@ const commands = [
 	new Command({
 		name: "saudio",
 		description:
-			"Transforma vídeo (ou áudio respondendo a figurinha) em figurinha com som (também aceita opções do !s)",
+			"Transforma vídeo (ou áudio respondendo a figurinha, ou figurinha na legenda que citou um áudio) em figurinha com som (também aceita opções do !s)",
 		category: "stickers",
 		group: "sstickersound",
 		needsMedia: true,

@@ -922,6 +922,85 @@ async function runTests() {
 		);
 		console.log("✓ Ordem reversa cortou audio de 250s para ~240s");
 
+		const directSticker = (audioMsg) =>
+			buildMockMsg({
+				type: "sticker",
+				author: "5511999990003@s.whatsapp.net",
+				group: "120363000000000099@g.us",
+				content: { mimetype: "image/png", data: stickerPngBuffer.toString("base64") },
+				quotedMessage: audioMsg
+			});
+		const directAudioMsg = () =>
+			buildMockMsg({
+				type: "audio",
+				author: "5511999990002@s.whatsapp.net",
+				group: "120363000000000099@g.us",
+				content: { mimetype: "audio/wav", data: audioB64 }
+			});
+
+		console.log("\n15. Testando !s na legenda de figurinha que citou audio (forma direta)...");
+		resetCase(bot, cmdHandler);
+		await cmdHandler.processCommand(bot, directSticker(directAudioMsg()), "s", ["Legenda"], {
+			name: "Grupo Teste"
+		});
+		assert.strictEqual(bot.capturedMessages.length, 1, "Deve enviar 1 sticker com som");
+		const direct = bot.capturedMessages[0];
+		assert.strictEqual(direct.options.sendMediaAsSticker, true);
+		assert.strictEqual(direct.options.stickerName, "Legenda");
+		assert.strictEqual(direct.content.mimetype, "image/webp");
+		assert.strictEqual(direct.options.stickerAudio?.mimetype, "audio/ogg; codecs=opus");
+		assert.strictEqual(
+			Buffer.from(direct.options.stickerAudio.data, "base64").slice(0, 4).toString("utf8"),
+			"OggS"
+		);
+		console.log("✓ !s na legenda de figurinha que citou audio gerou sticker com som");
+
+		console.log("\n15b. Testando !sa na legenda de figurinha que citou audio (forma direta)...");
+		resetCase(bot, cmdHandler);
+		await cmdHandler.processCommand(bot, directSticker(directAudioMsg()), "sa", [], {
+			name: "Grupo Teste"
+		});
+		assert.strictEqual(bot.capturedMessages.length, 1, "Deve enviar 1 sticker com som");
+		const directSa = bot.capturedMessages[0];
+		assert.strictEqual(directSa.options.sendMediaAsSticker, true);
+		assert.strictEqual(directSa.options.stickerAudio?.mimetype, "audio/ogg; codecs=opus");
+		assert.strictEqual(
+			Buffer.from(directSa.options.stickerAudio.data, "base64").slice(0, 4).toString("utf8"),
+			"OggS"
+		);
+		console.log("✓ !sa na legenda de figurinha que citou audio gerou sticker com som");
+
+		console.log("\n15c. Testando recusa de audio de visualizacao unica na forma direta...");
+		for (const where of ["message", "origin"]) {
+			const viewOnceAudio = directAudioMsg();
+			viewOnceAudio.type = "ptt";
+			if (where === "message") viewOnceAudio.isViewOnce = true;
+			else viewOnceAudio.origin.isViewOnce = true;
+			resetCase(bot, cmdHandler);
+			await cmdHandler.processCommand(bot, directSticker(viewOnceAudio), "s", [], {
+				name: "Grupo Teste"
+			});
+			assert.ok(
+				!bot.capturedMessages.some((m) => m.options?.stickerAudio),
+				`Audio de visualizacao unica (${where}) nao pode virar sticker com som`
+			);
+			assert.ok(
+				!bot.capturedMessages.some((m) =>
+					JSON.stringify(m.content || "").includes(audioB64.slice(-64))
+				),
+				`Audio de visualizacao unica (${where}) nao pode ser reenviado`
+			);
+			resetCase(bot, cmdHandler);
+			await cmdHandler.processCommand(bot, directSticker(viewOnceAudio), "sa", [], {
+				name: "Grupo Teste"
+			});
+			assert.ok(
+				!bot.capturedMessages.some((m) => m.options?.stickerAudio),
+				`!sa: audio de visualizacao unica (${where}) nao pode virar sticker com som`
+			);
+		}
+		console.log("✓ Audio de visualizacao unica nao foi fundido na forma direta (!s nem !sa)");
+
 		console.log("\n=== TODOS OS TESTES DE STICKER COM SOM PASSARAM! ===");
 	} finally {
 		cleanupCommandHandlerTimers(cmdHandler);
