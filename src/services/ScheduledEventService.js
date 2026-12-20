@@ -331,6 +331,30 @@ function flattenBuffSelection(raw) {
 	return out;
 }
 
+/**
+ * Grant dinâmico de item da loja Waifuletes: id `waifu.shop:<itemId>`
+ * (ex.: `waifu.shop:border_don_jewel`, `waifu.shop:bg_sunset`). Aceita
+ * qualquer itemId snake_case; a existência é validada no grant (falha
+ * por usuário se o item não existir no waifuletes).
+ */
+const SHOP_ITEM_GRANT_PREFIX = "waifu.shop:";
+function resolveShopItemSpec(id) {
+	if (typeof id !== "string" || !id.startsWith(SHOP_ITEM_GRANT_PREFIX)) return null;
+	const itemId = id.slice(SHOP_ITEM_GRANT_PREFIX.length);
+	if (!/^[a-z0-9_]+$/i.test(itemId)) return null;
+	return {
+		id,
+		game: "waifu",
+		gameLabel: "Waifuletes",
+		key: "shop_item",
+		label: `Item da loja: ${itemId}`,
+		unit: "itens",
+		emoji: "🛒",
+		min: 1,
+		max: 10,
+	};
+}
+
 function validateSelectionMap(rawInput, catalogById, sectionTitle) {
 	const flattened = flattenBuffSelection(rawInput);
 	const result = {};
@@ -339,7 +363,7 @@ function validateSelectionMap(rawInput, catalogById, sectionTitle) {
 		if (rawVal === null || rawVal === undefined || rawVal === false || rawVal === "") {
 			continue;
 		}
-		const spec = catalogById[id];
+		const spec = catalogById[id] || resolveShopItemSpec(id);
 		if (!spec) {
 			throw createValidationError(`Buff desconhecido em ${sectionTitle}: "${id}".`);
 		}
@@ -417,6 +441,16 @@ function describeBuffSelection(startGrants = {}, ongoingBuffs = {}) {
 				displayText: `${item.emoji} ${item.label} (${item.gameLabel}): +${Number(val).toLocaleString("pt-BR")} ${item.unit}`
 			});
 		}
+	}
+	// Grants dinâmicos de item da loja (waifu.shop:<itemId>) não estão no catálogo.
+	for (const [id, val] of Object.entries(startGrants || {})) {
+		const spec = resolveShopItemSpec(id);
+		if (!spec || !(Number(val) > 0)) continue;
+		grantsList.push({
+			...spec,
+			value: Number(val),
+			displayText: `${spec.emoji} ${spec.label} (${spec.gameLabel}): +${Number(val).toLocaleString("pt-BR")} ${spec.unit}`
+		});
 	}
 
 	const buffsList = [];
@@ -716,12 +750,12 @@ class ScheduledEventService {
 	}
 
 	/**
-	 * Concede `amount` unidades do consumível oculto `egide_do_paraiso` a todos
-	 * os usuários Waifuletes via API privada do waifuletes (grant externo).
-	 * Falhas por usuário são isoladas e contadas — concessões já feitas não
-	 * são desfeitas. `deps` só existe para testes (fetch/ids/base/key).
+	 * Concede `amount` unidades de qualquer item da loja Waifuletes (`itemId`)
+	 * a todos os usuários via API privada (grant externo). Falhas por usuário
+	 * são isoladas e contadas — concessões já feitas não são desfeitas.
+	 * `deps` só existe para testes (fetch/ids/base/key).
 	 */
-	async grantEgideAll(amount, event, deps = {}) {
+	async grantShopItemAll(amount, itemId, event, deps = {}) {
 		const getUserIds =
 			deps.getUserIds ||
 			(async () => {
@@ -737,7 +771,7 @@ class ScheduledEventService {
 
 		const userIds = await getUserIds();
 		if (!Array.isArray(userIds) || userIds.length === 0) {
-			throw new Error("Nenhum usuário Waifuletes encontrado para conceder Égide do Paraíso");
+			throw new Error(`Nenhum usuário Waifuletes encontrado para conceder "${itemId}"`);
 		}
 
 		let granted = 0;
@@ -750,7 +784,7 @@ class ScheduledEventService {
 						method: "POST",
 						headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
 						body: JSON.stringify({
-							itemId: "egide_do_paraiso",
+							itemId,
 							amount,
 							source: "scheduled_event",
 							metadata: { eventId: event?.id ?? null, eventName: event?.name ?? null },
@@ -759,13 +793,13 @@ class ScheduledEventService {
 				);
 				if (!res || !res.ok) {
 					failed += 1;
-					logger.error(`[grantEgideAll] Grant de Égide falhou para ${userId} (HTTP ${res?.status || "sem resposta"})`);
+					logger.error(`[grantShopItemAll] Grant de "${itemId}" falhou para ${userId} (HTTP ${res?.status || "sem resposta"})`);
 					continue;
 				}
 				granted += 1;
 			} catch (err) {
 				failed += 1;
-				logger.error(`[grantEgideAll] Erro ao conceder Égide para ${userId}: ${err.message}`);
+				logger.error(`[grantShopItemAll] Erro ao conceder "${itemId}" para ${userId}: ${err.message}`);
 			}
 		}
 		return { granted, failed, total: userIds.length };
@@ -833,11 +867,18 @@ class ScheduledEventService {
 					}
 					results.push({ grantId, ok: true, amount });
 				} else if (grantId === "waifu.egide") {
-					const r = await this.grantEgideAll(amount, event);
+					const r = await this.grantShopItemAll(amount, "egide_do_paraiso", event);
 					if (r.granted === 0) {
 						throw new Error(`Grant de Égide falhou para todos os ${r.total} usuário(s)`);
 					}
 					results.push({ grantId, ok: r.failed === 0, amount, granted: r.granted, failed: r.failed, total: r.total });
+				} else if (grantId.startsWith("waifu.shop:")) {
+					const shopItemId = grantId.slice("waifu.shop:".length);
+					const r = await this.grantShopItemAll(amount, shopItemId, event);
+					if (r.granted === 0) {
+						throw new Error(`Grant de "${shopItemId}" falhou para todos os ${r.total} usuário(s)`);
+					}
+					results.push({ grantId, ok: r.failed === 0, amount, itemId: shopItemId, granted: r.granted, failed: r.failed, total: r.total });
 				} else if (grantId === "pesca.iscas") {
 					await this.database.dbRun(
 						"fishing",
@@ -1009,3 +1050,4 @@ module.exports.formatDurationPtBr = formatDurationPtBr;
 module.exports.formatDateTimeBRT = formatDateTimeBRT;
 module.exports.generateWhatsAppMessage = generateWhatsAppMessage;
 module.exports.classifyEvents = classifyEvents;
+module.exports.resolveShopItemSpec = resolveShopItemSpec;
