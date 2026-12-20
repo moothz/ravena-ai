@@ -10,7 +10,7 @@ import textos from "./textos.js";
 import provedores from "./provedores.js";
 import logs from "./logs.js";
 import banco from "./banco.js";
-import eventos from "./eventos.js";
+import eventos from "./eventos.js?v=20261220-waifu-egide";
 import carga from "./carga.js";
 import bicho from "./bicho.js";
 import pessoas from "./pessoas.js";

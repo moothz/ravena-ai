@@ -659,14 +659,88 @@ async function renderForm(root, ctx) {
 		msgState.textContent = manual ? "escrita à mão: não muda sozinha" : "gerada automaticamente";
 	};
 
-	const payload = () => ({
-		name: nameIn.value.trim(),
-		startTime: startIn.value,
-		endTime: endIn.value,
-		startGrants: grants.collect(),
-		ongoingBuffs: buffs.collect(),
-		message: msgIn.value
+	// Item genérico da loja Waifuletes (waifu.shop:<itemId>): backgrounds,
+	// bordas e qualquer consumível. Pré-preenche a primeira entrada existente.
+	const existingShopGrant =
+		base && base.startGrants
+			? Object.entries(base.startGrants).find(([id]) => id.startsWith("waifu.shop:"))
+			: null;
+	const shopItemCb = h("input", { type: "checkbox", "data-bonus": "waifu.shop" });
+	shopItemCb.checked = Boolean(existingShopGrant);
+	const shopItemIdIn = h("input", {
+		type: "text",
+		autocomplete: "off",
+		class: "ev-num",
+		"aria-label": "Item da loja (itemId)",
+		placeholder: "ex.: border_don_jewel"
 	});
+	shopItemIdIn.value = existingShopGrant ? existingShopGrant[0].slice("waifu.shop:".length) : "";
+	shopItemIdIn.disabled = !shopItemCb.checked;
+	const shopItemNum = h("input", {
+		type: "text",
+		inputmode: "numeric",
+		pattern: "[0-9]*",
+		autocomplete: "off",
+		class: "ev-num",
+		"aria-label": "Item da loja: quantidade (itens)",
+		"data-min": "1",
+		"data-max": "10"
+	});
+	shopItemNum.value = existingShopGrant ? String(existingShopGrant[1]) : "1";
+	shopItemNum.disabled = !shopItemCb.checked;
+	const shopItemRow = h(
+		"div",
+		{ class: "ev-bonus", "data-checked": String(shopItemCb.checked) },
+		h(
+			"label",
+			{ class: "ev-bonus-check" },
+			shopItemCb,
+			h(
+				"span",
+				{ class: "ev-bonus-tx" },
+				h("span", { class: "ev-bonus-name", text: "🛒 Item da loja" })
+			)
+		),
+		h(
+			"span",
+			{ class: "ev-bonus-val" },
+			shopItemIdIn,
+			shopItemNum,
+			h("span", { class: "ev-unit", text: "itens" })
+		)
+	);
+	const shopItemSection = h(
+		"fieldset",
+		{ class: "ev-section" },
+		h("legend", { text: "Item da loja (Waifuletes)" }),
+		h(
+			"p",
+			{ class: "fld-hint" },
+			"Qualquer item da loja (background, borda ou consumível) pelo itemId, creditado a todos ao começar. 1 a 10 unidades."
+		),
+		shopItemRow
+	);
+
+	const payload = () => {
+		const startGrants = grants.collect();
+		if (shopItemCb.checked) {
+			const itemId = shopItemIdIn.value.trim();
+			if (!/^[a-z0-9_]+$/i.test(itemId))
+				throw new Error('Informe o itemId da loja (ex.: "border_don_jewel").');
+			const n = Number(shopItemNum.value);
+			if (!Number.isInteger(n) || n < 1 || n > 10)
+				throw new Error('"Item da loja" aceita valores entre 1 e 10 (itens).');
+			startGrants[`waifu.shop:${itemId}`] = n;
+		}
+		return {
+			name: nameIn.value.trim(),
+			startTime: startIn.value,
+			endTime: endIn.value,
+			startGrants,
+			ongoingBuffs: buffs.collect(),
+			message: msgIn.value
+		};
+	};
 
 	let genSeq = 0;
 	const preview = debounce(async () => {
@@ -690,6 +764,20 @@ async function renderForm(root, ctx) {
 		showDuration();
 		preview();
 	};
+
+	shopItemCb.addEventListener("change", () => {
+		shopItemRow.dataset.checked = String(shopItemCb.checked);
+		shopItemIdIn.disabled = !shopItemCb.checked;
+		shopItemNum.disabled = !shopItemCb.checked;
+		if (shopItemCb.checked) shopItemIdIn.focus();
+		changed();
+	});
+	shopItemIdIn.addEventListener("input", changed);
+	shopItemNum.addEventListener("input", () => {
+		const clean = shopItemNum.value.replace(/[^0-9]/g, "");
+		if (clean !== shopItemNum.value) shopItemNum.value = clean;
+		changed();
+	});
 
 	const grants = bonusSection(
 		"Ao começar",
@@ -761,6 +849,7 @@ async function renderForm(root, ctx) {
 			fEnd,
 			durHint,
 			grants.el,
+			shopItemSection,
 			buffs.el,
 			fMsg,
 			h("div", { class: "ev-msg-acts" }, genBtn, copyBtn, msgState),
