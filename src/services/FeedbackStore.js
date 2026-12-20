@@ -592,6 +592,71 @@ class FeedbackStore {
 	}
 
 	/**
+	 * Ranking read-only de colaboradores (feedback #92): agrega por user_key
+	 * apenas feedbacks atendidos de tipo bug/sugestao. É uma proxy de volume,
+	 * não de utilidade — a curadoria manual continua obrigatória antes de
+	 * qualquer prêmio. Desempate: mais bugs atendidos, depois primeiro
+	 * registro mais antigo.
+	 * @param {Object} [opts]
+	 * @param {number} [opts.limit] máximo de colaboradores (1..100, padrão 10)
+	 * @param {number} [opts.since] criado_em mínimo (ms epoch) para recorte por season
+	 * @returns {Promise<Array<{userKey: string, userName: string|null, total: number, bugs: number, sugestoes: number, prs: number, firstCreated: number, lastCreated: number}>>}
+	 * `prs` conta PRs DISTINTOS vinculados (pr_url não vazio) aos atendidos do
+	 * jogador — nem todo atendido gera modificação de código, então atendidos
+	 * sem PR contam no `total`, mas não em `prs`.
+	 */
+	async getContributorsRanking({ limit = 10, since } = {}) {
+		const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 100);
+		const where = ["status = ?", "tipo IN ('bug', 'sugestao')"];
+		const params = [STATUS.ATENDIDA];
+		if (Number.isFinite(Number(since)) && Number(since) > 0) {
+			where.push("criado_em >= ?");
+			params.push(Number(since));
+		}
+		try {
+			const rows =
+				(await this.database.dbAll(
+					DB_NAME,
+					`SELECT user_key, user_name, tipo, criado_em, pr_url FROM feedback
+					 WHERE ${where.join(" AND ")} ORDER BY criado_em ASC`,
+					params
+				)) || [];
+			const byUser = new Map();
+			for (const row of rows) {
+				const key = normalizeKey(row.user_key);
+				if (!key) continue;
+				let entry = byUser.get(key);
+				if (!entry) {
+					entry = {
+						userKey: key,
+						userName: row.user_name || null,
+						total: 0,
+						bugs: 0,
+						sugestoes: 0,
+						prUrls: new Set(),
+						firstCreated: row.criado_em,
+						lastCreated: row.criado_em
+					};
+					byUser.set(key, entry);
+				}
+				entry.total += 1;
+				if (row.tipo === "bug") entry.bugs += 1;
+				else if (row.tipo === "sugestao") entry.sugestoes += 1;
+				if (row.pr_url && String(row.pr_url).trim()) entry.prUrls.add(String(row.pr_url).trim());
+				if (row.user_name) entry.userName = row.user_name;
+				entry.lastCreated = Math.max(entry.lastCreated, row.criado_em);
+			}
+			return [...byUser.values()]
+				.map(({ prUrls, ...entry }) => ({ ...entry, prs: prUrls.size }))
+				.sort((a, b) => b.total - a.total || b.bugs - a.bugs || a.firstCreated - b.firstCreated)
+				.slice(0, safeLimit);
+		} catch (err) {
+			this.logger.error(`[getContributorsRanking] Erro: ${err.message}`);
+			return [];
+		}
+	}
+
+	/**
 	 * Atualiza campos editáveis de um feedback pelo painel /admin.
 	 * Campos omitidos (undefined) não são alterados; string vazia limpa campos opcionais.
 	 * @param {number} id

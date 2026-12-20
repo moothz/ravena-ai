@@ -137,12 +137,14 @@ function registerHubRoutes(api, { service, overview, openers, jobs, groups } = {
 				const chosen = identities.find((i) => i.platformId === userId) || identities[0];
 				const tipo = String(req.body?.tipo || "");
 				const MIN_CHARS = { bug: 30, sugestao: 15, duvida: 15 };
-				if (!Object.hasOwn(MIN_CHARS, tipo))
+				if (!Object.hasOwn(MIN_CHARS, tipo)) {
+					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "invalid_tipo" });
 					throw new AccountError(
 						"invalid_tipo",
 						"Tipo inválido. Use sugestão, bug ou dúvida.",
 						400
 					);
+				}
 				const texto = String(req.body?.texto || "").trim();
 				if (texto.length < MIN_CHARS[tipo]) {
 					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "mensagem_curta" });
@@ -152,12 +154,14 @@ function registerHubRoutes(api, { service, overview, openers, jobs, groups } = {
 						400
 					);
 				}
-				if (texto.length > 2000)
+				if (texto.length > 2000) {
+					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "mensagem_longa" });
 					throw new AccountError(
 						"mensagem_longa",
 						"Texto muito longo (máximo de 2000 caracteres).",
 						400
 					);
+				}
 				const FeedbackStore = require("../../services/FeedbackStore");
 				const row = await telemetry.withSpan(
 					"hub feedback.create",

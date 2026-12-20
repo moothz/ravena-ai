@@ -1493,7 +1493,7 @@ function feedbackContent(data) {
 							onConfirm: () => {
 								const fn = async () => {
 									try {
-										await call("POST", `/api/hub/feedback/${f.id}/cancel`);
+										await call("POST", `/api/hub/feedback/${f.id}/cancel`, {});
 										f.status = "cancelada";
 										toast(`Feedback #${f.id} cancelado.`, "ok");
 										const panel = document.getElementById("hub-tabpanel");
@@ -1536,11 +1536,11 @@ function feedbackContent(data) {
 			placeholder: "Sua dúvida sobre o grupo ou o bot…"
 		}
 	];
-	let tipoSelecionado = TIPOS[0];
+	let tipoSelecionado = null;
 	const ta = h("textarea", {
 		rows: 4,
 		class: "input",
-		placeholder: tipoSelecionado.placeholder,
+		placeholder: TIPOS[0].placeholder,
 		style: "width: 100%; box-sizing: border-box;"
 	});
 	const hint = h("small", { class: "field-hint", text: "" });
@@ -1549,6 +1549,7 @@ function feedbackContent(data) {
 		class: "btn btn-primary btn-sm",
 		text: "Enviar",
 		onClick: async () => {
+			if (!tipoSelecionado) return;
 			try {
 				await busy(sendBtn, "Enviando…", async () => {
 					await call("POST", "/api/hub/feedback", {
@@ -1567,25 +1568,7 @@ function feedbackContent(data) {
 	});
 	const formBox = h(
 		"div",
-		{ class: "fb-form", hidden: true, style: "display: grid; gap: 8px;" },
-		h(
-			"div",
-			{ style: "display: flex; gap: 6px; flex-wrap: wrap;" },
-			TIPOS.map((meta) =>
-				h("button", {
-					type: "button",
-					class: "btn btn-quiet btn-sm",
-					text: meta.label,
-					onClick: () => {
-						tipoSelecionado = meta;
-						formBox.hidden = false;
-						ta.placeholder = meta.placeholder;
-						hint.textContent = `Mínimo de ${meta.min} caracteres. Sem anexo por aqui — se for preciso imagem/vídeo, mande no WhatsApp com !bug ou !sugestao.`;
-						ta.focus();
-					}
-				})
-			)
-		),
+		{ class: "fb-form", hidden: true, style: "display: none; gap: 8px; margin-bottom: 10px;" },
 		ta,
 		hint,
 		h(
@@ -1597,12 +1580,46 @@ function feedbackContent(data) {
 				class: "btn btn-ghost btn-sm",
 				text: "Cancelar",
 				onClick: () => {
+					tipoSelecionado = null;
 					formBox.hidden = true;
+					formBox.style.display = "none";
+					syncTriggerButtons();
 				}
 			})
 		)
 	);
+	const triggerButtons = TIPOS.map((meta) => {
+		const btn = h("button", {
+			type: "button",
+			class: "btn btn-quiet btn-sm",
+			"aria-pressed": "false",
+			text: meta.label,
+			onClick: () => {
+				tipoSelecionado = meta;
+				formBox.hidden = false;
+				formBox.style.display = "grid";
+				ta.placeholder = meta.placeholder;
+				hint.textContent = `Mínimo de ${meta.min} caracteres. Sem anexo por aqui — se for preciso imagem/vídeo, mande no WhatsApp com !bug ou !sugestao.`;
+				syncTriggerButtons();
+				ta.focus();
+			}
+		});
+		return { meta, btn };
+	});
+	function syncTriggerButtons() {
+		for (const { meta, btn } of triggerButtons) {
+			const active = tipoSelecionado && tipoSelecionado.tipo === meta.tipo;
+			btn.className = active ? "btn btn-primary btn-sm" : "btn btn-quiet btn-sm";
+			btn.setAttribute("aria-pressed", active ? "true" : "false");
+		}
+	}
+	const triggerRow = h(
+		"div",
+		{ style: "display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;" },
+		triggerButtons.map((t) => t.btn)
+	);
 	return [
+		triggerRow,
 		formBox,
 		...(rows.length
 			? rows
