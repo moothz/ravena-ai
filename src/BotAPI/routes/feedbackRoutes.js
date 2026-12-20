@@ -4,6 +4,7 @@
  * Rotas do painel /admin — área "Sugestões, Bugs & Dúvidas" (public/admin/areas/feedback.js).
  *
  * - GET    /api/admin/feedback          lista com filtros (status, tipo, q, limit) + contadores
+ * - GET    /api/admin/feedback/ranking  ranking read-only de colaboradores (atendidos, bug/sugestao)
  * - GET    /api/admin/feedback/:id      detalhe de um registro
  * - GET    /api/admin/feedback/:id/media serve o anexo (imagem/vídeo) de um registro
  * - PUT    /api/admin/feedback/:id      edita status, tipo, texto, comentário, PR (busca título/descrição no GitHub se só a URL for enviada) e opcionalmente notifica o usuário
@@ -96,6 +97,21 @@ function registerFeedbackRoutes(api, opts = {}) {
 		} catch (error) {
 			api.logger.error("[feedbackRoutes] Erro ao listar feedbacks:", error);
 			return res.status(500).json({ status: "error", message: "Erro ao listar sugestões e bugs." });
+		}
+	});
+
+	// Antes de /:id — "ranking" não é um id numérico.
+	api.app.get("/api/admin/feedback/ranking", api.authenticateBasic, async (req, res) => {
+		try {
+			const ranking = await getStore().getContributorsRanking({
+				limit: req.query.limit ? Number(req.query.limit) : 10,
+				since: req.query.since ? Number(req.query.since) : undefined
+			});
+			res.setHeader("Cache-Control", "no-store");
+			return res.json({ status: "ok", ranking });
+		} catch (error) {
+			api.logger.error("[feedbackRoutes] Erro ao montar ranking de colaboradores:", error);
+			return res.status(500).json({ status: "error", message: "Erro ao montar ranking." });
 		}
 	});
 
