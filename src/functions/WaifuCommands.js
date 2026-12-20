@@ -5812,27 +5812,40 @@ async function criarColecao(bot, message, args) {
 		return new ReturnMessage({
 			chatId,
 			content:
-				"❌ Informe o nome da coleção a ser criada.\nExemplo: `!mu-col-nova Favoritas de Ação`\nOpcional com descrição: `!mu-col-nova Isekai | Waifus de outro mundo`"
+				"❌ Informe o nome da coleção a ser criada.\nExemplo: `!mu-col-nova Favoritas de Ação`\nOpcional com descrição: `!mu-col-nova Isekai | Waifus de outro mundo`\nJá privada/bloqueada: `!mu-col-nova Segredos | private | block`"
 		});
 	}
 
 	let name = rawInput;
 	let description;
+	let isPrivate = false;
+	let isLocked = false;
 	if (rawInput.includes("|")) {
 		const parts = rawInput.split("|");
 		name = parts[0].trim();
-		description = parts.slice(1).join("|").trim();
+		const descParts = [];
+		for (const part of parts.slice(1)) {
+			const flag = part.trim().toLowerCase();
+			if (flag === "private") isPrivate = true;
+			else if (flag === "block") isLocked = true;
+			else if (part.trim()) descParts.push(part.trim());
+		}
+		if (descParts.length) description = descParts.join(" | ");
 	}
 
 	try {
 		const { data } = await api.post(`/user/${userId}/collections`, {
 			name,
-			description
+			description,
+			...(isPrivate ? { isPrivate: true } : {}),
+			...(isLocked ? { isLocked: true } : {})
 		});
 		const col = data.data;
 
 		let msg = `📂 *Coleção "${col.name}" criada com sucesso!*\n`;
 		if (col.description) msg += `📝 _${col.description}_\n`;
+		if (col.isPrivate) msg += `🔒 Privada\n`;
+		if (col.isLocked) msg += `🚫 Bloqueada\n`;
 		msg += `\n💡 Para adicionar personagens à pasta, use:\n\`!mu-col-add ${col.name} | <personagem>\``;
 
 		return new ReturnMessage({ chatId, content: msg });

@@ -3510,7 +3510,7 @@ async function netFishCommand(bot, message, args, group) {
 			contentMsg += `  • ${discardedFishes.length} ${fishWord} descartadas (Total: _${totalDiscardedWeight.toFixed(2)} kg_)\n`;
 		}
 
-		contentMsg += `\n> 🎒 Inventário: ${userData.fishes.length}/${maxInventory} | 🐛 Iscas restantes: ${userData.baits}/${getMaxBaits(userData)}`;
+		contentMsg += `\n> 🎒 Inventário: ${userData.fishes.length}/${maxInventory} | 🐛 Iscas restantes: ${userData.baits}/${getMaxBaits(userData)}${getBaitCountdownSuffix(userData)}`;
 		contentMsg += `\n${getNetBaitSuggestion(userData)}`;
 
 		const eventBanner = GameEventService.getEventBanner("pesca");
