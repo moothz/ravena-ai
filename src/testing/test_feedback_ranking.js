@@ -19,7 +19,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ravena-ranking-test-"));
 Database.getInstance().mappers.databasePath = tmpDir;
 const store = FeedbackStore.getInstance();
 
-async function seed(userKey, tipo, status, userName = null) {
+async function seed(userKey, tipo, status, userName = null, prUrl = null) {
 	const row = await store.create({
 		tipo,
 		texto: `${tipo} de ${userKey}`,
@@ -28,21 +28,43 @@ async function seed(userKey, tipo, status, userName = null) {
 		platform: "whatsapp"
 	});
 	assert.ok(row, `seed ${tipo}/${userKey} criado`);
-	if (status !== "aberta") {
-		const updated = await store.updateAdmin(row.id, { status });
-		assert.strictEqual(updated.status, status);
+	if (status !== "aberta" || prUrl) {
+		const updated = await store.updateAdmin(row.id, {
+			...(status !== "aberta" ? { status } : {}),
+			...(prUrl ? { prUrl } : {})
+		});
+		if (status !== "aberta") assert.strictEqual(updated.status, status);
 	}
 	return row;
 }
 
 async function main() {
 	// A: 2 atendidos (1 bug, 1 sugestao) — empatado em total com B, vence no desempate de bugs
-	await seed("5511000000001", "bug", "atendida", "Ana");
-	await seed("5511000000001", "sugestao", "atendida");
-	// B: 2 atendidos (2 sugestoes)
-	await seed("5511000000002", "sugestao", "atendida", "Beto");
+	//    (mesmo PR nos dois → prs distintos = 1)
+	await seed(
+		"5511000000001",
+		"bug",
+		"atendida",
+		"Ana",
+		"https://github.com/moothz/ravena-ai/pull/1"
+	);
+	await seed(
+		"5511000000001",
+		"sugestao",
+		"atendida",
+		null,
+		"https://github.com/moothz/ravena-ai/pull/1"
+	);
+	// B: 2 atendidos (2 sugestoes), só um com PR
+	await seed(
+		"5511000000002",
+		"sugestao",
+		"atendida",
+		"Beto",
+		"https://github.com/moothz/ravena-ai/pull/2"
+	);
 	await seed("5511000000002", "sugestao", "atendida");
-	// C: 1 atendida + ruido que nao conta (aberta, duvida atendida, recusada)
+	// C: 1 atendida (sem PR) + ruido que nao conta (aberta, duvida atendida, recusada)
 	await seed("5511000000003", "bug", "atendida", "Cida");
 	await seed("5511000000003", "bug", "aberta");
 	await seed("5511000000003", "duvida", "atendida");
@@ -60,6 +82,11 @@ async function main() {
 		{ total: 2, bugs: 1, sugestoes: 1 }
 	);
 	assert.strictEqual(ranking[0].userName, "Ana");
+	assert.deepStrictEqual(
+		ranking.map((r) => r.prs),
+		[1, 1, 0],
+		"prs = PRs distintos com pr_url; atendida sem PR conta no total, não em prs"
+	);
 	assert.ok(ranking[0].firstCreated <= ranking[0].lastCreated);
 
 	const limitado = await store.getContributorsRanking({ limit: 1 });
