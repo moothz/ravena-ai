@@ -127,6 +127,100 @@ function registerHubRoutes(api, { service, overview, openers, jobs, groups } = {
 	});
 
 	app.post(
+		"/api/hub/feedback",
+		api.strictLimiter,
+		requireSameOriginJson,
+		requireSession,
+		async (req, res) => {
+			try {
+				const { userId, identities } = await gameUser(req);
+				const chosen = identities.find((i) => i.platformId === userId) || identities[0];
+				const tipo = String(req.body?.tipo || "");
+				const MIN_CHARS = { bug: 30, sugestao: 15, duvida: 15 };
+				if (!Object.hasOwn(MIN_CHARS, tipo)) {
+					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "invalid_tipo" });
+					throw new AccountError(
+						"invalid_tipo",
+						"Tipo inválido. Use sugestão, bug ou dúvida.",
+						400
+					);
+				}
+				const texto = String(req.body?.texto || "").trim();
+				if (texto.length < MIN_CHARS[tipo]) {
+					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "mensagem_curta" });
+					throw new AccountError(
+						"mensagem_curta",
+						`${tipo === "bug" ? "Bug" : tipo === "duvida" ? "Dúvida" : "Sugestão"} precisa de pelo menos ${MIN_CHARS[tipo]} caracteres.`,
+						400
+					);
+				}
+				if (texto.length > 2000) {
+					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "mensagem_longa" });
+					throw new AccountError(
+						"mensagem_longa",
+						"Texto muito longo (máximo de 2000 caracteres).",
+						400
+					);
+				}
+				const FeedbackStore = require("../../services/FeedbackStore");
+				const row = await telemetry.withSpan(
+					"hub feedback.create",
+					{
+						attributes: {
+							"ravena.feedback.tipo": tipo,
+							"ravena.feedback.contexto": "hub"
+						}
+					},
+					async () =>
+						FeedbackStore.getInstance().create({
+							tipo,
+							userKey: userId,
+							userName: req.account.username || null,
+							platform: chosen?.platform || null,
+							botId: "hub",
+							contexto: "hub",
+							texto
+						})
+				);
+				if (!row) {
+					telemetry.setAttrs({ "app.outcome": "error" });
+					throw new AccountError("create_failed", "Não deu para enviar agora. Tente de novo.", 502);
+				}
+				telemetry.setAttrs({ "ravena.feedback.id": row.id, "app.outcome": "ok" });
+				// Triagem em background (fire-and-forget), como no !bug/!sugestao.
+				try {
+					require("../../services/FeedbackTriageService")
+						.getInstance()
+						.triagizar(row, { parentSpan: telemetry.activeSpan() });
+				} catch (triageErr) {
+					api.logger.warn(
+						`[hub feedback.create] Falha ao disparar triagem #${row.id}: ${triageErr.message}`
+					);
+				}
+				res.setHeader("Cache-Control", "no-store");
+				return res.status(201).json({
+					feedback: {
+						id: row.id,
+						tipo: row.tipo,
+						status: row.status,
+						texto: row.texto,
+						comentario: row.comentario || null,
+						hasMedia: Boolean(row.media_file),
+						mediaKind: row.media_kind || null,
+						prUrl: row.pr_url || null,
+						prTitulo: row.pr_titulo || null,
+						prDescricao: row.pr_descricao || null,
+						criadoEm: row.criado_em,
+						resolvidaEm: row.resolvida_em
+					}
+				});
+			} catch (err) {
+				return fail(res, err);
+			}
+		}
+	);
+
+	app.post(
 		"/api/hub/feedback/:id/cancel",
 		api.strictLimiter,
 		requireSameOriginJson,

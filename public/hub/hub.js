@@ -1519,13 +1519,114 @@ function feedbackContent(data) {
 			acoes
 		);
 	});
+	// Criação pelo Hub (feedback #89): botões abrem o formulário inline;
+	// envio via POST /api/hub/feedback e recarrega a lista.
+	const TIPOS = [
+		{ tipo: "sugestao", label: "💡 Nova sugestão", min: 15, placeholder: "Sua sugestão…" },
+		{
+			tipo: "bug",
+			label: "🐞 Reportar bug",
+			min: 30,
+			placeholder: "O que aconteceu, onde e como reproduzir…"
+		},
+		{
+			tipo: "duvida",
+			label: "❓ Dúvida",
+			min: 15,
+			placeholder: "Sua dúvida sobre o grupo ou o bot…"
+		}
+	];
+	let tipoSelecionado = null;
+	const ta = h("textarea", {
+		rows: 4,
+		class: "input",
+		placeholder: TIPOS[0].placeholder,
+		style: "width: 100%; box-sizing: border-box;"
+	});
+	const hint = h("small", { class: "field-hint", text: "" });
+	const sendBtn = h("button", {
+		type: "button",
+		class: "btn btn-primary btn-sm",
+		text: "Enviar",
+		onClick: async () => {
+			if (!tipoSelecionado) return;
+			try {
+				await busy(sendBtn, "Enviando…", async () => {
+					await call("POST", "/api/hub/feedback", {
+						tipo: tipoSelecionado.tipo,
+						texto: ta.value.trim()
+					});
+					toast("Enviado! Você vê o status aqui na aba.", "ok");
+					const fresh = await loadFeedback();
+					const panel = document.getElementById("hub-tabpanel");
+					if (panel && fresh) panel.replaceChildren(...feedbackContent(fresh));
+				});
+			} catch (err) {
+				toast(err.message || "Não deu para enviar.", "error");
+			}
+		}
+	});
+	const formBox = h(
+		"div",
+		{ class: "fb-form", hidden: true, style: "display: none; gap: 8px; margin-bottom: 10px;" },
+		ta,
+		hint,
+		h(
+			"div",
+			{ style: "display: flex; gap: 6px;" },
+			sendBtn,
+			h("button", {
+				type: "button",
+				class: "btn btn-ghost btn-sm",
+				text: "Cancelar",
+				onClick: () => {
+					tipoSelecionado = null;
+					formBox.hidden = true;
+					formBox.style.display = "none";
+					syncTriggerButtons();
+				}
+			})
+		)
+	);
+	const triggerButtons = TIPOS.map((meta) => {
+		const btn = h("button", {
+			type: "button",
+			class: "btn btn-quiet btn-sm",
+			"aria-pressed": "false",
+			text: meta.label,
+			onClick: () => {
+				tipoSelecionado = meta;
+				formBox.hidden = false;
+				formBox.style.display = "grid";
+				ta.placeholder = meta.placeholder;
+				hint.textContent = `Mínimo de ${meta.min} caracteres. Sem anexo por aqui — se for preciso imagem/vídeo, mande no WhatsApp com !bug ou !sugestao.`;
+				syncTriggerButtons();
+				ta.focus();
+			}
+		});
+		return { meta, btn };
+	});
+	function syncTriggerButtons() {
+		for (const { meta, btn } of triggerButtons) {
+			const active = tipoSelecionado && tipoSelecionado.tipo === meta.tipo;
+			btn.className = active ? "btn btn-primary btn-sm" : "btn btn-quiet btn-sm";
+			btn.setAttribute("aria-pressed", active ? "true" : "false");
+		}
+	}
+	const triggerRow = h(
+		"div",
+		{ style: "display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px;" },
+		triggerButtons.map((t) => t.btn)
+	);
 	return [
+		triggerRow,
+		formBox,
 		...(rows.length
 			? rows
 			: [
 					h("p", {
 						class: "field-hint",
-						text: "Ainda nada. Mande !sugestao, !bug ou !duvida no WhatsApp e eles aparecem aqui, com o status de cada um."
+						text: "Ainda nada. Use os botões acima para enviar uma sugestão, um bug ou uma dúvida — eles aparecem aqui, com o status de cada um."
 					})
 				]),
 		h("p", { class: "field-hint", text: "No WhatsApp, !sugestoes mostra a mesma lista." })
