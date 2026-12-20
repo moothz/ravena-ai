@@ -1001,6 +1001,19 @@ async function runTests() {
 		}
 		console.log("✓ Audio de visualizacao unica nao foi fundido na forma direta (!s nem !sa)");
 
+		console.log(
+			"\n15d. Testando !s na legenda de figurinha sem audio citado (reprocessa a propria figurinha)..."
+		);
+		resetCase(bot, cmdHandler);
+		await cmdHandler.processCommand(bot, directSticker(null), "s", ["Solo"], {
+			name: "Grupo Teste"
+		});
+		assert.strictEqual(bot.capturedMessages.length, 1, "Deve reprocessar a propria figurinha");
+		assert.strictEqual(bot.capturedMessages[0].options.sendMediaAsSticker, true);
+		assert.strictEqual(bot.capturedMessages[0].options.stickerName, "Solo");
+		assert.ok(!bot.capturedMessages[0].options.stickerAudio, "Sem audio quando nao citou audio");
+		console.log("✓ !s na legenda de figurinha sem audio citado reprocessou a propria figurinha");
+
 		console.log("\n=== TODOS OS TESTES DE STICKER COM SOM PASSARAM! ===");
 	} finally {
 		cleanupCommandHandlerTimers(cmdHandler);

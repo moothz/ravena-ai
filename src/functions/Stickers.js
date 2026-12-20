@@ -2405,7 +2405,7 @@ async function squareStickerCommand(bot, message, args, group, cropType) {
 			}
 
 			quotedMessageId = message.origin.id._serialized;
-		} else {
+		} else if (!directStickerMedia) {
 			// Mídia na mensagem citada
 			const quotedMsg = await message.origin.getQuotedMessage();
 
@@ -2753,7 +2753,7 @@ async function squareStickerCommand(bot, message, args, group, cropType) {
 				mimeType = "image/png";
 				quotedMessageId = message.origin.id._serialized;
 				isTextBubbleSticker = true;
-			} else if (!directStickerMedia) {
+			} else {
 				await message.origin.react("❌");
 				return new ReturnMessage({
 					chatId,
