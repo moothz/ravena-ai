@@ -61,7 +61,8 @@ const START_GRANTS_CATALOG = [
 		max: 10,
 		step: 1,
 		defaultValue: 5,
-		description: "Concede Égide do Paraíso (consumível oculto, expira em 30 dias; cada unidade = +1 chave a 1 personagem do harém) para todos os jogadores de Waifuletes ao iniciar."
+		description:
+			"Concede Égide do Paraíso (consumível oculto, expira em 30 dias; cada unidade = +1 chave a 1 personagem do harém) para todos os jogadores de Waifuletes ao iniciar."
 	},
 	{
 		id: "pesca.iscas",
@@ -351,11 +352,16 @@ function resolveShopItemSpec(id) {
 		unit: "itens",
 		emoji: "🛒",
 		min: 1,
-		max: 10,
+		max: 10
 	};
 }
 
-function validateSelectionMap(rawInput, catalogById, sectionTitle) {
+function validateSelectionMap(
+	rawInput,
+	catalogById,
+	sectionTitle,
+	{ allowDynamicShopGrant = false } = {}
+) {
 	const flattened = flattenBuffSelection(rawInput);
 	const result = {};
 
@@ -363,7 +369,7 @@ function validateSelectionMap(rawInput, catalogById, sectionTitle) {
 		if (rawVal === null || rawVal === undefined || rawVal === false || rawVal === "") {
 			continue;
 		}
-		const spec = catalogById[id] || resolveShopItemSpec(id);
+		const spec = catalogById[id] || (allowDynamicShopGrant ? resolveShopItemSpec(id) : null);
 		if (!spec) {
 			throw createValidationError(`Buff desconhecido em ${sectionTitle}: "${id}".`);
 		}
@@ -543,7 +549,8 @@ function validateEventPayload(payload = {}, { requireTimes = true } = {}) {
 	const startGrants = validateSelectionMap(
 		payload.startGrants,
 		START_GRANTS_BY_ID,
-		"Ganho ao Iniciar"
+		"Ganho ao Iniciar",
+		{ allowDynamicShopGrant: true }
 	);
 	const ongoingBuffs = validateSelectionMap(
 		payload.ongoingBuffs,
@@ -764,7 +771,9 @@ class ScheduledEventService {
 			});
 		const fetchFn = deps.fetchFn || fetch;
 		const baseUrl = (
-			deps.baseUrl || process.env.WAIFULETES_API_URL || "http://host.docker.internal:3030"
+			deps.baseUrl ||
+			process.env.WAIFULETES_API_URL ||
+			"http://host.docker.internal:3030"
 		).replace(/\/+$/, "");
 		const apiKey = deps.apiKey ?? process.env.WAIFULETES_API_KEY;
 		if (!apiKey) throw new Error("WAIFULETES_API_KEY não configurada");
@@ -787,19 +796,23 @@ class ScheduledEventService {
 							itemId,
 							amount,
 							source: "scheduled_event",
-							metadata: { eventId: event?.id ?? null, eventName: event?.name ?? null },
-						}),
+							metadata: { eventId: event?.id ?? null, eventName: event?.name ?? null }
+						})
 					}
 				);
 				if (!res || !res.ok) {
 					failed += 1;
-					logger.error(`[grantShopItemAll] Grant de "${itemId}" falhou para ${userId} (HTTP ${res?.status || "sem resposta"})`);
+					logger.error(
+						`[grantShopItemAll] Grant de "${itemId}" falhou para ${userId} (HTTP ${res?.status || "sem resposta"})`
+					);
 					continue;
 				}
 				granted += 1;
 			} catch (err) {
 				failed += 1;
-				logger.error(`[grantShopItemAll] Erro ao conceder "${itemId}" para ${userId}: ${err.message}`);
+				logger.error(
+					`[grantShopItemAll] Erro ao conceder "${itemId}" para ${userId}: ${err.message}`
+				);
 			}
 		}
 		return { granted, failed, total: userIds.length };
@@ -871,14 +884,29 @@ class ScheduledEventService {
 					if (r.granted === 0) {
 						throw new Error(`Grant de Égide falhou para todos os ${r.total} usuário(s)`);
 					}
-					results.push({ grantId, ok: r.failed === 0, amount, granted: r.granted, failed: r.failed, total: r.total });
+					results.push({
+						grantId,
+						ok: r.failed === 0,
+						amount,
+						granted: r.granted,
+						failed: r.failed,
+						total: r.total
+					});
 				} else if (grantId.startsWith("waifu.shop:")) {
 					const shopItemId = grantId.slice("waifu.shop:".length);
 					const r = await this.grantShopItemAll(amount, shopItemId, event);
 					if (r.granted === 0) {
 						throw new Error(`Grant de "${shopItemId}" falhou para todos os ${r.total} usuário(s)`);
 					}
-					results.push({ grantId, ok: r.failed === 0, amount, itemId: shopItemId, granted: r.granted, failed: r.failed, total: r.total });
+					results.push({
+						grantId,
+						ok: r.failed === 0,
+						amount,
+						itemId: shopItemId,
+						granted: r.granted,
+						failed: r.failed,
+						total: r.total
+					});
 				} else if (grantId === "pesca.iscas") {
 					await this.database.dbRun(
 						"fishing",

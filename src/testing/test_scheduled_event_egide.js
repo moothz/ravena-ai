@@ -19,7 +19,7 @@ async function main() {
 		startTime: Date.parse("2026-12-25T03:00:00.000Z"),
 		endTime: Date.parse("2026-12-26T02:59:00.000Z"),
 		startGrants: { "waifu.egide": 5 },
-		ongoingBuffs: {},
+		ongoingBuffs: {}
 	});
 	assert.strictEqual(validated.startGrants["waifu.egide"], 5);
 	assert.throws(
@@ -29,7 +29,7 @@ async function main() {
 				startTime: Date.parse("2026-12-25T03:00:00.000Z"),
 				endTime: Date.parse("2026-12-26T02:59:00.000Z"),
 				startGrants: { "waifu.egide": 11 },
-				ongoingBuffs: {},
+				ongoingBuffs: {}
 			}),
 		/fora do limite/
 	);
@@ -40,7 +40,7 @@ async function main() {
 		startTime: Date.parse("2026-12-25T03:00:00.000Z"),
 		endTime: Date.parse("2026-12-26T02:59:00.000Z"),
 		startGrants: { "waifu.egide": 5 },
-		ongoingBuffs: {},
+		ongoingBuffs: {}
 	});
 	assert.ok(message.includes("Égide do Paraíso"), "mensagem deve citar a Égide");
 	assert.ok(message.includes("+5 itens"), "mensagem deve citar +5 itens");
@@ -59,7 +59,7 @@ async function main() {
 			getUserIds: async () => ["u-ok", "u-bad"],
 			fetchFn,
 			baseUrl: "http://waifuletes.test:3030/",
-			apiKey: "test-key",
+			apiKey: "test-key"
 		}
 	);
 	assert.deepStrictEqual(result, { granted: 1, failed: 1, total: 2 });
@@ -74,16 +74,28 @@ async function main() {
 		itemId: "egide_do_paraiso",
 		amount: 5,
 		source: "scheduled_event",
-		metadata: { eventId: 3, eventName: "Natal" },
+		metadata: { eventId: 3, eventName: "Natal" }
 	});
 
 	// Sem API key ou sem usuários: erro explícito (não silêncio)
 	await assert.rejects(
-		() => svc.grantShopItemAll(5, "egide_do_paraiso", { id: 3 }, { getUserIds: async () => ["u1"], fetchFn, apiKey: "" }),
+		() =>
+			svc.grantShopItemAll(
+				5,
+				"egide_do_paraiso",
+				{ id: 3 },
+				{ getUserIds: async () => ["u1"], fetchFn, apiKey: "" }
+			),
 		/WAIFULETES_API_KEY/
 	);
 	await assert.rejects(
-		() => svc.grantShopItemAll(5, "egide_do_paraiso", { id: 3 }, { getUserIds: async () => [], fetchFn, apiKey: "k" }),
+		() =>
+			svc.grantShopItemAll(
+				5,
+				"egide_do_paraiso",
+				{ id: 3 },
+				{ getUserIds: async () => [], fetchFn, apiKey: "k" }
+			),
 		/Nenhum usuário/
 	);
 
@@ -97,7 +109,7 @@ async function main() {
 		unit: "itens",
 		emoji: "🛒",
 		min: 1,
-		max: 10,
+		max: 10
 	});
 	assert.strictEqual(ScheduledEventService.resolveShopItemSpec("waifu.shop:"), null);
 	assert.strictEqual(ScheduledEventService.resolveShopItemSpec("waifu.shop:bad id!"), null);
@@ -108,9 +120,12 @@ async function main() {
 		startTime: Date.parse("2026-12-25T03:00:00.000Z"),
 		endTime: Date.parse("2026-12-26T02:59:00.000Z"),
 		startGrants: { "waifu.shop:bg_sunset": 1, "waifu.shop:dice_pack": 2 },
-		ongoingBuffs: {},
+		ongoingBuffs: {}
 	});
-	assert.deepStrictEqual(validatedShop.startGrants, { "waifu.shop:bg_sunset": 1, "waifu.shop:dice_pack": 2 });
+	assert.deepStrictEqual(validatedShop.startGrants, {
+		"waifu.shop:bg_sunset": 1,
+		"waifu.shop:dice_pack": 2
+	});
 	assert.throws(
 		() =>
 			ScheduledEventService.validateEventPayload({
@@ -118,7 +133,18 @@ async function main() {
 				startTime: Date.parse("2026-12-25T03:00:00.000Z"),
 				endTime: Date.parse("2026-12-26T02:59:00.000Z"),
 				startGrants: { "waifu.shop:": 1 },
-				ongoingBuffs: {},
+				ongoingBuffs: {}
+			}),
+		/Buff desconhecido/
+	);
+	assert.throws(
+		() =>
+			ScheduledEventService.validateEventPayload({
+				name: "Natal",
+				startTime: Date.parse("2026-12-25T03:00:00.000Z"),
+				endTime: Date.parse("2026-12-26T02:59:00.000Z"),
+				startGrants: {},
+				ongoingBuffs: { "waifu.shop:bg_sunset": 1 }
 			}),
 		/Buff desconhecido/
 	);
@@ -127,7 +153,7 @@ async function main() {
 		startTime: Date.parse("2026-12-25T03:00:00.000Z"),
 		endTime: Date.parse("2026-12-26T02:59:00.000Z"),
 		startGrants: { "waifu.shop:bg_sunset": 1 },
-		ongoingBuffs: {},
+		ongoingBuffs: {}
 	});
 	assert.ok(shopMessage.includes("Item da loja: bg_sunset"), "mensagem deve citar o item da loja");
 
@@ -140,11 +166,25 @@ async function main() {
 	const dispatchedShop = await svc.executeStartGrants({
 		id: 3,
 		name: "Natal",
-		startGrants: { "waifu.shop:border_don_jewel": 1 },
+		startGrants: { "waifu.shop:border_don_jewel": 1 }
 	});
-	assert.deepStrictEqual(seen, [{ amount: 1, itemId: "border_don_jewel", event: { id: 3, name: "Natal", startGrants: { "waifu.shop:border_don_jewel": 1 } } }]);
+	assert.deepStrictEqual(seen, [
+		{
+			amount: 1,
+			itemId: "border_don_jewel",
+			event: { id: 3, name: "Natal", startGrants: { "waifu.shop:border_don_jewel": 1 } }
+		}
+	]);
 	assert.deepStrictEqual(dispatchedShop, [
-		{ grantId: "waifu.shop:border_don_jewel", ok: true, amount: 1, itemId: "border_don_jewel", granted: 2, failed: 0, total: 2 },
+		{
+			grantId: "waifu.shop:border_don_jewel",
+			ok: true,
+			amount: 1,
+			itemId: "border_don_jewel",
+			granted: 2,
+			failed: 0,
+			total: 2
+		}
 	]);
 
 	// executeStartGrants despacha waifu.egide para grantShopItemAll(egide_do_paraiso)
@@ -152,12 +192,12 @@ async function main() {
 	const dispatched = await svc.executeStartGrants({
 		id: 3,
 		name: "Natal",
-		startGrants: { "waifu.egide": 5 },
+		startGrants: { "waifu.egide": 5 }
 	});
 	assert.strictEqual(seen[0].itemId, "egide_do_paraiso");
 	assert.strictEqual(seen[0].amount, 5);
 	assert.deepStrictEqual(dispatched, [
-		{ grantId: "waifu.egide", ok: true, amount: 5, granted: 2, failed: 0, total: 2 },
+		{ grantId: "waifu.egide", ok: true, amount: 5, granted: 2, failed: 0, total: 2 }
 	]);
 
 	console.log("OK: waifu.egide — catálogo, validação, grant e dispatch");

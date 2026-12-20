@@ -661,9 +661,10 @@ async function renderForm(root, ctx) {
 
 	// Item genérico da loja Waifuletes (waifu.shop:<itemId>): backgrounds,
 	// bordas e qualquer consumível. Pré-preenche a primeira entrada existente.
-	const existingShopGrant = base && base.startGrants
-		? Object.entries(base.startGrants).find(([id]) => id.startsWith("waifu.shop:"))
-		: null;
+	const existingShopGrant =
+		base && base.startGrants
+			? Object.entries(base.startGrants).find(([id]) => id.startsWith("waifu.shop:"))
+			: null;
 	const shopItemCb = h("input", { type: "checkbox", "data-bonus": "waifu.shop" });
 	shopItemCb.checked = Boolean(existingShopGrant);
 	const shopItemIdIn = h("input", {
@@ -687,17 +688,27 @@ async function renderForm(root, ctx) {
 	});
 	shopItemNum.value = existingShopGrant ? String(existingShopGrant[1]) : "1";
 	shopItemNum.disabled = !shopItemCb.checked;
-	shopItemCb.addEventListener("change", () => {
-		shopItemIdIn.disabled = !shopItemCb.checked;
-		shopItemNum.disabled = !shopItemCb.checked;
-		if (shopItemCb.checked) shopItemIdIn.focus();
-		changed();
-	});
-	shopItemIdIn.addEventListener("input", changed);
-	shopItemNum.addEventListener("input", () => {
-		shopItemNum.value = shopItemNum.value.replace(/[^0-9]/g, "");
-		changed();
-	});
+	const shopItemRow = h(
+		"div",
+		{ class: "ev-bonus", "data-checked": String(shopItemCb.checked) },
+		h(
+			"label",
+			{ class: "ev-bonus-check" },
+			shopItemCb,
+			h(
+				"span",
+				{ class: "ev-bonus-tx" },
+				h("span", { class: "ev-bonus-name", text: "🛒 Item da loja" })
+			)
+		),
+		h(
+			"span",
+			{ class: "ev-bonus-val" },
+			shopItemIdIn,
+			shopItemNum,
+			h("span", { class: "ev-unit", text: "itens" })
+		)
+	);
 	const shopItemSection = h(
 		"fieldset",
 		{ class: "ev-section" },
@@ -707,17 +718,7 @@ async function renderForm(root, ctx) {
 			{ class: "fld-hint" },
 			"Qualquer item da loja (background, borda ou consumível) pelo itemId, creditado a todos ao começar. 1 a 10 unidades."
 		),
-		h(
-			"div",
-			{ class: "ev-bonus", "data-checked": String(shopItemCb.checked) },
-			h(
-				"label",
-				{ class: "ev-bonus-check" },
-				shopItemCb,
-				h("span", { class: "ev-bonus-tx" }, h("span", { class: "ev-bonus-name", text: "🛒 Item da loja" }))
-			),
-			h("span", { class: "ev-bonus-val" }, shopItemIdIn, shopItemNum, h("span", { class: "ev-unit", text: "itens" }))
-		)
+		shopItemRow
 	);
 
 	const payload = () => {
@@ -763,6 +764,20 @@ async function renderForm(root, ctx) {
 		showDuration();
 		preview();
 	};
+
+	shopItemCb.addEventListener("change", () => {
+		shopItemRow.dataset.checked = String(shopItemCb.checked);
+		shopItemIdIn.disabled = !shopItemCb.checked;
+		shopItemNum.disabled = !shopItemCb.checked;
+		if (shopItemCb.checked) shopItemIdIn.focus();
+		changed();
+	});
+	shopItemIdIn.addEventListener("input", changed);
+	shopItemNum.addEventListener("input", () => {
+		const clean = shopItemNum.value.replace(/[^0-9]/g, "");
+		if (clean !== shopItemNum.value) shopItemNum.value = clean;
+		changed();
+	});
 
 	const grants = bonusSection(
 		"Ao começar",
