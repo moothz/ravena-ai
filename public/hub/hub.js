@@ -1493,7 +1493,7 @@ function feedbackContent(data) {
 							onConfirm: () => {
 								const fn = async () => {
 									try {
-										await call("POST", `/api/hub/feedback/${f.id}/cancel`);
+										await call("POST", `/api/hub/feedback/${f.id}/cancel`, {});
 										f.status = "cancelada";
 										toast(`Feedback #${f.id} cancelado.`, "ok");
 										const panel = document.getElementById("hub-tabpanel");
