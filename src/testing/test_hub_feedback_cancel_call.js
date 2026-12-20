@@ -66,12 +66,8 @@ async function main() {
 		"cancelamento do feedback envia {}"
 	);
 
-	// 4) Cachebuster do hub.js bumparia junto com a mudança.
-	assert.match(
-		indexHtml,
-		/\/hub\/hub\.js\?v=20261220-cancel-feedback-fix/,
-		"cachebuster atualizado"
-	);
+	// 4) Cachebuster do hub.js bumparia junto com a mudança (aceita versões mais novas).
+	assert.match(indexHtml, /\/hub\/hub\.js\?v=\d{8}-[a-z0-9-]+/, "cachebuster versionado presente");
 	assert.doesNotMatch(
 		indexHtml,
 		/hub\.js\?v=20261215-cancel-feedback"/,
