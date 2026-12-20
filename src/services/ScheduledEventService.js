@@ -50,6 +50,20 @@ const START_GRANTS_CATALOG = [
 		description: "Adiciona rolls gratuitos no !mu-roll para todos os jogadores de Waifuletes."
 	},
 	{
+		id: "waifu.egide",
+		game: "waifu",
+		gameLabel: "Waifuletes",
+		key: "egide",
+		label: "Égide do Paraíso para todos",
+		unit: "itens",
+		emoji: "🛡️",
+		min: 1,
+		max: 10,
+		step: 1,
+		defaultValue: 5,
+		description: "Concede Égide do Paraíso (consumível oculto, expira em 30 dias; cada unidade = +1 chave a 1 personagem do harém) para todos os jogadores de Waifuletes ao iniciar."
+	},
+	{
 		id: "pesca.iscas",
 		game: "pesca",
 		gameLabel: "Pesca",
@@ -701,6 +715,62 @@ class ScheduledEventService {
 		return deleted;
 	}
 
+	/**
+	 * Concede `amount` unidades do consumível oculto `egide_do_paraiso` a todos
+	 * os usuários Waifuletes via API privada do waifuletes (grant externo).
+	 * Falhas por usuário são isoladas e contadas — concessões já feitas não
+	 * são desfeitas. `deps` só existe para testes (fetch/ids/base/key).
+	 */
+	async grantEgideAll(amount, event, deps = {}) {
+		const getUserIds =
+			deps.getUserIds ||
+			(async () => {
+				const WaifuCommands = require("../functions/WaifuCommands");
+				return WaifuCommands.getAllWaifuUserIds();
+			});
+		const fetchFn = deps.fetchFn || fetch;
+		const baseUrl = (
+			deps.baseUrl || process.env.WAIFULETES_API_URL || "http://host.docker.internal:3030"
+		).replace(/\/+$/, "");
+		const apiKey = deps.apiKey ?? process.env.WAIFULETES_API_KEY;
+		if (!apiKey) throw new Error("WAIFULETES_API_KEY não configurada");
+
+		const userIds = await getUserIds();
+		if (!Array.isArray(userIds) || userIds.length === 0) {
+			throw new Error("Nenhum usuário Waifuletes encontrado para conceder Égide do Paraíso");
+		}
+
+		let granted = 0;
+		let failed = 0;
+		for (const userId of userIds) {
+			try {
+				const res = await fetchFn(
+					`${baseUrl}/api/private/users/${encodeURIComponent(userId)}/items/grant`,
+					{
+						method: "POST",
+						headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+						body: JSON.stringify({
+							itemId: "egide_do_paraiso",
+							amount,
+							source: "scheduled_event",
+							metadata: { eventId: event?.id ?? null, eventName: event?.name ?? null },
+						}),
+					}
+				);
+				if (!res || !res.ok) {
+					failed += 1;
+					logger.error(`[grantEgideAll] Grant de Égide falhou para ${userId} (HTTP ${res?.status || "sem resposta"})`);
+					continue;
+				}
+				granted += 1;
+			} catch (err) {
+				failed += 1;
+				logger.error(`[grantEgideAll] Erro ao conceder Égide para ${userId}: ${err.message}`);
+			}
+		}
+		return { granted, failed, total: userIds.length };
+	}
+
 	async executeStartGrants(event) {
 		const grants = event?.startGrants || {};
 		const entries = Object.entries(grants).filter(([, amount]) => Number(amount) > 0);
@@ -762,6 +832,12 @@ class ScheduledEventService {
 						}
 					}
 					results.push({ grantId, ok: true, amount });
+				} else if (grantId === "waifu.egide") {
+					const r = await this.grantEgideAll(amount, event);
+					if (r.granted === 0) {
+						throw new Error(`Grant de Égide falhou para todos os ${r.total} usuário(s)`);
+					}
+					results.push({ grantId, ok: r.failed === 0, amount, granted: r.granted, failed: r.failed, total: r.total });
 				} else if (grantId === "pesca.iscas") {
 					await this.database.dbRun(
 						"fishing",
