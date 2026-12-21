@@ -703,9 +703,12 @@ async function runTests() {
 			"O resgate não pode se repetir em outro comando do mesmo ciclo"
 		);
 		assert.strictEqual(
-			FazendaCommands.commands.every((c) => c.method.name === "wrappedFazendaCommand"),
+			FazendaCommands.commands.every(
+				(c) =>
+					c.method === FazendaCommands.handleFazDiario || c.method.name === "wrappedFazendaCommand"
+			),
 			true,
-			"Todos os 16 comandos da Fazenda devem estar envolvidos por withAutoDailyClaim"
+			"Todos os comandos da Fazenda, menos !faz-diario, devem estar envolvidos por withAutoDailyClaim"
 		);
 		console.log("✓ FazendaCommands auto-daily validado em todos os comandos!");
 	} finally {

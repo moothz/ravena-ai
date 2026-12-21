@@ -60,6 +60,12 @@ async function main() {
 
 	// 3. Teste de aposta rejeitada por saldo insuficiente
 	const poorUser = "5511999990002";
+	// Outro teste da suíte pode ter deixado saldo nesse usuário; zera antes.
+	await database.dbRun(
+		"bank",
+		"INSERT INTO bank_accounts (user_id, runas, total_deposited_runas, total_withdrawn_runas, created_at, updated_at) VALUES (?, 0, 0, 0, ?, ?) ON CONFLICT(user_id) DO UPDATE SET runas = 0",
+		[poorUser, Date.now(), Date.now()]
+	);
 	const rejRes = await bichoService.placeBet({
 		userId: poorUser,
 		userName: "SemGrana",

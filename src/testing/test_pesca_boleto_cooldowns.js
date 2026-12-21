@@ -171,7 +171,7 @@ async function main() {
 	assert.ok(bot.capturedMessages.length > 0, "Deveria responder ao pagamento legítimo");
 	const respostaPagamento = bot.capturedMessages[0].content;
 	assert.ok(
-		respostaPagamento.includes("pagamento") || respostaPagamento.includes("quit"),
+		/pag|quit|liquid/i.test(respostaPagamento), // a frase é sorteada entre várias
 		"Deveria confirmar pagamento do boleto"
 	);
 	assert.ok(
