@@ -1,5 +1,6 @@
 // src/functions/FishingGame.js
 const path = require("path");
+const { botUrl } = require("../utils/botDomain");
 const fs = require("fs").promises;
 const fsSync = require("fs");
 const { createCanvas, loadImage, registerFont } = require("canvas");
@@ -2885,7 +2886,7 @@ async function fishCommand(bot, message, args, group) {
 		fishMessage += `\n> 🐛 Iscas restantes: ${userData.baits}/${getMaxBaits(userData)}${getBaitCountdownSuffix(userData)}`;
 
 		if (caughtFishes.length === 1 && caughtFishes[0].isRare) {
-			fishMessage += `\n> 🐲 *Galeria de lendários:* ✨ https://ravena.moothz.com/pesca`;
+			fishMessage += `\n> 🐲 *Galeria de lendários:* ✨ ${botUrl()}/pesca`;
 		}
 
 		fishMessage += effectMessage;
@@ -2952,7 +2953,7 @@ async function processLegendaryFishCatch({
 
 	fishMessage += `\n\n> 🐳 Seu maior peixe: ${userData.biggestFish ? userData.biggestFish.name : rareFish.name} (${(userData.biggestFish ? userData.biggestFish.weight : rareFish.weight).toFixed(2)} kg)`;
 	fishMessage += `\n> 🐛 Iscas restantes: ${userData.baits}/${getMaxBaits(userData)}${getBaitCountdownSuffix(userData)}`;
-	fishMessage += `\n> 🐲 *Galeria de lendários:* ✨ https://ravena.moothz.com/pesca`;
+	fishMessage += `\n> 🐲 *Galeria de lendários:* ✨ ${botUrl()}/pesca`;
 
 	if (effectMessage) {
 		fishMessage += effectMessage;
@@ -3015,7 +3016,7 @@ async function processLegendaryFishCatch({
 	const notificacaoPeixeRaro = new ReturnMessage({
 		content: rareFishImage,
 		options: {
-			caption: `🏆 *${userName}*${extraMsg} capturou um(a) _*${rareFish.name}* LENDÁRIO(A)_ pesando *${rareFish.weight.toFixed(2)} kg* no grupo "${groupName}"! (${rareFish.emoji} ${chanceFinal} de chance)\n\n> 🐲 *Galeria de lendários:* ✨ https://ravena.moothz.com/pesca\n\n> ${bot.id}`,
+			caption: `🏆 *${userName}*${extraMsg} capturou um(a) _*${rareFish.name}* LENDÁRIO(A)_ pesando *${rareFish.weight.toFixed(2)} kg* no grupo "${groupName}"! (${rareFish.emoji} ${chanceFinal} de chance)\n\n> 🐲 *Galeria de lendários:* ✨ ${botUrl()}/pesca\n\n> ${bot.id}`,
 			mentions: mentionPessoa
 		}
 	});
@@ -3058,7 +3059,7 @@ async function processLegendaryFishCatch({
 				options: {
 					caption:
 						notificacaoPeixeRaro.options?.caption ||
-						`🏆 *${userName}*${extraMsg} capturou um(a) _*${rareFish.name}* LENDÁRIO(A)_ pesando *${rareFish.weight.toFixed(2)} kg* no grupo "${groupName}"! (${rareFish.emoji} ${chanceFinal} de chance)\n\n> 🐲 *Galeria de lendários:* ✨ https://ravena.moothz.com/pesca\n\n> ${bot.id}`
+						`🏆 *${userName}*${extraMsg} capturou um(a) _*${rareFish.name}* LENDÁRIO(A)_ pesando *${rareFish.weight.toFixed(2)} kg* no grupo "${groupName}"! (${rareFish.emoji} ${chanceFinal} de chance)\n\n> 🐲 *Galeria de lendários:* ✨ ${botUrl()}/pesca\n\n> ${bot.id}`
 				},
 				pinDuration: 260000
 			});
@@ -4138,7 +4139,7 @@ async function legendaryFishCommand(bot, message, args, group) {
 			textMessage += `   Data: ${date}\n\n`;
 		}
 
-		const botDomain = process.env.BOT_DOMAIN || "https://ravena.moothz.com";
+		const botDomain = botUrl();
 		textMessage += `_Veja a galeria completa com imagens em:_\n🔗 ${botDomain}/pesca`;
 
 		const messages = [];
@@ -4401,7 +4402,7 @@ async function fishingInfoCommand(bot, message) {
 			infoMessage += `🥇 *Pescador Mais Dedicado:* _${stats.mostFishCaughtByUser.userName}_ com \`${stats.mostFishCaughtByUser.totalCatches}\` peixes pescados\n`;
 		}
 
-		const botDomain = process.env.BOT_DOMAIN || "https://ravena.moothz.com";
+		const botDomain = botUrl();
 		infoMessage += `\n_Veja a galeria completa em:_\n🔗 ${botDomain}/pesca`;
 
 		return new ReturnMessage({ chatId, content: infoMessage });

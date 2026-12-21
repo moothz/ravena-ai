@@ -1,4 +1,5 @@
 const path = require("path");
+const { botUrl } = require("../utils/botDomain");
 const Logger = require("../utils/Logger");
 const ReturnMessage = require("../models/ReturnMessage");
 const Command = require("../models/Command");
@@ -697,7 +698,7 @@ async function statusCommand(bot, message, args, group) {
 		}
 
 		// Link completo (com https://) para o Discord/Telegram também transformarem em link
-		const siteUrl = (process.env.BOT_DOMAIN || "https://ravena.moothz.com").replace(/\/+$/, "");
+		const siteUrl = botUrl();
 		let statusMessage =
 			`🕸 *Status das Ravenas* 🔄\n> ${siteUrl}/status\n\n` + announcementsBlock + servicesHeader;
 

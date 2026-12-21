@@ -27,8 +27,9 @@ assert.deepStrictEqual(Stickers.parseStickerArgs([]).remainingArgs, []);
 assert.deepStrictEqual(p("hq").remainingArgs, []);
 
 const sig = WhatsAppBotGo.withStickerSignature;
-assert.strictEqual(sig("Pack"), "Pack\n\nravena.moothz.com");
-assert.strictEqual(sig(sig("Pack")), "Pack\n\nravena.moothz.com", "não duplica");
-assert.strictEqual(sig(""), "\n\nravena.moothz.com");
+process.env.BOT_DOMAIN = "https://ravena.exemplo.com/";
+assert.strictEqual(sig("Pack"), "Pack\n\nravena.exemplo.com");
+assert.strictEqual(sig(sig("Pack")), "Pack\n\nravena.exemplo.com", "não duplica");
+assert.strictEqual(sig(""), "\n\nravena.exemplo.com");
 console.log("Todos os testes de flags de figurinha passaram");
 process.exit(0);

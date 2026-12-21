@@ -1,4 +1,5 @@
 const Logger = require("../utils/Logger");
+const { botUrl } = require("../utils/botDomain");
 
 /**
  * Serviço para escalonar (stagger) a atualização de status do perfil dos bots em intervalos de 5 minutos,
@@ -84,7 +85,7 @@ class ProfileStatusScheduler {
 		const timeString = `${now.getHours().toString().padStart(2, "0")}:${now.getMinutes().toString().padStart(2, "0")}`;
 
 		const msgPv = bot.ignorePV ? "PV desabilitado" : "Envie !cmd";
-		return `${msgPv} | https://ravena.moothz.com | ${dateString} ${timeString}`;
+		return `${msgPv} | ${botUrl()} | ${dateString} ${timeString}`;
 	}
 
 	/**
