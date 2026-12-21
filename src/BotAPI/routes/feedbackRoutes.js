@@ -8,12 +8,14 @@
  * - GET    /api/admin/feedback/:id      detalhe de um registro
  * - GET    /api/admin/feedback/:id/media serve o anexo (imagem/vídeo) de um registro
  * - PUT    /api/admin/feedback/:id      edita status, tipo, texto, comentário, PR (busca título/descrição no GitHub se só a URL for enviada) e opcionalmente notifica o usuário
+ * - POST   /api/admin/feedback/:id/implementar  despacha feedback aberto ao Hermes (/code) com instruções extras
  * - DELETE /api/admin/feedback/:id      remove um registro (e o anexo em disco, se houver)
  */
 
 const crypto = require("crypto");
 const { requireSameOriginJson } = require("../middleware/security");
 const FeedbackStore = require("../../services/FeedbackStore");
+const FeedbackImplementService = require("../../services/FeedbackImplementService");
 const TelegramNotificationService = require("../../services/TelegramNotificationService");
 
 function formatRow(row) {
@@ -82,6 +84,7 @@ function notificationDestino(row) {
 
 function registerFeedbackRoutes(api, opts = {}) {
 	const getStore = () => opts.store || FeedbackStore.getInstance();
+	const getImplementService = () => opts.implementService || FeedbackImplementService.getInstance();
 	const write = [api.authenticateBasic, api.strictLimiter, requireSameOriginJson];
 
 	api.app.get("/api/admin/feedback", api.authenticateBasic, async (req, res) => {
@@ -302,6 +305,58 @@ function registerFeedbackRoutes(api, opts = {}) {
 		} catch (error) {
 			api.logger.error(`[feedbackRoutes] Erro ao notificar usuário do feedback #${id}:`, error);
 			return res.status(500).json({ status: "error", message: "Erro ao notificar usuário." });
+		}
+	});
+
+	// "Implementar" do painel: despacha o feedback ABERTO ao Hermes (rota
+	// feedback-implementar, skill /code) com as instruções extras do popup.
+	// Aceito (202) = gateway Hermes recebeu; o PR e a marcação atendida
+	// chegam depois pela sessão do agente — sem merge, rebuild ou aviso
+	// ao usuário nesta etapa.
+	api.app.post("/api/admin/feedback/:id/implementar", ...write, async (req, res) => {
+		const id = Number(req.params.id);
+		if (!Number.isInteger(id) || id <= 0) {
+			return res.status(400).json({ status: "error", message: "ID inválido." });
+		}
+		const body = req.body && typeof req.body === "object" ? req.body : {};
+		const instrucoes = body.instrucoes === undefined ? "" : body.instrucoes;
+		if (typeof instrucoes !== "string") {
+			return res
+				.status(400)
+				.json({ status: "error", message: "Campo 'instrucoes' deve ser texto." });
+		}
+		if (instrucoes.trim().length > FeedbackImplementService.MAX_INSTRUCOES) {
+			return res.status(400).json({
+				status: "error",
+				message: `Instruções extras acima de ${FeedbackImplementService.MAX_INSTRUCOES} caracteres.`
+			});
+		}
+		try {
+			const store = getStore();
+			const row = await store.getById(id);
+			if (!row) {
+				return res.status(404).json({ status: "error", message: "Registro não encontrado." });
+			}
+			if (row.status !== "aberta") {
+				return res.status(409).json({
+					status: "error",
+					message: "Somente feedbacks abertos podem ser implementados."
+				});
+			}
+			const svc = getImplementService();
+			if (!svc.configurado()) {
+				return res.status(503).json({
+					status: "error",
+					message: "Implementação via Hermes não configurada."
+				});
+			}
+			await svc.implementar(row, instrucoes.trim());
+			return res.status(202).json({ status: "ok", dispatched: true, item: formatRow(row) });
+		} catch (error) {
+			api.logger.error(`[feedbackRoutes] Erro ao despachar implementação #${id}:`, error);
+			return res
+				.status(500)
+				.json({ status: "error", message: "Erro ao enviar para implementação." });
 		}
 	});
 
