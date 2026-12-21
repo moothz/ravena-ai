@@ -2102,6 +2102,38 @@ async function audioStickerFromVideoCommand(bot, message, args, group) {
 				preloadedVideoMedia = docMedia;
 				detectedVideoMime = docClass.mimeType;
 			}
+		} else if (qType === "sticker") {
+			// Texto respondendo a uma figurinha que citou um áudio: funde o
+			// áudio do pai da figurinha com a própria figurinha citada.
+			const parentAudioMsg =
+				typeof quotedMsg.origin?.getQuotedMessage === "function"
+					? await quotedMsg.origin.getQuotedMessage().catch(() => null)
+					: null;
+			const parentAudioType = String(parentAudioMsg?.type || "").toLowerCase();
+			const parentAudioViewOnce = Boolean(
+				parentAudioMsg?.isViewOnce || parentAudioMsg?.origin?.isViewOnce
+			);
+			if ((parentAudioType === "audio" || parentAudioType === "ptt") && !parentAudioViewOnce) {
+				return await createAudioStickerFromAudioAndSticker({
+					bot,
+					message,
+					args,
+					group,
+					chatId,
+					audioMsg: parentAudioMsg,
+					quotedStickerMsg: quotedMsg,
+					cropType: stickerOptions.cropMode,
+					stickerOptions
+				});
+			}
+			if ((parentAudioType === "audio" || parentAudioType === "ptt") && parentAudioViewOnce) {
+				await message.origin.react("❌");
+				return new ReturnMessage({
+					chatId,
+					content:
+						"❌ O áudio citado pela figurinha é de visualização única e não pode virar figurinha com som."
+				});
+			}
 		}
 	}
 
@@ -3309,7 +3341,7 @@ const commands = [
 	new Command({
 		name: "sa",
 		description:
-			"Transforma vídeo (ou áudio respondendo a figurinha, ou figurinha na legenda que citou um áudio) em figurinha com som (também aceita opções do !s)",
+			"Transforma vídeo, áudio respondendo a figurinha, figurinha na legenda que citou um áudio ou texto respondendo a figurinha que citou um áudio em figurinha com som (também aceita opções do !s)",
 		category: "stickers",
 		group: "sstickersound",
 		needsMedia: true,
@@ -3328,7 +3360,7 @@ const commands = [
 	new Command({
 		name: "saudio",
 		description:
-			"Transforma vídeo (ou áudio respondendo a figurinha, ou figurinha na legenda que citou um áudio) em figurinha com som (também aceita opções do !s)",
+			"Transforma vídeo, áudio respondendo a figurinha, figurinha na legenda que citou um áudio ou texto respondendo a figurinha que citou um áudio em figurinha com som (também aceita opções do !s)",
 		category: "stickers",
 		group: "sstickersound",
 		needsMedia: true,
@@ -3377,9 +3409,10 @@ const helper = {
 		},
 		{
 			cmd: "!sa",
-			desc: "Transforma vídeo (ou áudio respondendo a figurinha) em figurinha com som (também aceita opções do !s)",
+			desc: "Transforma vídeo (ou áudio respondendo a figurinha, figurinha na legenda que citou um áudio, ou texto respondendo a figurinha que citou um áudio) em figurinha com som (também aceita opções do !s)",
 			usage: [
 				"!sa (na legenda do vídeo ou em resposta a um vídeo)",
+				"!sa (respondendo a uma figurinha que citou um áudio)",
 				"!sa hq longo q (alta qualidade, até 60s e corte central)",
 				"!sa qc fh 90 (combina corte, espelhamento e rotação)",
 				"!saudio"
