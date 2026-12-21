@@ -22,7 +22,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 WORKDIR /app
 COPY package.json package-lock.json ./
+ARG YOUTUBE_DL_SKIP_DOWNLOAD=""
 RUN --mount=type=cache,target=/root/.npm \
+    YOUTUBE_DL_SKIP_DOWNLOAD="${YOUTUBE_DL_SKIP_DOWNLOAD}" \
     npm ci --omit=dev --include=optional \
     && (node -e "require('sharp')" || npm install --no-save --os=linux --cpu=x64 --libc=glibc sharp) \
     && node -e "require('sharp'); require('canvas'); require('better-sqlite3')"
