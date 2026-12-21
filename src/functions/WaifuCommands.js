@@ -1887,7 +1887,10 @@ function handleApiError(err, chatId, defaultMsg, options = {}) {
 		CANNOT_WISHLIST_MYTHIC:
 			"🔮 Personagens Míticos já pertencem eternamente ao seu criador e não podem ser adicionados à Wishlist!",
 		CANNOT_COVET_MYTHIC:
-			"🔮 Personagens Míticos pertencem eternamente ao seu criador e não podem ser cobiçados!"
+			"🔮 Personagens Míticos pertencem eternamente ao seu criador e não podem ser cobiçados!",
+		ALREADY_IN_COLLECTION: apiErr?.message
+			? `⚠️ ${apiErr.message}`
+			: "⚠️ Esta waifu já está nesta coleção. Escolha outra pasta com `!mu-col-add <pasta> | <personagem>`."
 	};
 
 	const message =
