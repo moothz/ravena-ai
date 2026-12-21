@@ -1183,6 +1183,12 @@ function formatMarriedAtBR(date) {
 	return `${day} às ${formatTimeBR(date)}`;
 }
 
+/** Sufixo ` | 💖 <data>` com a data de soulmate (BRT), ou "" quando ausente. */
+function soulmateAtSuffix(entry) {
+	const soulmateAt = formatMarriedAtBR(entry?.becameSoulmateAt);
+	return soulmateAt ? ` | 💖 ${soulmateAt}` : "";
+}
+
 function formatDateTimeBR(date, options = {}) {
 	if (!date || isNaN(new Date(date).getTime())) return "";
 	return new Date(date).toLocaleString("pt-BR", {
@@ -4876,7 +4882,7 @@ async function verHarem(bot, message, args) {
 					const numStr = String(index + 1).padStart(2, "0");
 					text += `${numStr}. ⭐ ${emojiRarity} *${char.name}*${sm} — _${char.series}_\n`;
 					const favMarriedAt = formatMarriedAtBR(item.marriedAt);
-					text += `   ↳ ID: \`${char.id}\` | 🔑 *${item.keys}/10*${favMarriedAt ? ` | 💍 ${favMarriedAt}` : ""}\n`;
+					text += `   ↳ ID: \`${char.id}\` | 🔑 *${item.keys}/10*${favMarriedAt ? ` | 💍 ${favMarriedAt}` : ""}${soulmateAtSuffix(item)}\n`;
 				});
 				text += `\n`;
 			}
@@ -4956,7 +4962,7 @@ async function verHarem(bot, message, args) {
 
 					const numStr = String(pos).padStart(2, "0");
 					text += `${numStr}. ${emojiRarity} *${char.name}*${sm} — _${char.series}_\n`;
-					text += `   ↳ ID: \`${char.id}\` | 🔑 *${item.keys}/10*\n`;
+					text += `   ↳ ID: \`${char.id}\` | 🔑 *${item.keys}/10*${soulmateAtSuffix(item)}\n`;
 				});
 			}
 		} else {
@@ -4971,7 +4977,7 @@ async function verHarem(bot, message, args) {
 				const numStr = String(pos).padStart(2, "0");
 
 				text += `${numStr}. ${fav}${emojiRarity} *${char.name}*${sm} — _${char.series}_\n`;
-				text += `   ↳ ID: \`${char.id}\` | 🔑 *${item.keys}/10*\n`;
+				text += `   ↳ ID: \`${char.id}\` | 🔑 *${item.keys}/10*${soulmateAtSuffix(item)}\n`;
 			});
 		}
 
@@ -5518,6 +5524,8 @@ async function verSoulmates(bot, message) {
 			const char = sm.character;
 			const numStr = String(idx + 1).padStart(2, "0");
 			text += `${numStr}. 💖 *${char.name}* — _${char.series}_\n`;
+			const soulmateAt = formatMarriedAtBR(sm.becameSoulmateAt);
+			if (soulmateAt) text += `   ↳ 💖 Soulmate desde *${soulmateAt}*\n`;
 			if (sm.alias) text += `   ↳ Apelido: "${sm.alias}"\n`;
 			if (sm.note) text += `   ↳ Nota: _${sm.note}_\n`;
 		});
