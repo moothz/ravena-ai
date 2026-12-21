@@ -1014,6 +1014,58 @@ async function runTests() {
 		assert.ok(!bot.capturedMessages[0].options.stickerAudio, "Sem audio quando nao citou audio");
 		console.log("✓ !s na legenda de figurinha sem audio citado reprocessou a propria figurinha");
 
+		console.log(
+			"\n16. Testando !saudio respondendo a figurinha que citou audio (texto -> figurinha -> audio)..."
+		);
+		for (const cmdName of ["saudio", "sa"]) {
+			resetCase(bot, cmdHandler);
+			await cmdHandler.processCommand(
+				bot,
+				reverseCmd(directAudioMsg()),
+				cmdName,
+				["SaudioReverso"],
+				{ name: "Grupo Teste" }
+			);
+			assert.strictEqual(
+				bot.capturedMessages.length,
+				1,
+				`!${cmdName}: deve enviar 1 sticker com som`
+			);
+			const replied = bot.capturedMessages[0];
+			assert.strictEqual(replied.options.sendMediaAsSticker, true);
+			assert.strictEqual(replied.options.stickerName, "SaudioReverso");
+			assert.strictEqual(replied.content.mimetype, "image/webp");
+			assert.strictEqual(replied.options.stickerAudio?.mimetype, "audio/ogg; codecs=opus");
+			assert.strictEqual(
+				Buffer.from(replied.options.stickerAudio.data, "base64").slice(0, 4).toString("utf8"),
+				"OggS"
+			);
+		}
+		console.log("✓ !saudio/!sa respondendo a figurinha que citou audio gerou sticker com som");
+
+		console.log("\n16b. Testando recusa de audio de visualizacao unica respondendo a figurinha...");
+		for (const where of ["message", "origin"]) {
+			const viewOnceAudio = directAudioMsg();
+			viewOnceAudio.type = "ptt";
+			if (where === "message") viewOnceAudio.isViewOnce = true;
+			else viewOnceAudio.origin.isViewOnce = true;
+			resetCase(bot, cmdHandler);
+			await cmdHandler.processCommand(bot, reverseCmd(viewOnceAudio), "saudio", [], {
+				name: "Grupo Teste"
+			});
+			assert.ok(
+				!bot.capturedMessages.some((m) => m.options?.stickerAudio),
+				`Audio de visualizacao unica (${where}) nao pode virar sticker com som via !saudio`
+			);
+			assert.ok(
+				!bot.capturedMessages.some((m) =>
+					JSON.stringify(m.content || "").includes(audioB64.slice(-64))
+				),
+				`Audio de visualizacao unica (${where}) nao pode ser reenviado`
+			);
+		}
+		console.log("✓ Audio de visualizacao unica nao foi fundido respondendo a figurinha (!saudio)");
+
 		console.log("\n=== TODOS OS TESTES DE STICKER COM SOM PASSARAM! ===");
 	} finally {
 		cleanupCommandHandlerTimers(cmdHandler);
