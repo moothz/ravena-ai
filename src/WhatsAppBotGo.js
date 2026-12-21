@@ -1,4 +1,5 @@
 const { randomBytes, createHash } = require("crypto");
+const { botHost } = require("./utils/botDomain");
 const imagemagick = require("imagemagick");
 const ffmpeg = require("fluent-ffmpeg");
 const { promisify } = require("util");
@@ -115,8 +116,6 @@ function isNotInGroupError(err) {
 	);
 }
 
-const STICKER_SIGNATURE = "\n\nravena.moothz.com";
-
 /**
  * Acrescenta a assinatura do site ao nome (pack) da figurinha, sem duplicar.
  * @param {string} name
@@ -124,7 +123,8 @@ const STICKER_SIGNATURE = "\n\nravena.moothz.com";
  */
 function withStickerSignature(name) {
 	const base = String(name ?? "").trimEnd();
-	return base.endsWith(STICKER_SIGNATURE.trim()) ? base : `${base}${STICKER_SIGNATURE}`;
+	const host = botHost();
+	return base.endsWith(host) ? base : `${base}\n\n${host}`;
 }
 
 class WhatsAppBotGo {

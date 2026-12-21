@@ -1,4 +1,5 @@
 const CommandHandler = require("./CommandHandler");
+const { botUrl } = require("./utils/botDomain");
 const telemetry = require("./telemetry");
 
 /** Atributos do span de mensagem recebida — sem texto/nome; usuário e chat só como ID. */
@@ -2497,7 +2498,7 @@ Para fazer a configuração do grupo sem poluir aqui, envie \`!g-painel\`, ou me
 								readError
 							);
 							const botDisplayName = bot.nomeExibir || "ravenabot";
-							botInfoMessage = `🦇 Olá novamente, grupo! Eu sou a *${botDisplayName}*. Já estive aqui neste grupo antes!\n\n• Comandos: *${group.prefix}cmd*\n• Suporte/Dúvidas: *${group.prefix}ajuda* ou *!grupao*\n• Saída amigável: *${group.prefix}g-sair*\n\nFique por dentro das novidades:\n- https://ravena.moothz.com`;
+							botInfoMessage = `🦇 Olá novamente, grupo! Eu sou a *${botDisplayName}*. Já estive aqui neste grupo antes!\n\n• Comandos: *${group.prefix}cmd*\n• Suporte/Dúvidas: *${group.prefix}ajuda* ou *!grupao*\n• Saída amigável: *${group.prefix}g-sair*\n\nFique por dentro das novidades:\n- ${botUrl()}`;
 						}
 					}
 				}

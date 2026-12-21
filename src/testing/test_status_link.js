@@ -28,10 +28,10 @@ async function runTests() {
 		delete process.env.BOT_DOMAIN;
 		let content = await runStatus();
 		assert.ok(
-			content.includes("> https://ravena.moothz.com/status\n"),
-			`Sem BOT_DOMAIN deve usar https://ravena.moothz.com/status. Conteúdo: ${content.slice(0, 120)}`
+			content.includes("> http://localhost:5000/status\n"),
+			`Sem BOT_DOMAIN deve usar http://localhost:5000/status. Conteúdo: ${content.slice(0, 120)}`
 		);
-		assert.ok(!/(^|\s)ravena\.moothz\.com\/status/.test(content), "Sem link sem protocolo");
+		assert.ok(!/(^|\s)localhost:5000\/status/.test(content), "Sem link sem protocolo");
 
 		process.env.BOT_DOMAIN = "https://exemplo.dev/rv/";
 		content = await runStatus();

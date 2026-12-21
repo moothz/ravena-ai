@@ -57,7 +57,7 @@ class WhatsAppBotTelegram {
 			this.grupoLogs ??
 			(process.env.TELEGRAM_GRUPO_DOSSIES ? parseInt(process.env.TELEGRAM_GRUPO_DOSSIES) : null);
 		this.grupoAvisos = parseInt(options.grupoAvisos || process.env.TELEGRAM_GRUPO_AVISOS);
-		this.webhookHost = options.webhookHost; // ex: ravena.moothz.com
+		this.webhookHost = options.webhookHost; // ex: ravena.exemplo.com
 		this.webhookPort = options.webhookPort || 9001;
 		this.pollingInterval = null; // Para armazenar o ID do intervalo de polling
 		this.webhookMonitorInterval = null;

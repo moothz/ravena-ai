@@ -1,6 +1,7 @@
 "use strict";
 
 const ReturnMessage = require("../models/ReturnMessage");
+const { botUrl } = require("../utils/botDomain");
 const Command = require("../models/Command");
 const Logger = require("../utils/Logger");
 const PvSafetyService = require("../services/PvSafetyService");
@@ -8,7 +9,7 @@ const AccountModule = require("../services/AccountService");
 const telemetry = require("../telemetry");
 
 const logger = new Logger("hub-commands");
-const BOT_DOMAIN = (process.env.BOT_DOMAIN || "https://ravena.moothz.com").replace(/\/+$/, "");
+const BOT_DOMAIN = botUrl();
 
 function identityOf(bot, message) {
 	if (bot.useTelegram)

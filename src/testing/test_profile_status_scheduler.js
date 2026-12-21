@@ -1,5 +1,6 @@
 // O teste cobre o caminho que DISABLE_ACTIVITY=true desliga; não herda a variável do ambiente.
 process.env.DISABLE_ACTIVITY = "false";
+process.env.BOT_DOMAIN = "https://ravena.exemplo.com";
 
 const assert = require("assert");
 const ProfileStatusScheduler = require("../services/ProfileStatusScheduler");
@@ -52,7 +53,7 @@ async function runTests() {
 	// 3. Formatação da mensagem de status
 	const statusMsg1 = scheduler.formatStatus(botWhatsAppNormal);
 	assert.ok(statusMsg1.includes("Envie !cmd"), "Deve conter 'Envie !cmd' quando ignorePV=false");
-	assert.ok(statusMsg1.includes("https://ravena.moothz.com"), "Deve conter o link ravena");
+	assert.ok(statusMsg1.includes("https://ravena.exemplo.com"), "Deve conter o link ravena");
 
 	botWhatsAppNormal.ignorePV = true;
 	const statusMsg2 = scheduler.formatStatus(botWhatsAppNormal);

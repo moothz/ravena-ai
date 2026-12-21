@@ -6,6 +6,7 @@
  */
 
 const Command = require("../models/Command");
+const { botUrl } = require("../utils/botDomain");
 const ReturnMessage = require("../models/ReturnMessage");
 const Logger = require("../utils/Logger");
 const Database = require("../utils/Database");
@@ -17,7 +18,7 @@ const logger = new Logger("bank-commands");
 const database = Database.getInstance();
 const jardimClient = new ShadowGardenClient();
 
-const BOT_DOMAIN = (process.env.BOT_DOMAIN || "https://ravena.moothz.com").replace(/\/+$/, "");
+const BOT_DOMAIN = botUrl();
 
 function formatPtBr(num, minDec = 2, maxDec = 2) {
 	if (num === null || num === undefined || isNaN(num)) return "0";

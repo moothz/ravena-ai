@@ -1,4 +1,5 @@
 const fs = require("fs");
+const { botUrl } = require("./botDomain");
 const path = require("path");
 const Logger = require("./Logger");
 const { getPublicBotContacts, getSupportContact } = require("./RavenaContacts");
@@ -583,7 +584,7 @@ O objetivo é auxiliar grupos, comunidades e streamers com recursos de mídia (f
 - **Comunidade Oficial da Ravena**: ${communityLinks.community}
 - **Grupão de Interação (WhatsApp)**: ${communityLinks.grupao}
 - **Canal de Avisos**: ${communityLinks.channel}
-- **Site Oficial**: https://ravena.moothz.com
+- **Site Oficial**: ${botUrl()}
 - **Números Ativos (PV cria figurinhas automáticas e aceita convites)**:
 ${activeBotsLines}
 
