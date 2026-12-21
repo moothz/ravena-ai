@@ -36,6 +36,7 @@ const PvSafetyService = require("./services/PvSafetyService");
 const MessageThrottler = require("./services/MessageThrottler");
 const BotBanManager = require("./utils/BotBanManager");
 const { pairingCode, sanitizePairing } = require("./utils/pairingCode");
+const { withWebhookToken, webhookTokenOk } = require("./utils/webhookToken");
 
 // Utils
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -151,6 +152,7 @@ class WhatsAppBotGo {
 		}
 		this.webhookHost = wh;
 		this.webhookPort = options.webhookPort ?? process.env.WEBHOOK_PORT_WHATSGO ?? 3000;
+		this.webhookToken = process.env.WHATSGO_WEBHOOK_TOKEN || "";
 		this._syncedWebhookUrl = null;
 		this.pvAI = options.pvAI;
 		this.version = "WhatsgoGO";
@@ -447,10 +449,17 @@ class WhatsAppBotGo {
 	}
 
 	/**
-	 * URL completa do webhook configurado para esta instância
+	 * URL do webhook sem o token, para logs
+	 */
+	get webhookUrlForLog() {
+		return `${this.webhookHost}:${this.webhookPort}/webhook/${this.instanceName}`;
+	}
+
+	/**
+	 * URL completa do webhook configurado para esta instância (com o token, se houver)
 	 */
 	get webhookUrl() {
-		return `${this.webhookHost}:${this.webhookPort}/webhook/${this.instanceName}`;
+		return withWebhookToken(this.webhookUrlForLog, this.webhookToken);
 	}
 
 	/**
@@ -465,7 +474,9 @@ class WhatsAppBotGo {
 		}
 
 		try {
-			this.logger.info(`[${this.id}] Sincronizando webhook URL no WhatsGoAPI para: ${targetUrl}`);
+			this.logger.info(
+				`[${this.id}] Sincronizando webhook URL no WhatsGoAPI para: ${this.webhookUrlForLog}`
+			);
 			const connectResponse = await this.apiClient.post(
 				`/instance/connect`,
 				{
@@ -479,13 +490,13 @@ class WhatsAppBotGo {
 			if (connectResponse && connectResponse.message === "success") {
 				this._syncedWebhookUrl = targetUrl;
 				this.logger.info(
-					`[${this.id}] Webhook URL sincronizado com sucesso no WhatsGoAPI: ${targetUrl}`
+					`[${this.id}] Webhook URL sincronizado com sucesso no WhatsGoAPI: ${this.webhookUrlForLog}`
 				);
 				return connectResponse;
 			} else {
 				this.logger.warn(
 					`[${this.id}] Retorno inesperado ao sincronizar webhook no WhatsGoAPI:`,
-					connectResponse
+					connectResponse?.message // a resposta inteira traz a URL com o token
 				);
 			}
 		} catch (err) {
@@ -495,7 +506,7 @@ class WhatsAppBotGo {
 				);
 			} else {
 				this.logger.warn(
-					`[${this.id}] Falha ao sincronizar webhook (${targetUrl}) no WhatsGoAPI:`,
+					`[${this.id}] Falha ao sincronizar webhook (${this.webhookUrlForLog}) no WhatsGoAPI:`,
 					err?.message || err
 				);
 			}
@@ -510,7 +521,10 @@ class WhatsAppBotGo {
 			webhookEvents: WHATSGO_SUBSCRIBED_EVENTS
 		};
 
-		this.logger.info(`[createInstance] Creating instance ${this.instanceName}`, payload);
+		this.logger.info(`[createInstance] Creating instance ${this.instanceName}`, {
+			...payload,
+			webhookUrl: this.webhookUrlForLog
+		});
 		const res = await this.apiClient.post("/instance/create", payload, true);
 		this._syncedWebhookUrl = this.webhookUrl;
 		return res;
@@ -648,7 +662,7 @@ class WhatsAppBotGo {
 		const webhookUrl = this.webhookUrl;
 		try {
 			this.logger.info(
-				`[tryReconnect] Chamando /instance/connect para ${this.instanceName} com webhook ${webhookUrl}...`
+				`[tryReconnect] Chamando /instance/connect para ${this.instanceName} com webhook ${this.webhookUrlForLog}...`
 			);
 			const connectResult = await this.apiClient.post(
 				`/instance/connect`,
@@ -2209,7 +2223,7 @@ class WhatsAppBotGo {
 		this.lastMessageReceived = Date.now();
 
 		const webhookPath = `/webhook/${this.instanceName}`;
-		const instanceDesc = `Webhook on ${this.webhookUrl}`;
+		const instanceDesc = `Webhook on ${this.webhookUrlForLog}`;
 		this.logger.info(
 			`[${this.startupTime}][${this.id}] Init GoAPI bot instance ${this.instanceName}: ${instanceDesc})`
 		); // , { instanceInfo }
@@ -2646,6 +2660,9 @@ class WhatsAppBotGo {
 	}
 
 	async _handleWebhook(req, res) {
+		if (!webhookTokenOk(this.webhookToken, req.query?.token)) {
+			return res.sendStatus(401);
+		}
 		const payload = req.body;
 		// V3 Payload structure: { event: "Message", instance: "...", data: { ... } }
 
