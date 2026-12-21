@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Mesma imagem do container de produção (Node 20, canvas, sharp, ffmpeg, fontes).
+      # Mesma imagem do container de produção (Node 22, canvas, sharp, ffmpeg, fontes).
       # YOUTUBE_DL_SKIP_DOWNLOAD=true evita falha intermitente por rate limit da API do GitHub no postinstall do youtube-dl-exec.
       - name: Montar a imagem
         run: docker build --build-arg YOUTUBE_DL_SKIP_DOWNLOAD=true -t ravena-ai-test .

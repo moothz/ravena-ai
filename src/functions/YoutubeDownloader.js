@@ -18,16 +18,18 @@ const logger = new Logger("youtube-downloader");
 const database = Database.getInstance();
 const videoCacheManager = new VideoCacheManager(youtubedl, database.databasePath);
 
-// === Rotação de cliente yt-dlp para evitar rate limit ===
-// O experimento SABR-only do YouTube (yt-dlp#12482) quebrou os clients fixos
-// (ios/android/mweb): eles devolvem só storyboards e o formato pedido falha com
-// "Requested format is not available". O client default é o que funciona, então
-// cada download recomeça nele e a rotação só avança em erro recuperável.
-const YT_CLIENTS = ["default", "ios", "android", "mweb"];
-
-function getClientArgs(client) {
-	return client === "default" ? {} : { extractorArgs: `youtube:player_client=${client}` };
-}
+// === Tentativas do yt-dlp ===
+// Clients fixos (ios/android/mweb/tv) quebrados pelo SABR-only (yt-dlp#12482)
+// e DRM (yt-dlp#12563): só devolvem storyboards e nunca baixam mídia.
+// Só o client default serve, então cada download tenta de novo nele com
+// backoff — repetir em 3s não resolve 429/bot-wall, só queima a cota do IP.
+// O runtime JS precisa ser Node >= 22 (MIN_SUPPORTED_VERSION do yt-dlp
+// nightly) e o solver de challenge do EJS via remoteComponent; sem isso o
+// debug mostra "node-20.x (unsupported)" e "n challenge solving failed".
+const YT_CLIENTS = ["default"];
+const YT_MAX_ATTEMPTS = 3;
+const YT_RETRY_DELAYS_MS = [5000, 15000];
+const YT_REMOTE_COMPONENT = "ejs:github";
 
 function errorText(error) {
 	const parts = [error?.message, error?.stderr].filter(Boolean);
@@ -49,10 +51,13 @@ function isRetryableDownloadError(error) {
 		msg.includes("429") ||
 		msg.includes("too many requests") ||
 		msg.includes("sign in to confirm") ||
+		msg.includes("not a bot") ||
 		msg.includes("403") ||
 		msg.includes("requested format is not available") ||
 		msg.includes("only images are available") ||
-		msg.includes("sabr")
+		msg.includes("sabr") ||
+		msg.includes("n challenge solving failed") ||
+		msg.includes("no supported javascript runtime")
 	);
 }
 
@@ -60,19 +65,20 @@ async function downloadWithRetry(
 	urlSafe,
 	baseOptions,
 	type = "video",
-	downloader = videoCacheManager
+	downloader = videoCacheManager,
+	retryDelaysMs = YT_RETRY_DELAYS_MS
 ) {
-	// Cada download percorre YT_CLIENTS a partir de "default" com índice local,
-	// evitando deadlock em client fixo quebrado pelo SABR e race condition entre
-	// downloads concorrentes.
+	// Só o client default: os fixos estão mortos pelo SABR-only/DRM.
+	// Erro recuperável (429, bot-wall, 403, formato) retenta o default com
+	// backoff crescente; índice local por download, sem estado global.
 	return telemetry.withSpan(
 		"youtube download",
 		{ attributes: { "ravena.youtube.download.type": type } },
 		async (span) => {
 			let lastError;
-			for (let attempt = 0; attempt < YT_CLIENTS.length; attempt++) {
-				const clientName = YT_CLIENTS[attempt];
-				const options = { ...baseOptions, ...getClientArgs(clientName) };
+			for (let attempt = 0; attempt < YT_MAX_ATTEMPTS; attempt++) {
+				const clientName = YT_CLIENTS[0];
+				const options = { ...baseOptions, remoteComponent: YT_REMOTE_COMPONENT };
 				telemetry.setAttrs(
 					{
 						"ravena.youtube.download.attempt": attempt + 1,
@@ -82,7 +88,7 @@ async function downloadWithRetry(
 				);
 				try {
 					logger.info(
-						`[clientRotation] Download com cliente '${clientName}' (tentativa ${attempt + 1}/${YT_CLIENTS.length})`
+						`[retry] Download com cliente '${clientName}' (tentativa ${attempt + 1}/${YT_MAX_ATTEMPTS})`
 					);
 					const output =
 						type === "audio"
@@ -111,11 +117,14 @@ async function downloadWithRetry(
 					}
 					if (isRetryableDownloadError(err)) {
 						lastError = err;
-						const nextClient = YT_CLIENTS[attempt + 1];
-						if (nextClient) {
+						const delayMs = retryDelaysMs[attempt] ?? retryDelaysMs[retryDelaysMs.length - 1] ?? 0;
+						if (attempt + 1 < YT_MAX_ATTEMPTS) {
 							logger.warn(
-								`[clientRotation] Erro recuperável no cliente '${clientName}', tentando '${nextClient}'`
+								`[retry] Erro recuperável no cliente '${clientName}', tentando de novo em ${delayMs}ms`
 							);
+							if (delayMs > 0) {
+								await new Promise((resolve) => setTimeout(resolve, delayMs));
+							}
 						}
 					} else {
 						telemetry.setAttrs(
@@ -131,7 +140,7 @@ async function downloadWithRetry(
 			}
 			telemetry.setAttrs(
 				{
-					"ravena.youtube.download.attempts": YT_CLIENTS.length,
+					"ravena.youtube.download.attempts": YT_MAX_ATTEMPTS,
 					"app.outcome": "error"
 				},
 				span
@@ -425,7 +434,8 @@ async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, cal
 				...(process.env.YT_USE_COOKIES === "true"
 					? { cookies: path.join(database.databasePath, "www.youtube.com_cookies.txt") }
 					: {}),
-				jsRuntimes: "node"
+				jsRuntimes: "node",
+				remoteComponent: YT_REMOTE_COMPONENT
 			})
 			.then((videoInfo) => {
 				const autorVideo = videoInfo.uploader;
@@ -511,7 +521,8 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 				...(process.env.YT_USE_COOKIES === "true"
 					? { cookies: path.join(database.databasePath, "www.youtube.com_cookies.txt") }
 					: {}),
-				jsRuntimes: "node"
+				jsRuntimes: "node",
+				remoteComponent: YT_REMOTE_COMPONENT
 			})
 			.then(async (videoInfo) => {
 				const autorVideo = videoInfo.uploader;
@@ -1133,6 +1144,9 @@ module.exports = {
 		downloadWithRetry,
 		isRetryableDownloadError,
 		isAgeGateError,
-		YT_CLIENTS
+		YT_CLIENTS,
+		YT_MAX_ATTEMPTS,
+		YT_RETRY_DELAYS_MS,
+		YT_REMOTE_COMPONENT
 	}
 };

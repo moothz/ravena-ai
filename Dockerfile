@@ -6,7 +6,7 @@
 
 # ── Etapa 1: instala node_modules. O toolchain e as libs -dev só existem aqui,
 #    caso algum pacote nativo precise compilar (sem binário pré-compilado).
-FROM node:20-slim AS deps
+FROM node:22-slim AS deps
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/root/.npm \
 
 # ── Etapa 2: imagem final só com o necessário em runtime
 #    (canvas, sharp e better-sqlite3 trazem suas libs nativas dentro de node_modules)
-FROM node:20-slim
+FROM node:22-slim
 
 # python3: yt-dlp (e helpers python chamados pela API de management)
 # fontes: as mesmas que a imagem antiga recebia como dependência das libs -dev

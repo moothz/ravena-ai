@@ -1,13 +1,15 @@
 // src/testing/test_youtube_download_retry.js
-// Cobre a correção da #241: rotação de client do yt-dlp no download de mídia.
-// - Clients fixos quebrados pelo SABR-only (yt-dlp#12482) devem ser tratados
-//   como erro recuperável e rotacionar, não derrubar o download na tentativa 1.
-// - Cada download percorre YT_CLIENTS a partir de "default" com índice local,
-//   sem race condition entre downloads concorrentes.
+// Cobre a correção da #241 e o follow-up do Node 20 / SABR:
+// - Clients fixos (ios/android/mweb/tv) mortos pelo SABR-only (yt-dlp#12482)
+//   e DRM (#12563): só o client default é tentado, com backoff em erro
+//   recuperável — repetir em 3s não resolve 429/bot-wall.
+// - Cada download usa índice local (delays/tentativas), sem estado global.
 // - Diagnósticos vindos apenas em error.stderr (com error.message genérico do execa)
 //   são classificados corretamente.
 // - Age gate ("Sign in to confirm your age") falha na hora, sem queimar tentativas.
 // - Cookies não participam mais do download da mídia (só da busca de info).
+// - Node >= 22 é exigido pelo yt-dlp nightly (MIN_SUPPORTED_VERSION) e o
+//   solver EJS vai via remoteComponent em info e download.
 
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
@@ -19,8 +21,15 @@ const fs = require("fs");
 const path = require("path");
 
 const YoutubeDownloader = require("../functions/YoutubeDownloader");
-const { downloadWithRetry, isRetryableDownloadError, isAgeGateError } =
-	YoutubeDownloader.__testables;
+const {
+	downloadWithRetry,
+	isRetryableDownloadError,
+	isAgeGateError,
+	YT_CLIENTS,
+	YT_MAX_ATTEMPTS,
+	YT_RETRY_DELAYS_MS,
+	YT_REMOTE_COMPONENT
+} = YoutubeDownloader.__testables;
 
 function fakeDownloader(script) {
 	const calls = [];
@@ -46,6 +55,14 @@ function testRetryableClassification() {
 	assert.ok(isRetryableDownloadError(new Error("HTTP Error 403: Forbidden")));
 	assert.ok(isRetryableDownloadError(new Error("429 Too Many Requests")));
 	assert.ok(isRetryableDownloadError(new Error("Sign in to confirm you're not a bot")));
+	assert.ok(
+		isRetryableDownloadError(new Error("n challenge solving failed: Some formats may be missing"))
+	);
+	assert.ok(isRetryableDownloadError(new Error("No supported JavaScript runtime could be found")));
+	assert.deepStrictEqual(YT_CLIENTS, ["default"]);
+	assert.strictEqual(YT_MAX_ATTEMPTS, 3);
+	assert.deepStrictEqual(YT_RETRY_DELAYS_MS, [5000, 15000]);
+	assert.strictEqual(YT_REMOTE_COMPONENT, "ejs:github");
 	assert.ok(!isRetryableDownloadError(new Error("ffmpeg not found")));
 	assert.ok(!isAgeGateError(new Error("Sign in to confirm you're not a bot")));
 	assert.ok(
@@ -67,62 +84,56 @@ function testRetryableClassification() {
 	console.log("✔ classificação de erros (retryable vs age gate vs fatal, incluindo stderr)");
 }
 
-async function testRotationOnRetryableErrors() {
+async function testRetryDefaultWithBackoff() {
 	const dl = fakeDownloader((n) => {
-		if (n < 4) throw new Error("ERROR: Requested format is not available");
+		if (n < 3) throw new Error("ERROR: Requested format is not available");
 		return { outputPath: "/tmp/ok.mp3" };
 	});
 	const out = await downloadWithRetry(
 		"https://www.youtube.com/watch?v=x",
 		{ f: "ba" },
 		"audio",
-		dl
+		dl,
+		[0, 0]
 	);
 	assert.strictEqual(out.outputPath, "/tmp/ok.mp3");
-	assert.strictEqual(dl.calls.length, 4);
-	const clients = dl.calls.map((c) => c.options.extractorArgs);
-	assert.deepStrictEqual(clients, [
-		undefined,
-		"youtube:player_client=ios",
-		"youtube:player_client=android",
-		"youtube:player_client=mweb"
-	]);
-	console.log("✔ rotação default→ios→android→mweb em erro de formato");
+	assert.strictEqual(dl.calls.length, 3);
+	assert.deepStrictEqual(
+		dl.calls.map((c) => c.options.extractorArgs),
+		[undefined, undefined, undefined],
+		"só client default, sem player_client fixo"
+	);
+	assert.deepStrictEqual(
+		dl.calls.map((c) => c.options.remoteComponent),
+		["ejs:github", "ejs:github", "ejs:github"]
+	);
+	console.log("✔ retry no default com backoff (sem clients fixos SABR)");
 }
 
 async function testConcurrentDownloadsDoNotInterfere() {
 	const dlA = fakeDownloader(async (n) => {
 		await new Promise((r) => setTimeout(r, 10));
-		if (n < 4) throw new Error("ERROR: Requested format is not available");
+		if (n < 3) throw new Error("ERROR: Requested format is not available");
 		return { outputPath: "/tmp/a.mp3" };
 	});
 	const dlB = fakeDownloader(async (n) => {
 		await new Promise((r) => setTimeout(r, 5));
-		if (n < 3) throw new Error("HTTP Error 403: Forbidden");
+		if (n < 2) throw new Error("HTTP Error 403: Forbidden");
 		return { outputPath: "/tmp/b.mp3" };
 	});
 
 	const [outA, outB] = await Promise.all([
-		downloadWithRetry("https://www.youtube.com/watch?v=a", { f: "ba" }, "audio", dlA),
-		downloadWithRetry("https://www.youtube.com/watch?v=b", { f: "ba" }, "audio", dlB)
+		downloadWithRetry("https://www.youtube.com/watch?v=a", { f: "ba" }, "audio", dlA, [0, 0]),
+		downloadWithRetry("https://www.youtube.com/watch?v=b", { f: "ba" }, "audio", dlB, [0, 0])
 	]);
 
 	assert.strictEqual(outA.outputPath, "/tmp/a.mp3");
 	assert.strictEqual(outB.outputPath, "/tmp/b.mp3");
-	assert.deepStrictEqual(
-		dlA.calls.map((c) => c.options.extractorArgs),
-		[
-			undefined,
-			"youtube:player_client=ios",
-			"youtube:player_client=android",
-			"youtube:player_client=mweb"
-		]
-	);
-	assert.deepStrictEqual(
-		dlB.calls.map((c) => c.options.extractorArgs),
-		[undefined, "youtube:player_client=ios", "youtube:player_client=android"]
-	);
-	console.log("✔ downloads concorrentes rotacionam de forma independente");
+	assert.strictEqual(dlA.calls.length, 3);
+	assert.strictEqual(dlB.calls.length, 2);
+	assert.ok(dlA.calls.every((c) => c.options.extractorArgs === undefined));
+	assert.ok(dlB.calls.every((c) => c.options.extractorArgs === undefined));
+	console.log("✔ downloads concorrentes tentam de forma independente");
 }
 
 async function testAgeGateFailsFast() {
@@ -133,7 +144,7 @@ async function testAgeGateFailsFast() {
 		() => downloadWithRetry("https://www.youtube.com/watch?v=x", { f: "ba" }, "audio", dl),
 		/Sign in to confirm your age/
 	);
-	assert.strictEqual(dl.calls.length, 1, "age gate não deve queimar as 4 tentativas");
+	assert.strictEqual(dl.calls.length, 1, "age gate não deve queimar as tentativas");
 	console.log("✔ age gate falha na tentativa 1");
 }
 
@@ -154,10 +165,10 @@ async function testExhaustionThrows() {
 		throw new Error("ERROR: Requested format is not available");
 	});
 	await assert.rejects(
-		() => downloadWithRetry("https://www.youtube.com/watch?v=x", { f: "ba" }, "audio", dl),
+		() => downloadWithRetry("https://www.youtube.com/watch?v=x", { f: "ba" }, "audio", dl, [0, 0]),
 		/Requested format is not available/
 	);
-	assert.strictEqual(dl.calls.length, 4);
+	assert.strictEqual(dl.calls.length, 3);
 	console.log("✔ exaustão das tentativas lança o último erro");
 }
 
@@ -178,12 +189,19 @@ function testCookiesOnlyOnInfoFetch() {
 		`YT_USE_COOKIES deve aparecer só nas 2 buscas de info (áudio e vídeo), não no download`
 	);
 	console.log("✔ cookies fora do caminho de download (só busca de info)");
+	const remoteOccurrences = src.match(/remoteComponent:/g) || [];
+	assert.strictEqual(
+		remoteOccurrences.length,
+		3,
+		`remoteComponent (EJS) deve ir nas 2 buscas de info e no downloadWithRetry`
+	);
+	console.log("✔ remoteComponent ejs:github em info e download");
 }
 
 async function runTests() {
 	console.log("=== Testes do retry/rotação de download do YouTube (#241) ===\n");
 	testRetryableClassification();
-	await testRotationOnRetryableErrors();
+	await testRetryDefaultWithBackoff();
 	await testConcurrentDownloadsDoNotInterfere();
 	await testAgeGateFailsFast();
 	await testFatalErrorFailsFast();
