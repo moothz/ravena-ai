@@ -100,6 +100,7 @@ As dependências dividem-se em duas categorias principais:
 
 - 📖 **[Manual de Comandos e IA (LLM-HELPER)](docs/LLM-HELPER.md)**: Relação exaustiva de mais de 70 módulos de comandos e variáveis personalizadas.
 - 🤝 **[Guia de Contribuição e Testes](CONTRIBUTING.md)**: Padrões de código, ESLint e uso do harness `FakeBot` / `FakeMessage`.
+- 💖 **[Doações](DONATES.md)**: Como apoiar o projeto e a lista de doadores.
 - 🛠️ **[Automação e Comandos do Makefile](docs/MAKEFILE.md)**: Guia completo e detalhado com todas as tarefas de build, inicialização, testes, gerenciamento de instâncias e manutenção via Makefile.
 - 🔌 **[Dependências Externas & APIs](docs/EXTERNAL-APIS.md)**: Documentação completa sobre configuração de provedores de IA, APIs auto-hospedadas e integrações do ecossistema.
 - 🗄️ **[Estrutura de Banco de Dados](DATABASES.md)**: Mapeamento de tabelas SQLite e PostgreSQL.

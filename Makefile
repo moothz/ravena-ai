@@ -180,7 +180,7 @@ update-allm: ## Atualiza a documentação de comandos para o AnythingLLM no cont
 update-ytdl: ## Atualiza o yt-dlp para nightly dentro do container ravena-ai
 	docker compose exec ravena-ai bash scripts/update-ytdl.sh
 
-update-donates: ## Atualiza o ranking de doadores no README.md
+update-donates: ## Atualiza o ranking de doadores no DONATES.md
 	@./scripts/update-donates.sh
 
 test: ## Roda o arquivo run-testes.js dentro do container (sem WhatsApp)
