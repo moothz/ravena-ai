@@ -245,6 +245,102 @@ function abrirModalNotificacao({ item, preview, onConfirm }) {
 	ta.focus();
 }
 
+/**
+ * Corpo do POST /implementar: só as instruções extras (trim). Pura e exportada
+ * para teste em Node (src/testing/test_feedback_implementar.js).
+ * @param {string} instrucoes texto digitado no popup
+ */
+export function montarPayloadImplementar(instrucoes) {
+	return { instrucoes: String(instrucoes || "").trim() };
+}
+
+/**
+ * Popup "Implementar": instruções extras (detalhes, o que ignorar, restrições)
+ * enviadas ao Hermes junto do feedback. O Hermes implementa com a skill /code
+ * e abre PR para review — sem merge, rebuild ou notificação ao usuário.
+ */
+function abrirModalImplementar({ item, onConfirm }) {
+	const ta = h("textarea", {
+		rows: 8,
+		placeholder:
+			"Ex.: implementar só no ravena-ai; ignorar o caso do Discord; manter o texto do erro atual; sem tocar na economia.",
+		style:
+			"width: 100%; box-sizing: border-box; font-family: inherit; font-size: var(--text-sm); line-height: 1.5; color: var(--fg); background: var(--work, rgba(127,127,127,.08)); border: 1px solid var(--control-border); border-radius: 8px; padding: 10px 12px;"
+	});
+	const errBox = h("p", {
+		role: "alert",
+		style: "margin: 0; color: var(--bad, #dc2626); font-size: .85em;"
+	});
+	const confirmBtn = h("button", {
+		type: "button",
+		class: "btn btn-primary",
+		text: "Enviar para implementação"
+	});
+	const closeBtn = h("button", { type: "button", class: "btn btn-quiet", text: "Cancelar" });
+
+	const overlay = h(
+		"div",
+		{
+			style:
+				"position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 24px;"
+		},
+		h(
+			"div",
+			{
+				style:
+					"background: var(--card, #17171f); border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 12px; width: 100%; max-width: 760px; max-height: 88vh; overflow: auto; padding: 18px 20px; display: grid; gap: 12px;"
+			},
+			h(
+				"div",
+				{ style: "display: grid; gap: 4px;" },
+				h("strong", { text: `Implementar feedback #${item.id}` }),
+				h("span", {
+					class: "faint",
+					style: "font-size: .85em;",
+					text: "Vai para o Hermes usando a skill /code: worktree, implementação, testes e PR para review."
+				}),
+				h("span", {
+					class: "faint",
+					style: "font-size: .85em;",
+					text: "Sem merge, rebuild ou notificação ao usuário — isso fica com você após o review."
+				})
+			),
+			h(
+				"label",
+				{ class: "fld", style: "display: grid; gap: 6px;" },
+				h("span", { class: "fld-label", text: "Instruções extras (opcional)" }),
+				ta
+			),
+			errBox,
+			h(
+				"div",
+				{ style: "display: flex; gap: 8px; justify-content: flex-end;" },
+				closeBtn,
+				confirmBtn
+			)
+		)
+	);
+
+	const fechar = () => overlay.remove();
+	closeBtn.addEventListener("click", fechar);
+	overlay.addEventListener("click", (ev) => {
+		if (ev.target === overlay) fechar();
+	});
+	confirmBtn.addEventListener("click", async () => {
+		confirmBtn.disabled = true;
+		errBox.textContent = "";
+		try {
+			await onConfirm(montarPayloadImplementar(ta.value));
+			fechar();
+		} catch (err) {
+			errBox.textContent = err?.message || "Erro ao enviar para implementação.";
+			confirmBtn.disabled = false;
+		}
+	});
+	document.body.appendChild(overlay);
+	ta.focus();
+}
+
 function buildEditor(item, { onSaved, onCancel }) {
 	const tipoField = field({
 		label: "Tipo",
@@ -450,7 +546,7 @@ function buildEditor(item, { onSaved, onCancel }) {
 	});
 }
 
-function buildRow(item, { onRefresh }) {
+function buildRow(item, { onRefresh, implementarDisponivel = false }) {
 	const icone = item.tipo === "bug" ? "🐞" : item.tipo === "duvida" ? "❓" : "💡";
 	const tipoLabel = item.tipo === "bug" ? "Bug" : item.tipo === "duvida" ? "Dúvida" : "Sugestão";
 	const meta = [
@@ -495,6 +591,22 @@ function buildRow(item, { onRefresh }) {
 			href: buildHash("feedback", [String(item.id)]),
 			text: "Editar"
 		}),
+		implementarDisponivel && item.status === "aberta"
+			? h("button", {
+					type: "button",
+					class: "btn btn-primary",
+					text: "🛠️ Implementar",
+					onclick: () =>
+						abrirModalImplementar({
+							item,
+							onConfirm: async (payload) => {
+								await send("POST", `/api/admin/feedback/${item.id}/implementar`, payload);
+								toast(`#${item.id} enviado ao Hermes — o PR abre para review.`, { kind: "ok" });
+								onRefresh();
+							}
+						})
+				})
+			: null,
 		item.status !== "atendida"
 			? h("button", {
 					type: "button",
@@ -519,7 +631,7 @@ function buildRow(item, { onRefresh }) {
 					onclick: () => quickStatus("aberta")
 				})
 			: null,
-		item.status === "aberta"
+		implementarDisponivel && item.status === "aberta"
 			? h("button", {
 					type: "button",
 					class: "btn btn-quiet",
@@ -663,6 +775,7 @@ export default {
 
 		const items = Array.isArray(data?.items) ? data.items : [];
 		const counts = data?.counts || { total: 0, aberta: 0, atendida: 0, recusada: 0 };
+		const implementarDisponivel = Boolean(data?.implementarDisponivel);
 
 		// Se está editando um item específico (#/feedback/<id>)
 		if (editId && Number.isInteger(editId)) {
@@ -775,7 +888,7 @@ export default {
 			? h(
 					"div",
 					null,
-					items.map((item) => buildRow(item, { onRefresh: refresh }))
+					items.map((item) => buildRow(item, { onRefresh: refresh, implementarDisponivel }))
 				)
 			: empty("Nenhum feedback encontrado com esses filtros.");
 

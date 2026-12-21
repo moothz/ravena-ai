@@ -15,7 +15,7 @@ import carga from "./carga.js";
 import bicho from "./bicho.js";
 import pessoas from "./pessoas.js";
 import hub from "./hub.js";
-import feedback from "./feedback.js?v=20261215-cancel-feedback";
+import feedback from "./feedback.js?v=20261221-implementar";
 import ranking from "./ranking.js?v=20261220-ranking-colaboradores";
 import mais from "./mais.js";
 
