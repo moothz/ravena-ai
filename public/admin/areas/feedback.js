@@ -546,7 +546,7 @@ function buildEditor(item, { onSaved, onCancel }) {
 	});
 }
 
-function buildRow(item, { onRefresh }) {
+function buildRow(item, { onRefresh, implementarDisponivel = false }) {
 	const icone = item.tipo === "bug" ? "🐞" : item.tipo === "duvida" ? "❓" : "💡";
 	const tipoLabel = item.tipo === "bug" ? "Bug" : item.tipo === "duvida" ? "Dúvida" : "Sugestão";
 	const meta = [
@@ -591,7 +591,7 @@ function buildRow(item, { onRefresh }) {
 			href: buildHash("feedback", [String(item.id)]),
 			text: "Editar"
 		}),
-		item.status === "aberta"
+		implementarDisponivel && item.status === "aberta"
 			? h("button", {
 					type: "button",
 					class: "btn btn-primary",
@@ -631,7 +631,7 @@ function buildRow(item, { onRefresh }) {
 					onclick: () => quickStatus("aberta")
 				})
 			: null,
-		item.status === "aberta"
+		implementarDisponivel && item.status === "aberta"
 			? h("button", {
 					type: "button",
 					class: "btn btn-quiet",
@@ -775,6 +775,7 @@ export default {
 
 		const items = Array.isArray(data?.items) ? data.items : [];
 		const counts = data?.counts || { total: 0, aberta: 0, atendida: 0, recusada: 0 };
+		const implementarDisponivel = Boolean(data?.implementarDisponivel);
 
 		// Se está editando um item específico (#/feedback/<id>)
 		if (editId && Number.isInteger(editId)) {
@@ -887,7 +888,7 @@ export default {
 			? h(
 					"div",
 					null,
-					items.map((item) => buildRow(item, { onRefresh: refresh }))
+					items.map((item) => buildRow(item, { onRefresh: refresh, implementarDisponivel }))
 				)
 			: empty("Nenhum feedback encontrado com esses filtros.");
 

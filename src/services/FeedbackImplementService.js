@@ -137,7 +137,7 @@ class FeedbackImplementService {
 				throw err;
 			});
 		this.emAndamento.set(registro.id, promise);
-		promise.finally(() => this.emAndamento.delete(registro.id));
+		promise.finally(() => this.emAndamento.delete(registro.id)).catch(() => {});
 		return promise;
 	}
 }

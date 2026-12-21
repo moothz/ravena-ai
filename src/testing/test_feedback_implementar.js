@@ -149,6 +149,13 @@ async function runTests() {
 		return { status: res.status, body: await res.json() };
 	};
 
+	const listOn = await (await fetch(`${base}/api/admin/feedback`)).json();
+	assert.strictEqual(
+		listOn.implementarDisponivel,
+		true,
+		"GET /feedback sinaliza implementarDisponivel=true quando configurado"
+	);
+
 	assert.strictEqual((await postImpl("abc", {})).status, 400, "id inválido → 400");
 	assert.strictEqual(
 		(await postImpl(row.id, { instrucoes: 42 })).status,
@@ -201,6 +208,15 @@ async function runTests() {
 	}
 	const server2 = app2.listen(0);
 	await new Promise((r) => server2.once("listening", r));
+	const listOff = await (
+		await fetch(`http://127.0.0.1:${server2.address().port}/api/admin/feedback`)
+	).json();
+	assert.strictEqual(
+		listOff.implementarDisponivel,
+		false,
+		"GET /feedback sinaliza implementarDisponivel=false quando não configurado"
+	);
+
 	const r503 = await fetch(
 		`http://127.0.0.1:${server2.address().port}/api/admin/feedback/${row.id}/implementar`,
 		{

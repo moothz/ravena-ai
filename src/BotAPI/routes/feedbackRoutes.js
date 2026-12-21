@@ -96,7 +96,12 @@ function registerFeedbackRoutes(api, opts = {}) {
 				limit: req.query.limit ? Number(req.query.limit) : 150
 			});
 			res.setHeader("Cache-Control", "no-store");
-			return res.json({ status: "ok", items: items.map(formatRow), counts });
+			return res.json({
+				status: "ok",
+				items: items.map(formatRow),
+				counts,
+				implementarDisponivel: getImplementService().configurado()
+			});
 		} catch (error) {
 			api.logger.error("[feedbackRoutes] Erro ao listar feedbacks:", error);
 			return res.status(500).json({ status: "error", message: "Erro ao listar sugestões e bugs." });
