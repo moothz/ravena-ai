@@ -7578,7 +7578,7 @@ async function verCooldowns(bot, message) {
 		const donorBonuses = await DonorBonusService.getWaifuRollBonuses(userId);
 		const extraMaxRolls = donorBonuses?.extraMaxRolls || 0;
 		const { data } = await api.get(`/user/${userId}/cooldowns?extraMaxRolls=${extraMaxRolls}`);
-		const { roll, claim, daily, dailyMarry } = data.data;
+		const { roll, claim, daily, dailyMarry, mining } = data.data;
 
 		let text = `⏳ *Seus Cooldowns Atuais:*\n\n`;
 
@@ -7593,6 +7593,21 @@ async function verCooldowns(bot, message) {
 				const fullAt = roll.fullRechargeAt ? new Date(roll.fullRechargeAt) : null;
 				const timeStr = fullAt && !isNaN(fullAt.getTime()) ? ` às ${formatTimeBR(fullAt)}` : "";
 				text += `🎲 Sorteio (Roll): ❌ *0/${maxR} rolls* (Próximo em *${formatRemainingSeconds(roll.remainingSeconds)}* | ${maxR}/${maxR} em *${formatRemainingSeconds(roll.fullRechargeSeconds)}*${timeStr})\n`;
+			}
+		}
+
+		if (mining && Number(mining.poolLimit) > 0 && typeof mining.remaining === "number") {
+			const poolLimit = Number(mining.poolLimit).toLocaleString("pt-BR");
+			const remaining = Math.max(0, Number(mining.remaining)).toLocaleString("pt-BR");
+			const collected = Math.max(0, Number(mining.collected) || 0).toLocaleString("pt-BR");
+			const percent =
+				typeof mining.percentRemaining === "number"
+					? mining.percentRemaining
+					: Math.round((Number(mining.remaining) / Number(mining.poolLimit)) * 100);
+			if (mining.exhausted || Number(mining.remaining) <= 0) {
+				text += `⛏️ Mineração via roll: ❌ *Esgotado* (0/${poolLimit} Zinthos restantes)\n`;
+			} else {
+				text += `⛏️ Mineração via roll: *${remaining}/${poolLimit} Zinthos restantes* (${collected} coletados, ${percent}%)\n`;
 			}
 		}
 
