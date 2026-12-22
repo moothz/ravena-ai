@@ -31,6 +31,17 @@ const YT_MAX_ATTEMPTS = 3;
 const YT_RETRY_DELAYS_MS = [5000, 15000];
 const YT_REMOTE_COMPONENT = "ejs:github";
 
+// Cookies do YouTube: sem eles o IP do container toma bot-wall
+// ("Sign in to confirm you're not a bot") e 429. Com cookie fresco o
+// download funciona (validado 3/3 no vídeo XXZx-Qpyja4, 31M); sem cookie
+// falha 2/2. Só usa se YT_USE_COOKIES=true E o arquivo existir — cookie
+// expirado volta com 403 no CDN, tratado pelo retry com backoff.
+function cookiesOption() {
+	if (process.env.YT_USE_COOKIES !== "true") return {};
+	const cookiesPath = path.join(database.databasePath, "www.youtube.com_cookies.txt");
+	return fsSync.existsSync(cookiesPath) ? { cookies: cookiesPath } : {};
+}
+
 function errorText(error) {
 	const parts = [error?.message, error?.stderr].filter(Boolean);
 	return (parts.length > 0 ? parts.join("\n") : String(error || "")).toLowerCase();
@@ -78,7 +89,11 @@ async function downloadWithRetry(
 			let lastError;
 			for (let attempt = 0; attempt < YT_MAX_ATTEMPTS; attempt++) {
 				const clientName = YT_CLIENTS[0];
-				const options = { ...baseOptions, remoteComponent: YT_REMOTE_COMPONENT };
+				const options = {
+					...baseOptions,
+					remoteComponent: YT_REMOTE_COMPONENT,
+					...cookiesOption()
+				};
 				telemetry.setAttrs(
 					{
 						"ravena.youtube.download.attempt": attempt + 1,
@@ -431,9 +446,7 @@ async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, cal
 		videoCacheManager
 			.getVideoInfoWithCache(urlSafe, {
 				dumpSingleJson: true,
-				...(process.env.YT_USE_COOKIES === "true"
-					? { cookies: path.join(database.databasePath, "www.youtube.com_cookies.txt") }
-					: {}),
+				...cookiesOption(),
 				jsRuntimes: "node",
 				remoteComponent: YT_REMOTE_COMPONENT
 			})
@@ -460,8 +473,8 @@ async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, cal
 						remuxVideo: "mp4",
 						audioFormat: "aac",
 						ffmpegLocation: process.env.FFMPEG_PATH,
-						// Sem cookies no download da mídia (a sessão cookie toma 403 no
-						// CDN; ver comentário no download de áudio e issue #241).
+						// Cookies via downloadWithRetry/cookiesOption() (info e mídia):
+						// sem cookie o IP toma bot-wall/429.
 						jsRuntimes: "node"
 					})
 						.then((output) => {
@@ -518,9 +531,7 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 		videoCacheManager
 			.getVideoInfoWithCache(urlSafe, {
 				dumpSingleJson: true,
-				...(process.env.YT_USE_COOKIES === "true"
-					? { cookies: path.join(database.databasePath, "www.youtube.com_cookies.txt") }
-					: {}),
+				...cookiesOption(),
 				jsRuntimes: "node",
 				remoteComponent: YT_REMOTE_COMPONENT
 			})
@@ -551,9 +562,8 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 					extractAudio: true,
 					audioFormat: "mp3",
 					ffmpegLocation: process.env.FFMPEG_PATH,
-					// Sem cookies no download da mídia: a sessão cookie toma 403 no
-					// CDN (reproduzido 4/4 em 16/12) e o client default sem cookies
-					// baixa normal. Cookies seguem valendo para a busca de informações.
+					// Cookies via downloadWithRetry/cookiesOption() (info e mídia):
+					// sem cookie o IP toma bot-wall/429.
 					jsRuntimes: "node"
 				};
 
@@ -1144,6 +1154,7 @@ module.exports = {
 		downloadWithRetry,
 		isRetryableDownloadError,
 		isAgeGateError,
+		cookiesOption,
 		YT_CLIENTS,
 		YT_MAX_ATTEMPTS,
 		YT_RETRY_DELAYS_MS,

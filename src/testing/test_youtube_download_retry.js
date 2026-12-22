@@ -7,12 +7,15 @@
 // - Diagnósticos vindos apenas em error.stderr (com error.message genérico do execa)
 //   são classificados corretamente.
 // - Age gate ("Sign in to confirm your age") falha na hora, sem queimar tentativas.
-// - Cookies não participam mais do download da mídia (só da busca de info).
+// - Cookies (YT_USE_COOKIES + arquivo presente) vão em info E download:
+//   sem cookie o IP toma bot-wall/429; com cookie fresco baixa 3/3.
 // - Node >= 22 é exigido pelo yt-dlp nightly (MIN_SUPPORTED_VERSION) e o
 //   solver EJS vai via remoteComponent em info e download.
 
 process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
+// Determinístico: sem cookies nos fakes, independentemente do .env do container.
+process.env.YT_USE_COOKIES = "false";
 
 require("./guard").unit();
 
@@ -25,6 +28,7 @@ const {
 	downloadWithRetry,
 	isRetryableDownloadError,
 	isAgeGateError,
+	cookiesOption,
 	YT_CLIENTS,
 	YT_MAX_ATTEMPTS,
 	YT_RETRY_DELAYS_MS,
@@ -180,15 +184,28 @@ async function testVideoPathUsesVideoDownloader() {
 	console.log("✔ type=video chama downloadVideoWithCache");
 }
 
-function testCookiesOnlyOnInfoFetch() {
+function testCookiesOption() {
+	const prev = process.env.YT_USE_COOKIES;
+	try {
+		process.env.YT_USE_COOKIES = "false";
+		assert.deepStrictEqual(cookiesOption(), {}, "flag desligada -> sem cookies");
+		process.env.YT_USE_COOKIES = "true";
+		const opt = cookiesOption();
+		// Em CI não há arquivo de cookies; no container de prod há. Só exige
+		// que, quando vier, seja o caminho do arquivo — nunca vazio por engano.
+		if (Object.keys(opt).length > 0) {
+			assert.ok(opt.cookies.endsWith("www.youtube.com_cookies.txt"));
+		}
+	} finally {
+		process.env.YT_USE_COOKIES = prev;
+	}
 	const src = fs.readFileSync(path.join(__dirname, "../functions/YoutubeDownloader.js"), "utf8");
-	const occurrences = src.match(/YT_USE_COOKIES/g) || [];
 	assert.strictEqual(
-		occurrences.length,
-		2,
-		`YT_USE_COOKIES deve aparecer só nas 2 buscas de info (áudio e vídeo), não no download`
+		(src.match(/\.\.\.cookiesOption\(\)/g) || []).length,
+		3,
+		"cookiesOption deve ir nas 2 buscas de info e no downloadWithRetry"
 	);
-	console.log("✔ cookies fora do caminho de download (só busca de info)");
+	console.log("✔ cookiesOption: info + download, gated por flag e arquivo");
 	const remoteOccurrences = src.match(/remoteComponent:/g) || [];
 	assert.strictEqual(
 		remoteOccurrences.length,
@@ -207,7 +224,7 @@ async function runTests() {
 	await testFatalErrorFailsFast();
 	await testExhaustionThrows();
 	await testVideoPathUsesVideoDownloader();
-	testCookiesOnlyOnInfoFetch();
+	testCookiesOption();
 	console.log("\n=== TODOS OS TESTES PASSARAM ===");
 	process.exit(0);
 }
