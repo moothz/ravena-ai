@@ -6429,9 +6429,11 @@ function getRankingWebUrl() {
  */
 function getRankingPublicHaremUrl(u) {
 	if (!u || u.haremPrivate || !u.publicId) return null;
+	const pubId = String(u.publicId).trim();
+	if (!pubId) return null;
 	const base = getRankingWebUrl();
 	if (!base) return null;
-	return `${base}/user/${encodeURIComponent(String(u.publicId).trim())}`;
+	return `${base}/user/${encodeURIComponent(pubId)}`;
 }
 
 /**
@@ -6647,7 +6649,9 @@ async function verRanking(bot, message, args, group) {
 		const topHarem = rawTopHarem.filter((u) => !isTestRankingUser(u));
 
 		let text = `🏆 *PAINEL DE LIDERANÇA WAIFULETES* 🏆\n\n`;
-		if ([...topRich, ...topHarem].some((u) => getRankingPublicHaremUrl(u))) {
+		if (
+			[...topRich.slice(0, 10), ...topHarem.slice(0, 10)].some((u) => getRankingPublicHaremUrl(u))
+		) {
 			text += `🔗 Toque no link ao lado de um nome para abrir o harém público dele.\n\n`;
 		}
 

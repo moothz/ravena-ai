@@ -74,7 +74,7 @@ async function runAdminTests() {
 	// Valida registro em bank_transactions
 	const txRow = await db.dbGet(
 		"bank",
-		"SELECT * FROM bank_transactions WHERE user_id = ? AND type = 'ADMIN_ADJUST' ORDER BY timestamp DESC LIMIT 1",
+		"SELECT * FROM bank_transactions WHERE user_id = ? AND type = 'ADMIN_ADJUST' ORDER BY timestamp DESC, id DESC LIMIT 1",
 		[testUserId]
 	);
 	assert.ok(txRow, "Deve haver registro na tabela bank_transactions com type = 'ADMIN_ADJUST'");

@@ -79,6 +79,11 @@ async function runTests() {
 		"sem publicId não gera URL"
 	);
 	assert.strictEqual(
+		WaifuCommands.getRankingPublicHaremUrl({ ...PUBLIC_USER, publicId: "   " }),
+		null,
+		"publicId em branco não gera URL"
+	);
+	assert.strictEqual(
 		WaifuCommands.getRankingPublicHaremUrl(null),
 		null,
 		"entrada nula não gera URL"
