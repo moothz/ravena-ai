@@ -4811,8 +4811,24 @@ async function verHarem(bot, message, args) {
 		const totalPages = haremData.totalPages || 1;
 		const collections = colsRes.data?.data || [];
 
+		// Etiqueta compartilhada (olho on no waifuletes): visualizador etiquetado
+		// vê harém e coleções privadas, igual ao dono. Falha da consulta = sem acesso.
+		let hasSharedAccess = false;
+		if (!isSelf) {
+			try {
+				const sharedRes = await api.get(`/harem/${targetUserId}/shared-access`, {
+					params: { viewerId: senderId },
+				});
+				hasSharedAccess = Boolean(sharedRes.data?.data?.hasSharedAccess);
+			} catch {
+				hasSharedAccess = false;
+			}
+		}
+		const canSeePrivate = isSelf || hasSharedAccess;
+
 		// Se o usuário alvo privou seu harém e o solicitante não for o próprio dono
-		if (!isSelf && haremData.haremPrivate) {
+		// nem um visualizador de etiqueta compartilhada
+		if (!canSeePrivate && haremData.haremPrivate) {
 			const targetName = haremData.userName || "O usuário";
 			return new ReturnMessage({
 				chatId,
@@ -4821,10 +4837,11 @@ async function verHarem(bot, message, args) {
 		}
 
 		// Filtra coleções e waifus privadas se for outro usuário visualizando
-		const visibleCollections = isSelf ? collections : collections.filter((col) => !col.isPrivate);
+		// (visualizador de etiqueta compartilhada não filtra, como o dono)
+		const visibleCollections = canSeePrivate ? collections : collections.filter((col) => !col.isPrivate);
 
 		// Filtra waifus de coleções privadas se for outro usuário visualizando
-		const visibleEntries = isSelf ? entries : entries.filter((item) => !item.collection?.isPrivate);
+		const visibleEntries = canSeePrivate ? entries : entries.filter((item) => !item.collection?.isPrivate);
 
 		// Soma total do harém (geral + coleções visíveis)
 		const totalInCols = visibleCollections.reduce((acc, col) => acc + (col.characterCount || 0), 0);

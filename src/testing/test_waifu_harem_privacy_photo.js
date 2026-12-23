@@ -91,9 +91,15 @@ async function runTests() {
 	];
 
 	const mockPinnedPhotos = {};
+	const mockSharedAccess = {}; // `${targetUserId}:${viewerId}` -> boolean
 
 	// Mock do client axios WaifuCommands.api
 	WaifuCommands.api.get = async (url, config) => {
+		if (url.includes("/shared-access")) {
+			const targetUserId = url.split("/")[2];
+			const viewerId = config?.params?.viewerId || "";
+			return { data: { success: true, data: { hasSharedAccess: Boolean(mockSharedAccess[`${targetUserId}:${viewerId}`]) } } };
+		}
 		if (url.startsWith("/harem/") && url.includes("/photos")) {
 			const parts = url.split("/");
 			const userId = parts[2];
@@ -558,6 +564,34 @@ async function runTests() {
 		"Waifus de coleção privada NÃO devem aparecer no harém de outro usuário"
 	);
 	console.log("✓ Visualização de harém de outro usuário respeita coleções privadas com sucesso!");
+
+	// 6.3 Etiqueta compartilhada ligada: mesmo com harém privado, o visualizador
+	// etiquetado vê tudo (incl. coleções privadas); sem acesso, continua bloqueado.
+	mockUserPrivacy[normOther] = true;
+	mockSharedAccess[`${normOther}:${normSelf}`] = true;
+	mockSharedAccess[`${testUserOther}:${testUserSelf}`] = true;
+	eventHandler.commandHandler.userDebounceMap.clear();
+	bot.resetCapture();
+	await eventHandler.processMessage(bot, msgHaremPub);
+	await waitForCaptured(1);
+	const sharedText = bot.capturedMessages[0].content;
+	assert.ok(!sharedText.includes("Harém Privado!"), "Visualizador compartilhado não deve ser bloqueado");
+	assert.ok(sharedText.includes("Privada Outro"), "Visualizador compartilhado deve ver coleções privadas");
+	assert.ok(sharedText.includes("Darkness"), "Visualizador compartilhado deve ver waifus de coleções privadas");
+	console.log("✓ Visualizador de etiqueta compartilhada vê harém e coleções privados!");
+
+	mockSharedAccess[`${normOther}:${normSelf}`] = false;
+	mockSharedAccess[`${testUserOther}:${testUserSelf}`] = false;
+	eventHandler.commandHandler.userDebounceMap.clear();
+	bot.resetCapture();
+	await eventHandler.processMessage(bot, msgHaremPub);
+	await waitForCaptured(1);
+	assert.ok(
+		bot.capturedMessages[0].content.includes("Harém Privado!"),
+		"Sem acesso compartilhado, harém privado deve bloquear novamente"
+	);
+	console.log("✓ Sem etiqueta compartilhada, harém privado volta a bloquear!");
+	mockUserPrivacy[normOther] = false;
 
 	// ── Teste 7: Rota BotAPI de Foto de Casamento ───────────────────────────────
 	console.log(
