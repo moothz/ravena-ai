@@ -301,13 +301,27 @@ async function runTests() {
 			senderId: otherUser
 		};
 
-		await WaifuCommands.processWaifuReaction(bot, msgReact);
+		// Artoria é RARE (exclusividade de 60s do rolador). Desde o feedback
+		// #127 (PR #288), o fallback por texto preserva o exclusiveUntil do
+		// claim ativo em vez de casar de imediato: outro jogador reagindo
+		// AGENDa o casamento para quando a exclusividade expirar.
+		const scheduledRes = await WaifuCommands.processWaifuReaction(bot, msgReact);
+		assert.ok(
+			scheduledRes?.content?.includes("Casamento agendado!"),
+			`Reação 2️⃣ em slot exclusivo deve agendar. Retornou: ${scheduledRes?.content}`
+		);
+		assert.ok(
+			scheduledRes.content.includes("Personagem exclusivo"),
+			scheduledRes.content
+		);
 		assert.strictEqual(
 			marriedCharId,
-			"artoria-pendragon",
-			`Reação 2️⃣ na nova legenda deve casar com artoria-pendragon, casou com: ${marriedCharId}`
+			null,
+			"/marry não deve ser chamado antes da exclusividade expirar"
 		);
-		console.log("✓ 6.1. Reação 2️⃣ sem cache casou com o personagem do link do slot 2.");
+		console.log(
+			"✓ 6.1. Reação 2️⃣ sem cache agendou o casamento do slot 2 (exclusividade RARE preservada)."
+		);
 
 		marriedCharId = null;
 		const msgCasarQuote = createMessage({
