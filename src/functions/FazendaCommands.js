@@ -783,6 +783,18 @@ async function handleFazenda(bot, message, _args, group) {
 			getUserDisplayName(bot, message, group)
 		]);
 
+		// 2. No privado, busca o link do Farm Admin cedo: ele vai em destaque no topo,
+		// em vez de ficar enterrado no rodapé da resposta.
+		let adminUrl = null;
+		if (inPrivate) {
+			try {
+				const adminRes = await jardimClient.getAdminUrl(userId);
+				adminUrl = typeof adminRes === "object" ? adminRes.url || adminRes.link : adminRes;
+			} catch (admErr) {
+				logger.warn(`[handleFazenda] Falha ao obter admin-url no PV: ${admErr.message}`);
+			}
+		}
+
 		// 3. Credita bônus pendentes das colheitas (totais cumulativos reportados pela API
 		// do Jardim). Cobre também as colheitas feitas no painel web (!faz-adm), que nunca
 		// passam pelo bot, e não depende do estoque — vender antes não come bônus.
@@ -821,6 +833,9 @@ async function handleFazenda(bot, message, _args, group) {
 			? `${gameEmoji} *${status.farmName.toUpperCase()}* ${gameEmoji}`
 			: `${gameEmoji} *${gameName.toUpperCase()}* ${gameEmoji}`;
 		let text = `${farmTitle}\n\n`;
+		if (inPrivate && adminUrl) {
+			text += `🌐 *Painel interativo (Farm Admin):* plante, use poções e colha no navegador — ${adminUrl}\n\n`;
+		}
 		text += `💰 *Petalitas:* ${(status.coins ?? 0).toLocaleString("pt-BR")} Ptl\n`;
 		text += `🌾 *Canteiros (9):* ${readyCount} prontos | ${growingCount} crescendo | ${dryCount} secos | ${emptyCount} livres\n`;
 
@@ -846,17 +861,7 @@ async function handleFazenda(bot, message, _args, group) {
 			text += `\n📸 *Qualidade:* Alta Resolução (1024x1024)`;
 		}
 
-		if (inPrivate) {
-			try {
-				const adminRes = await jardimClient.getAdminUrl(userId);
-				const adminUrl = typeof adminRes === "object" ? adminRes.url || adminRes.link : adminRes;
-				if (adminUrl) {
-					text += `\n\n🔐 *Acesso ao Farm Admin:* ${adminUrl}`;
-				}
-			} catch (admErr) {
-				logger.warn(`[handleFazenda] Falha ao obter admin-url no PV: ${admErr.message}`);
-			}
-		} else {
+		if (!inPrivate) {
 			text += `\n\n💡 _Dica: Digite \`!faz-adm\` para receber o link do Farm Admin no seu privado!_`;
 		}
 
@@ -3475,6 +3480,7 @@ async function handleFazAjuda(bot, message) {
 	const { name: gameName, emoji: gameEmoji } = await getGameTexts();
 
 	let mechanicsText = `${gameEmoji} *GUIA DO ${gameName.toUpperCase()}* ${gameEmoji}\n\n`;
+	mechanicsText += `🌐 *Painel interativo:* use \`!faz-adm\` e receba no privado o link do Farm Admin — jardim no centro, poções à esquerda e sementes/painel à direita, sem comandos sequenciais.\n\n`;
 	mechanicsText += `O *${gameName}* é um jogo de fazenda e cultivo integrado à Ravena, onde você planta sementes raras, colhe frutos mágicos e desbloqueia bônus para outros jogos do bot (Waifus, Pesca e Slots)!\n\n`;
 
 	mechanicsText += `━━━━━━━━━━━━━━━━━━━━━\n`;
@@ -3525,9 +3531,9 @@ async function handleFazAjuda(bot, message) {
 	let commandsText = `\n\n━━━━━━━━━━━━━━━━━━━━━\n`;
 	commandsText += `📋 *LISTA DE COMANDOS*\n`;
 	commandsText += `━━━━━━━━━━━━━━━━━━━━━\n\n`;
+	commandsText += `• \`!faz-adm\` — 🌐 Painel web Farm Admin no privado (jardim no centro, poções à esquerda, sementes à direita)\n`;
 	commandsText += `• \`!fazenda [hd]\` — Ver a sua fazenda (adicione \`hd\` para resolução máxima) e resgatar diário\n`;
 	commandsText += `• \`!faz-diario\` (aliases: \`!faz-daily\`, \`!faz-sacola\` | reação 🎁) — Resgatar a Sacola do Coveiro (recompensa diária)\n`;
-	commandsText += `• \`!faz-adm\` — Obter link do painel web Farm Admin no privado\n`;
 	commandsText += `• \`!faz-colheita [canteiro] [hd]\` — Colher plantas maduras e limpar canteiros secos\n`;
 	commandsText += `• \`!faz-plantar <semente> [canteiro] [hd]\` — Semear nos canteiros livres ou específico\n`;
 	commandsText += `• \`!faz-loja\` — Ver catálogo de sementes, elixires e decorações\n`;
