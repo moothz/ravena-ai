@@ -65,6 +65,12 @@ async function runTests() {
 		),
 		"Mensagem de resposta deve incluir citação (reply)"
 	);
+	assert(
+		bot.capturedMessages[0].content.includes("!faz-adm") &&
+			bot.capturedMessages[0].content.indexOf("Painel interativo") <
+				bot.capturedMessages[0].content.indexOf("MECÂNICAS DO JOGO"),
+		"!faz-ajuda deve destacar o painel interativo (!faz-adm) antes das mecânicas"
+	);
 	console.log("✓ !faz-ajuda passou com sucesso!");
 
 	// 2. Teste do comando !faz-loja
@@ -265,6 +271,10 @@ async function runTests() {
 	assert(
 		pvText.includes("Farm Admin"),
 		"Deveria incluir acesso ao Farm Admin quando chamado no PV"
+	);
+	assert(
+		pvText.indexOf("Farm Admin") < pvText.indexOf("Petalitas"),
+		"O link do Farm Admin deve vir em destaque, antes do resumo de Petalitas"
 	);
 	console.log("✓ !fazenda no PV passou com sucesso!");
 
