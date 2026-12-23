@@ -114,12 +114,19 @@ async function runTests() {
 	);
 	console.log("✓ 1. !mu-c 2 sem citar casou com a rolagem anterior (slot livre só nela).");
 
-	// 2. Slot 1 livre nas duas rolagens → pede desambiguação, não casa
+	// 2. Slot 1 livre nas duas rolagens → sem citação, casa com a rolagem MAIS
+	// RECENTE (feedback #127: listar candidatos sem casar fazia a janela de
+	// 300s expirar). Citar a mensagem continua desambiguando explicitamente.
 	const countBefore = married.length;
-	const ambig = await send("!mu-c 1");
-	assert.strictEqual(married.length, countBefore, "Não deveria casar quando o slot é ambíguo");
-	assert.ok(ambig.includes("!mu-casar anterior-1") && ambig.includes("!mu-casar nova-1"), ambig);
-	console.log("✓ 2. !mu-c 1 ambíguo lista as opções com !mu-casar <nome>.");
+	const mostRecent = await send("!mu-c 1");
+	assert.strictEqual(married.length, countBefore + 1, "Deveria casar com a rolagem mais recente");
+	assert.strictEqual(
+		married.at(-1),
+		"nova-1",
+		"!mu-c 1 sem citar deveria ir para a rolagem mais recente"
+	);
+	assert.ok(mostRecent.includes("nova-1"), mostRecent);
+	console.log("✓ 2. !mu-c 1 sem citar casou com a rolagem mais recente (nova-1).");
 
 	// 3. Citando a rolagem anterior → casa com o slot dela
 	await send("!mu-c 3", "MSG_ROLL_A");
@@ -144,10 +151,16 @@ async function runTests() {
 	assert.strictEqual(married.at(-1), "anterior-1", "!mu-casar <slug> deveria casar com anterior-1");
 	console.log("✓ 5. !mu-casar <slug> casou com personagem da rolagem anterior.");
 
-	// 6. Com anterior-1 casado, slot 1 deixa de ser ambíguo
-	await send("!mu-c 1");
-	assert.strictEqual(married.at(-1), "nova-1", "!mu-c 1 deveria casar com nova-1");
-	console.log("✓ 6. Após casar anterior-1, !mu-c 1 vai direto para a nova rolagem.");
+	// 6. Com anterior-1 E nova-1 casados, slot 1 não tem mais candidato livre
+	const before6 = married.length;
+	const res6 = await send("!mu-c 1");
+	assert.strictEqual(
+		married.length,
+		before6,
+		"!mu-c 1 não deve casar novamente com slot já casado"
+	);
+	assert.ok(res6.includes("já foi casado"), `Deve avisar que o slot já foi casado: ${res6}`);
+	console.log("✓ 6. Slot 1 casado nas duas rolagens não volta a ser oferecido.");
 
 	WaifuCommands.api.post = originalPost;
 	console.log("\nTodos os testes de casamento em rolagens anteriores passaram!");

@@ -3632,20 +3632,14 @@ async function casarWaifu(bot, message, args) {
 					if (s && isClaimableBy(roll, s)) candidates.push({ roll, slot: s });
 				});
 
-				if (candidates.length === 1) {
+				if (candidates.length >= 1) {
+					// getActiveMultiRolls devolve do mais recente ao mais antigo:
+					// sem citação, o roll mais recente já livre é a leitura natural
+					// (feedback #127: listar e não casar fazia a janela de 300s
+					// expirar sem claim). Citar a mensagem ou usar !mu-c <slug>
+					// continua desambiguando explicitamente.
 					targetSlots = candidates[0].roll.slots || candidates[0].roll.characters;
 					parentRoll = candidates[0].roll;
-				} else if (candidates.length > 1) {
-					let text = `⚠️ Há *${candidates.length}* rolagens ativas com o slot ${slotNum} livre! Responda a mensagem da rolagem com \`!mu-c ${slotNum}\` ou case pelo nome:\n\n`;
-					candidates.forEach(({ roll, slot: s }) => {
-						const by = roll.rollerUserName ? ` _(rolado por ${roll.rollerUserName})_` : "";
-						text += `• *${s.characterName}* — ${s.series || ""}${by}\n> !mu-casar ${s.characterId}\n`;
-					});
-					return new ReturnMessage({
-						chatId,
-						content: text.trim(),
-						options: { quotedMessageId: message.origin?.id?._serialized, goReply: message.origin }
-					});
 				} else {
 					// Nenhum candidato livre: usa a rolagem mais recente que tenha o slot para dar o erro adequado
 					const withSlot = activeRolls.find((r) =>
@@ -3995,11 +3989,18 @@ async function processWaifuReaction(bot, message, args, group) {
 			"";
 		const textSlots = extractMultiRollSlotsFromText(text);
 		if (textSlots.length > 0) {
+			const fallbackGroupId = getGroupId(message);
+			// Reconstrução pós-restart/sem cache: NUNCA fabrique exclusiveUntil como
+			// Date.now() + janela da raridade — isso estende a exclusividade a
+			// partir da reação em vez de preservar a original. Reusa o timestamp
+			// do claim ativo (se ainda houver) e, sem ele, trata como já expirada.
 			rollData = {
 				isMultiRoll: true,
-				groupId: getGroupId(message),
+				groupId: fallbackGroupId,
 				slots: textSlots.map((s) => {
-					const exclMs = getExclusiveClaimWindowMs(s.rarity);
+					const cachedClaim = s.characterId
+						? activeClaimsByCharGroup.get(`${fallbackGroupId}:${s.characterId}`)
+						: null;
 					return {
 						slot: s.slot,
 						characterId: s.characterId,
@@ -4008,10 +4009,23 @@ async function processWaifuReaction(bot, message, args, group) {
 						rarity: s.rarity,
 						available: true,
 						claimed: false,
-						exclusiveUntil: exclMs > 0 ? Date.now() + exclMs : null
+						exclusiveUntil: cachedClaim?.exclusiveUntil ?? null,
+						rollerUserId: cachedClaim?.rollerUserId ?? null,
+						rollerUserName: cachedClaim?.rollerUserName ?? null
 					};
 				})
 			};
+			const firstCached = rollData.slots.find((s) => s.rollerUserId);
+			if (firstCached) {
+				rollData.rollerUserId = firstCached.rollerUserId;
+				rollData.rollerUserName = firstCached.rollerUserName;
+			}
+			const firstClaimExpires = rollData.slots
+				.map(
+					(s) => s.characterId && activeClaimsByCharGroup.get(`${fallbackGroupId}:${s.characterId}`)
+				)
+				.find((c) => c?.expiresAt);
+			if (firstClaimExpires) rollData.expiresAt = firstClaimExpires.expiresAt;
 		} else if (slot === 1) {
 			const isCharSearch =
 				getCharSearchByMessageId(targetMsgId) ||
@@ -4088,18 +4102,58 @@ async function processWaifuReaction(bot, message, args, group) {
 		});
 	}
 
-	// Validação de exclusividade/reserva
+	// Validação de exclusividade/reserva — espelha casarWaifu: se a exclusividade
+	// cabe na janela de claim restante, agenda o casamento automático em vez de
+	// apenas recusar (a recusa consumia a janela sem preservar o claim).
 	if (
 		slotData.exclusiveUntil &&
 		Date.now() < slotData.exclusiveUntil &&
-		rollData.rollerUserId &&
-		normalizeUserId(rollData.rollerUserId) !== userId
+		(rollData.rollerUserId || slotData.rollerUserId) &&
+		normalizeUserId(rollData.rollerUserId || slotData.rollerUserId) !== userId
 	) {
+		const matchedRoll = {
+			...slotData,
+			isMultiRoll: true,
+			rollerUserId: rollData.rollerUserId || slotData.rollerUserId,
+			rollerUserName: rollData.rollerUserName || slotData.rollerUserName,
+			exclusiveUntil: slotData.exclusiveUntil,
+			expiresAt: rollData.expiresAt || Date.now() + CLAIM_WINDOW_MS
+		};
+		const remainingExclusiveMs = slotData.exclusiveUntil - Date.now() + 500;
+		const charTimeLeftMs = matchedRoll.expiresAt - Date.now();
+
+		if (remainingExclusiveMs < charTimeLeftMs) {
+			const remainingSecs = Math.ceil(remainingExclusiveMs / 1000);
+			const rollerDisplayName = await resolveDisplayName(
+				group ?? message,
+				matchedRoll.rollerUserId,
+				matchedRoll.rollerUserName
+			);
+			const rollerMention = matchedRoll.rollerUserId.includes("@")
+				? `@${matchedRoll.rollerUserId.split("@")[0]}`
+				: `@${matchedRoll.rollerUserId}`;
+			const displayInfo =
+				rollerDisplayName && !rollerDisplayName.includes("@")
+					? `${rollerMention} (${rollerDisplayName})`
+					: rollerMention;
+			return scheduleMarriageTimer({
+				bot,
+				message,
+				userId,
+				groupId,
+				characterId: slotData.characterId,
+				name,
+				matchedRoll,
+				waitMs: remainingExclusiveMs,
+				reasonText: `🔒 *Personagem exclusivo!* A exclusividade de ${displayInfo} expira em *${remainingSecs}s*.`
+			});
+		}
+
 		const remainingSecs = Math.max(1, Math.ceil((slotData.exclusiveUntil - Date.now()) / 1000));
 		const rollerDisplayName = await resolveDisplayName(
-			group,
-			rollData.rollerUserId,
-			rollData.rollerUserName
+			group ?? message,
+			matchedRoll.rollerUserId,
+			matchedRoll.rollerUserName
 		);
 
 		return new ReturnMessage({
@@ -4817,7 +4871,7 @@ async function verHarem(bot, message, args) {
 		if (!isSelf) {
 			try {
 				const sharedRes = await api.get(`/harem/${targetUserId}/shared-access`, {
-					params: { viewerId: senderId },
+					params: { viewerId: senderId }
 				});
 				hasSharedAccess = Boolean(sharedRes.data?.data?.hasSharedAccess);
 			} catch {
@@ -4838,10 +4892,14 @@ async function verHarem(bot, message, args) {
 
 		// Filtra coleções e waifus privadas se for outro usuário visualizando
 		// (visualizador de etiqueta compartilhada não filtra, como o dono)
-		const visibleCollections = canSeePrivate ? collections : collections.filter((col) => !col.isPrivate);
+		const visibleCollections = canSeePrivate
+			? collections
+			: collections.filter((col) => !col.isPrivate);
 
 		// Filtra waifus de coleções privadas se for outro usuário visualizando
-		const visibleEntries = canSeePrivate ? entries : entries.filter((item) => !item.collection?.isPrivate);
+		const visibleEntries = canSeePrivate
+			? entries
+			: entries.filter((item) => !item.collection?.isPrivate);
 
 		// Soma total do harém (geral + coleções visíveis)
 		const totalInCols = visibleCollections.reduce((acc, col) => acc + (col.characterCount || 0), 0);
