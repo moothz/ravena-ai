@@ -153,6 +153,7 @@ const COMMAND_ORDER = [
 	"faz-comprar",
 	"faz-carrinho",
 	"faz-inventario",
+	"faz-favoritar",
 	"faz-usar",
 	"faz-vender",
 	"faz-decorar",

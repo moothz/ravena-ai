@@ -2593,6 +2593,67 @@ async function handleFazCarrinho(bot, message) {
  * @param {boolean} useTelegram
  * @returns {Promise<{ text: string, buttons: Array<Array<Object>>|null, isEmpty: boolean }>}
  */
+/**
+ * Normaliza texto para comparação de nomes de itens (minúsculas, sem acentos).
+ */
+function normalizeFavoriteQuery(value) {
+	return String(value || "")
+		.trim()
+		.toLowerCase()
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.replace(/[-_]/g, " ")
+		.replace(/\s+/g, " ");
+}
+
+function isFavoriteableType(item) {
+	return (
+		item.type === "seed" ||
+		item.category === "seed" ||
+		item.type === "consumable" ||
+		item.category === "consumable"
+	);
+}
+
+/**
+ * Ordena favoritos primeiro, preservando a ordem original entre os demais (estável).
+ * Aceita `favorites` como array de itemId/baseId ou Set.
+ */
+function sortFavoritesFirst(items, favorites) {
+	const fav = favorites instanceof Set ? favorites : new Set(favorites || []);
+	if (fav.size === 0) return [...items];
+	return [...items].sort((a, b) => {
+		const aFav = fav.has(a.itemId) || fav.has(a.baseId) ? 0 : 1;
+		const bFav = fav.has(b.itemId) || fav.has(b.baseId) ? 0 : 1;
+		return aFav - bFav;
+	});
+}
+
+/**
+ * Resolve um item do inventário por itemId, baseId, índice de catálogo ou nome.
+ * Retorna só sementes/consumíveis favoráveis; demais tipos e ausentes → null.
+ */
+function resolveFavoriteItem(items, query) {
+	const q = String(query || "").trim();
+	if (!q) return null;
+	const qNorm = normalizeFavoriteQuery(q);
+	const candidates = (items || []).filter(isFavoriteableType);
+	const byId = candidates.find((i) => i.itemId === q || i.baseId === q || i.id === q);
+	if (byId) return byId;
+	if (/^\d+$/.test(q)) {
+		const byIndex = candidates.find((i) => String(i.catalogIndex ?? i.index) === q);
+		if (byIndex) return byIndex;
+	}
+	return (
+		candidates.find(
+			(i) =>
+				normalizeFavoriteQuery(i.name) === qNorm ||
+				normalizeFavoriteQuery(i.itemId) === qNorm ||
+				normalizeFavoriteQuery(i.baseId) === qNorm
+		) || null
+	);
+}
+
 async function buildInventoryContentAndButtons(userId, useTelegram = false) {
 	const [{ name: gameName }, inv] = await Promise.all([
 		getGameTexts(),
@@ -2630,6 +2691,11 @@ async function buildInventoryContentAndButtons(userId, useTelegram = false) {
 		(i) => (i.type === "decoration" || i.category === "decoration") && (Number(i.quantity) || 0) > 0
 	);
 
+	const favorites = new Set(inv.favorites || []);
+	const sortedSeeds = sortFavoritesFirst(seeds, favorites);
+	const sortedConsumables = sortFavoritesFirst(consumables, favorites);
+	const isFav = (item) => favorites.has(item.itemId) || favorites.has(item.baseId);
+
 	const getItemPrefix = (item) => {
 		const id = item.catalogIndex ?? item.index ?? item.id ?? item.itemId;
 		return id !== undefined && id !== null && id !== "" ? `[${id}] ` : "";
@@ -2637,10 +2703,10 @@ async function buildInventoryContentAndButtons(userId, useTelegram = false) {
 
 	if (seeds.length > 0) {
 		text += `🌱 *Sementes:*\n`;
-		seeds.forEach((s) => {
+		sortedSeeds.forEach((s) => {
 			const qty = Number(s.quantity) || 0;
 			if (qty > 0) {
-				text += `• ${getItemPrefix(s)}${s.name}: *${qty}x*\n`;
+				text += `• ${isFav(s) ? "⭐ " : ""}${getItemPrefix(s)}${s.name}: *${qty}x*\n`;
 			}
 		});
 		text += "\n";
@@ -2659,10 +2725,10 @@ async function buildInventoryContentAndButtons(userId, useTelegram = false) {
 
 	if (consumables.length > 0) {
 		text += `🧪 *Elixires & Poções:*\n`;
-		consumables.forEach((c) => {
+		sortedConsumables.forEach((c) => {
 			const qty = Number(c.quantity) || 0;
 			if (qty > 0) {
-				text += `• ${getItemPrefix(c)}${c.name}: *${qty}x*\n`;
+				text += `• ${isFav(c) ? "⭐ " : ""}${getItemPrefix(c)}${c.name}: *${qty}x*\n`;
 			}
 		});
 		text += "\n";
@@ -2687,7 +2753,7 @@ async function buildInventoryContentAndButtons(userId, useTelegram = false) {
 		text += "\n";
 	}
 
-	text += `💡 *Ações:* \`!faz-plantar\`, \`!faz-usar\`, \`!faz-vender\`, \`!faz-decorar\``;
+	text += `💡 *Ações:* \`!faz-plantar\`, \`!faz-usar\`, \`!faz-favoritar\`, \`!faz-vender\`, \`!faz-decorar\``;
 
 	let invButtons = null;
 	if (useTelegram) {
@@ -2696,12 +2762,12 @@ async function buildInventoryContentAndButtons(userId, useTelegram = false) {
 		// Botões para plantar sementes disponíveis
 		if (seeds.length > 0) {
 			let seedRow = [];
-			for (const s of seeds) {
+			for (const s of sortedSeeds) {
 				const qty = Number(s.quantity) || 0;
 				if (qty <= 0) continue;
 				const seedId = s.catalogIndex ?? s.index ?? s.id ?? s.itemId;
 				seedRow.push({
-					text: `🌱 Plantar ${s.name} (${qty}x)`,
+					text: `${isFav(s) ? "⭐ " : ""}🌱 Plantar ${s.name} (${qty}x)`,
 					action: `/faz-plantar ${seedId}`
 				});
 				if (seedRow.length === 2) {
@@ -2715,12 +2781,12 @@ async function buildInventoryContentAndButtons(userId, useTelegram = false) {
 		// Botões para usar elixires disponíveis
 		if (consumables.length > 0) {
 			let consRow = [];
-			for (const c of consumables) {
+			for (const c of sortedConsumables) {
 				const qty = Number(c.quantity) || 0;
 				if (qty <= 0) continue;
 				const consId = c.catalogIndex ?? c.index ?? c.id ?? c.itemId;
 				consRow.push({
-					text: `🧪 Usar ${c.name} (${qty}x)`,
+					text: `${isFav(c) ? "⭐ " : ""}🧪 Usar ${c.name} (${qty}x)`,
 					action: `/faz-usar ${consId}`
 				});
 				if (consRow.length === 2) {
@@ -2822,6 +2888,76 @@ async function handleFazInventario(bot, message) {
 			`❌ Não consegui abrir seu celeiro/mochila agora: ${err.message}`,
 			message
 		);
+	}
+}
+
+/**
+ * !faz-favoritar: Alterna (toggle) o favorito de uma semente ou poção/elixir.
+ * !faz-disfavoritar: remove o favorito (alias forçado a desfavoritar).
+ * Favoritos aparecem no topo de !faz-inv e nos botões do Telegram.
+ */
+async function handleFazFavoritar(bot, message) {
+	const userId = getUserId(message);
+	const chatId = getChatId(message);
+	const args = getArgsText(message).split(/\s+/).filter(Boolean);
+
+	if (args.length === 0) {
+		return replyReturnMessage(
+			chatId,
+			`⭐ *Como favoritar:*\n• \`!faz-favoritar <semente ou poção>\` — favorita/desfavorita (ex: \`!faz-favoritar 3\`, \`!faz-favoritar Erva-Moura\`)\n• \`!faz-disfavoritar <item>\` — desfavorita\n\nFavoritos ficam no topo da mochila (\`!faz-inv\`).`,
+			message
+		);
+	}
+
+	const invoked = String(message.content || "")
+		.trim()
+		.split(/\s+/)[0]
+		.toLowerCase();
+	const forceUnfavorite = invoked.includes("disfavoritar");
+
+	try {
+		const inv = await jardimClient.getInventory(userId);
+		const items = inv.items || inv.inventory || [];
+		const target = resolveFavoriteItem(items, args.join(" "));
+
+		if (!target) {
+			telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "item_not_found" });
+			return replyReturnMessage(
+				chatId,
+				`⭐ Não achei *${args.join(" ")}* entre suas sementes/poções. Veja o que você tem com \`!faz-inv\` e tente pelo nome ou pelo número entre colchetes.`,
+				message
+			);
+		}
+
+		const favorites = new Set(inv.favorites || []);
+		const isFavorite = favorites.has(target.itemId) || favorites.has(target.baseId);
+		const itemId = target.itemId || target.baseId;
+		const name = target.name || itemId;
+
+		const shouldUnfavorite = forceUnfavorite || isFavorite;
+		if (shouldUnfavorite && !isFavorite) {
+			return replyReturnMessage(chatId, `⭐ *${name}* já não estava favoritada.`, message);
+		}
+		if (shouldUnfavorite) {
+			await jardimClient.removeFavorite(userId, itemId);
+			refreshTelegramInventoryMessage(bot, chatId, userId).catch(() => {});
+			return replyReturnMessage(
+				chatId,
+				`⭐ *${name}* desfavoritada. Ela volta à ordem normal da mochila.`,
+				message
+			);
+		}
+
+		await jardimClient.setFavorite(userId, itemId);
+		refreshTelegramInventoryMessage(bot, chatId, userId).catch(() => {});
+		return replyReturnMessage(
+			chatId,
+			`⭐ *${name}* favoritada! Ela fica no topo da mochila e dos botões.`,
+			message
+		);
+	} catch (err) {
+		logger.error(`[handleFazFavoritar] Erro ao alternar favorito: ${err.message}`);
+		return replyReturnMessage(chatId, `❌ Deu ruim ao favoritar: ${err.message}`, message);
 	}
 }
 
@@ -3535,6 +3671,7 @@ async function handleFazAjuda(bot, message) {
 	commandsText += `• \`!faz-carrinho [add|rem|limpar] [item] [qtd]\` — Ver e editar seu carrinho de compras diárias\n`;
 	commandsText += `• \`!faz-comprar carrinho\` — Comprar tudo o que estiver disponível no carrinho\n`;
 	commandsText += `• \`!faz-inventario\` — Ver seus itens, sementes e bônus acumulados\n`;
+	commandsText += `• \`!faz-favoritar <semente ou poção>\` — Favoritar para ficar no topo da mochila\n`;
 	commandsText += `• \`!faz-usar <elixir> [canteiro]\` — Ativar poções mágicas\n`;
 	commandsText += `• \`!faz-vender [item ou tudo]\` — Vender suas colheitas por Petalitas\n`;
 	commandsText += `• \`!faz-decorar <enfeite> [slot]\` — Posicionar itens decorativos\n`;
@@ -3652,6 +3789,16 @@ const commands = [
 		reply: true,
 		cooldown: 20,
 		method: handleFazInventario
+	}),
+	new Command({
+		name: "faz-favoritar",
+		aliases: ["faz-fav", "faz-disfavoritar"],
+		description: "Favorita uma semente ou poção para ela ficar no topo da mochila",
+		usage: "!faz-favoritar <semente ou poção>",
+		category: "jogos",
+		reply: true,
+		cooldown: 20,
+		method: handleFazFavoritar
 	}),
 	new Command({
 		name: "faz-usar",
@@ -3957,6 +4104,9 @@ module.exports = {
 	getActiveInvMessageId,
 	refreshTelegramInventoryMessage,
 	buildInventoryContentAndButtons,
+	sortFavoritesFirst,
+	resolveFavoriteItem,
+	handleFazFavoritar,
 	buildFarmViewButtons,
 	handleFazendaMenuCallback,
 	// Carrinho de compras (helpers puros exportados para testes)

@@ -188,6 +188,32 @@ class ShadowGardenClient {
 	}
 
 	/**
+	 * Favorita uma semente ou consumível (idempotente)
+	 * @param {string} userId
+	 * @param {string} itemId
+	 */
+	async setFavorite(userId, itemId) {
+		const res = await fetch(
+			`${this.baseUrl}/inventory/${encodeURIComponent(userId)}/favorites/${encodeURIComponent(itemId)}`,
+			{ method: "POST", headers: this._headers() }
+		);
+		return this._handleResponse(res, "Falha ao favoritar item");
+	}
+
+	/**
+	 * Desfavorita uma semente ou consumível (idempotente)
+	 * @param {string} userId
+	 * @param {string} itemId
+	 */
+	async removeFavorite(userId, itemId) {
+		const res = await fetch(
+			`${this.baseUrl}/inventory/${encodeURIComponent(userId)}/favorites/${encodeURIComponent(itemId)}`,
+			{ method: "DELETE", headers: this._headers() }
+		);
+		return this._handleResponse(res, "Falha ao desfavoritar item");
+	}
+
+	/**
 	 * Totais cumulativos de colheita por planta (fonte de verdade do evento de colheita).
 	 * Usado para creditar bônus sem depender do inventário, que zera quando o jogador vende.
 	 * @param {string} userId
