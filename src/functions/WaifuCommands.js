@@ -6429,6 +6429,55 @@ async function definirRegrasColecao(bot, message, args) {
 }
 
 /**
+ * Base web do Waifuletes lida a cada chamada (não só no load do módulo), para
+ * o fallback funcionar e para testes poderem alternar WAIFULETES_WEB_URL.
+ * @returns {string} base sem barra final, ou "" se não configurada
+ */
+function getRankingWebUrl() {
+	return (process.env.WAIFULETES_WEB_URL || "").replace(/\/+$/, "");
+}
+
+/**
+ * URL do harém público de um jogador de ranking, ou null quando não deve ser
+ * exibida: harém privado, sem publicId ou sem WAIFULETES_WEB_URL configurada.
+ * Nunca usa o `id` interno do usuário.
+ * @param {object} u - Entrada de /leaderboard/harem ou /leaderboard/users
+ * @returns {string|null}
+ */
+function getRankingPublicHaremUrl(u) {
+	if (!u || u.haremPrivate || !u.publicId) return null;
+	const pubId = String(u.publicId).trim();
+	if (!pubId) return null;
+	const base = getRankingWebUrl();
+	if (!base) return null;
+	return `${base}/user/${encodeURIComponent(pubId)}`;
+}
+
+/**
+ * Nome do jogador para o ranking: negrito, com 🔒 ao lado quando o harém é
+ * privado (sem link). Harém público ganha a linha 🔗 separada (ver
+ * rankingHaremLinkLine), já que o WhatsApp não tem markdown de hyperlink —
+ * URL crua vira auto-link e o ícone sinaliza que é clicável.
+ * @param {string} displayName
+ * @param {object} [u]
+ * @returns {string}
+ */
+function formatRankingPlayerName(displayName, u) {
+	return `*${displayName}*${u?.haremPrivate ? " 🔒" : ""}`;
+}
+
+/**
+ * Linha do link do harém público sob o jogador (terminada em \n), ou "" quando
+ * não há link a exibir (privado, sem publicId ou sem URL web configurada).
+ * @param {object} u
+ * @returns {string}
+ */
+function rankingHaremLinkLine(u) {
+	const url = getRankingPublicHaremUrl(u);
+	return url ? `   🔗 ${url}\n` : "";
+}
+
+/**
  * Quebra uma lista de entradas de ranking em um ou mais ReturnMessage respeitando
  * os limites de linhas e caracteres do WhatsAppBotGo (15.000 chars / 200 linhas).
  * @param {string} chatId
@@ -6539,8 +6588,9 @@ async function verRanking(bot, message, args, group) {
 				topHarem.map(async (u, idx) => {
 					const pos = medals[idx] || `${idx + 1}.`;
 					const displayName = await resolveDisplayName(currentGroup, u.id, u.name);
-					let line = `${pos} *${displayName}* — *${u.collectionPoints} pts* (${u.totalMarriages} waifus | ${u.totalKeys} 🔑)\n`;
+					let line = `${pos} ${formatRankingPlayerName(displayName, u)} — *${u.collectionPoints} pts* (${u.totalMarriages} waifus | ${u.totalKeys} 🔑)\n`;
 					line += `   └ ⚪${u.commonCount}  🟢${u.uncommonCount}  🔵${u.rareCount}  🟣${u.epicCount}  ⭐${u.legendaryCount}\n`;
+					line += rankingHaremLinkLine(u);
 					return line;
 				})
 			);
@@ -6552,7 +6602,10 @@ async function verRanking(bot, message, args, group) {
 			});
 
 			const header = `👑 *Ranking de Colecionadores de Waifus (Harém & Raridade)* [${topHarem.length} jogadores]:`;
-			const footer = !isAll ? `\n💡 Para ver todos os jogadores: \`!mu-rank casamentos all\`` : "";
+			let footer = !isAll ? `\n💡 Para ver todos os jogadores: \`!mu-rank casamentos all\`` : "";
+			if (topHarem.some((u) => getRankingPublicHaremUrl(u))) {
+				footer += `\n🔗 Toque no link ao lado de um nome para abrir o harém público dele.`;
+			}
 
 			return buildRankingReturnMessages(chatId, header, lines, footer);
 		} catch (err) {
@@ -6578,7 +6631,7 @@ async function verRanking(bot, message, args, group) {
 				topRich.map(async (u, idx) => {
 					const pos = medals[idx] || `${idx + 1}.`;
 					const displayName = await resolveDisplayName(currentGroup, u.id, u.name);
-					return `${pos} *${displayName}* — 💜 *${u.kakera}* Zinthos (Harém: ${u._count?.harem ?? 0})\n`;
+					return `${pos} ${formatRankingPlayerName(displayName, u)} — 💜 *${u.kakera}* Zinthos (Harém: ${u._count?.harem ?? 0})\n${rankingHaremLinkLine(u)}`;
 				})
 			);
 
@@ -6589,7 +6642,10 @@ async function verRanking(bot, message, args, group) {
 			});
 
 			const header = `💜 *Ranking de Jogadores Mais Ricos em Zinthos* [${topRich.length} jogadores]:`;
-			const footer = !isAll ? `\n💡 Para ver todos os jogadores: \`!mu-rank zinthos all\`` : "";
+			let footer = !isAll ? `\n💡 Para ver todos os jogadores: \`!mu-rank zinthos all\`` : "";
+			if (topRich.some((u) => getRankingPublicHaremUrl(u))) {
+				footer += `\n🔗 Toque no link ao lado de um nome para abrir o harém público dele.`;
+			}
 
 			return buildRankingReturnMessages(chatId, header, lines, footer);
 		} catch (err) {
@@ -6610,6 +6666,11 @@ async function verRanking(bot, message, args, group) {
 		const topHarem = rawTopHarem.filter((u) => !isTestRankingUser(u));
 
 		let text = `🏆 *PAINEL DE LIDERANÇA WAIFULETES* 🏆\n\n`;
+		if (
+			[...topRich.slice(0, 10), ...topHarem.slice(0, 10)].some((u) => getRankingPublicHaremUrl(u))
+		) {
+			text += `🔗 Toque no link ao lado de um nome para abrir o harém público dele.\n\n`;
+		}
 
 		text += `💜 *Top 10 — Mais Ricos (Zinthos):*\n`;
 		if (topRich.length === 0) {
@@ -6619,7 +6680,7 @@ async function verRanking(bot, message, args, group) {
 				topRich.slice(0, 10).map(async (u, idx) => {
 					const pos = medals[idx] || `${idx + 1}.`;
 					const displayName = await resolveDisplayName(currentGroup, u.id, u.name);
-					return `${pos} *${displayName}* — *${u.kakera}* Zinthos\n`;
+					return `${pos} ${formatRankingPlayerName(displayName, u)} — *${u.kakera}* Zinthos\n${rankingHaremLinkLine(u)}`;
 				})
 			);
 			text += richLines.join("");
@@ -6633,8 +6694,9 @@ async function verRanking(bot, message, args, group) {
 				topHarem.slice(0, 10).map(async (u, idx) => {
 					const pos = medals[idx] || `${idx + 1}.`;
 					const displayName = await resolveDisplayName(currentGroup, u.id, u.name);
-					let line = `${pos} *${displayName}* — *${u.collectionPoints} pts* (${u.totalMarriages} waifus)\n`;
+					let line = `${pos} ${formatRankingPlayerName(displayName, u)} — *${u.collectionPoints} pts* (${u.totalMarriages} waifus)\n`;
 					line += `   └ ⚪${u.commonCount}  🟢${u.uncommonCount}  🔵${u.rareCount}  🟣${u.epicCount}  ⭐${u.legendaryCount}\n`;
+					line += rankingHaremLinkLine(u);
 					return line;
 				})
 			);
@@ -12697,6 +12759,9 @@ module.exports = {
 	definirFavorita,
 	verSoulmates,
 	verRanking,
+	getRankingPublicHaremUrl,
+	formatRankingPlayerName,
+	rankingHaremLinkLine,
 	verTopCharacters,
 	buscarPersonagens,
 	detalhesPersonagem,
