@@ -8599,7 +8599,7 @@ async function ajudaWaifus(bot, message) {
 			const line = (r) =>
 				`⚪ ${fmtZ(r.COMMON)}z | 🟢 ${fmtZ(r.UNCOMMON)}z | 🔵 ${fmtZ(r.RARE)}z | 🟣 ${fmtZ(r.EPIC)}z | ⭐ ${fmtZ(r.LEGENDARY)}z | 💖 Soulmate ${fmtZ(r.SOULMATE)}z`;
 			text += `  • *Jogadores Ativos:* ${line(h.activeRates)} por waifu/dia.\n`;
-			text += `  • *Inativos (>${h.graceHours}h sem jogar):* ${line(h.inactiveRates)} por waifu/dia, +${h.inactiveDailySurchargePercent}% a cada dia extra (até ${h.inactiveMaxMultiplier}x).\n`;
+			text += `  • *Inativos (>${h.graceHours}h sem jogar):* ${line(h.inactiveRates)} por waifu/dia, +${h.inactiveDailySurchargePercent}% ao dia, composto (exponencial), até ${h.inactiveMaxMultiplier}x.\n`;
 			text += `  • *Soulmate* paga a taxa do Lendário +${Math.round((h.soulmateMultiplier - 1) * 100)}%, qualquer que seja a raridade.\n`;
 		} else {
 			text += `  • A taxa depende da raridade de cada waifu (Soulmate paga como Lendário com acréscimo) e sobe para quem fica inativo.\n`;
