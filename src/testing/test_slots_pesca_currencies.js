@@ -9,6 +9,8 @@ const {
 	BASE_RUNAS_PER_JARDIM,
 	CURRENCY_REWARD_RATE_BONUS,
 	SLOTS_RUNAS_FACTOR,
+	SLOTS_ZINTHOS_MULTIPLIER,
+	FISHING_ZINTHOS_MULTIPLIER,
 	convertRunasToCurrencyRange,
 	economyParams
 } = require("../services/economyConstants");
@@ -20,6 +22,19 @@ const GameEventService = require("../services/GameEventService");
 
 async function main() {
 	console.log("=== [Teste] Zinthos e Petalitas em !slots e !pesca ===");
+
+	assert.strictEqual(SLOTS_ZINTHOS_MULTIPLIER, 5, "Slots: Zinthos deve ser 5x");
+	assert.strictEqual(FISHING_ZINTHOS_MULTIPLIER, 5, "Pesca: Bolsa de Zinthos deve ser 5x");
+	assert.strictEqual(
+		economyParams().slots.SLOTS_ZINTHOS_MULTIPLIER,
+		5,
+		"SLOTS_ZINTHOS_MULTIPLIER deve ser exposta em economyParams().slots"
+	);
+	assert.strictEqual(
+		economyParams().pesca.FISHING_ZINTHOS_MULTIPLIER,
+		5,
+		"FISHING_ZINTHOS_MULTIPLIER deve ser exposta em economyParams().pesca"
+	);
 
 	// 1. Constante e fórmula de conversão (+10% sobre cotação atual)
 	assert.strictEqual(CURRENCY_REWARD_RATE_BONUS, 1.1, "Bônus deve ser +10% (1.1)");
@@ -58,18 +73,32 @@ async function main() {
 
 	assert.deepStrictEqual(slotsRanges.tier1.runas, { min: expectedT1Min, max: expectedT1Max });
 	assert.deepStrictEqual(slotsRanges.tier2.runas, { min: expectedT2Min, max: expectedT2Max });
-	assert.deepStrictEqual(
-		slotsRanges.tier1.zinthos,
-		convertRunasToCurrencyRange(expectedT1Min, expectedT1Max, sampleRates.runasPerZinthos)
-	);
+	{
+		const base = convertRunasToCurrencyRange(
+			expectedT1Min,
+			expectedT1Max,
+			sampleRates.runasPerZinthos
+		);
+		assert.deepStrictEqual(slotsRanges.tier1.zinthos, {
+			min: base.min * SLOTS_ZINTHOS_MULTIPLIER,
+			max: base.max * SLOTS_ZINTHOS_MULTIPLIER
+		});
+	}
 	assert.deepStrictEqual(
 		slotsRanges.tier1.petalitas,
 		convertRunasToCurrencyRange(expectedT1Min, expectedT1Max, sampleRates.runasPerJardimCoin)
 	);
-	assert.deepStrictEqual(
-		slotsRanges.tier2.zinthos,
-		convertRunasToCurrencyRange(expectedT2Min, expectedT2Max, sampleRates.runasPerZinthos)
-	);
+	{
+		const base = convertRunasToCurrencyRange(
+			expectedT2Min,
+			expectedT2Max,
+			sampleRates.runasPerZinthos
+		);
+		assert.deepStrictEqual(slotsRanges.tier2.zinthos, {
+			min: base.min * SLOTS_ZINTHOS_MULTIPLIER,
+			max: base.max * SLOTS_ZINTHOS_MULTIPLIER
+		});
+	}
 	assert.deepStrictEqual(
 		slotsRanges.tier2.petalitas,
 		convertRunasToCurrencyRange(expectedT2Min, expectedT2Max, sampleRates.runasPerJardimCoin)
@@ -77,15 +106,22 @@ async function main() {
 
 	// Fallback para cotação base quando rates é null
 	const fallbackRanges = SlotsGame.getSlotsCurrencyRanges(null);
-	assert.deepStrictEqual(
-		fallbackRanges.tier1.zinthos,
-		convertRunasToCurrencyRange(expectedT1Min, expectedT1Max, BASE_RUNAS_PER_ZINTHOS)
-	);
+	{
+		const base = convertRunasToCurrencyRange(expectedT1Min, expectedT1Max, BASE_RUNAS_PER_ZINTHOS);
+		assert.deepStrictEqual(fallbackRanges.tier1.zinthos, {
+			min: base.min * SLOTS_ZINTHOS_MULTIPLIER,
+			max: base.max * SLOTS_ZINTHOS_MULTIPLIER
+		});
+	}
 	assert.deepStrictEqual(
 		fallbackRanges.tier1.petalitas,
 		convertRunasToCurrencyRange(expectedT1Min, expectedT1Max, BASE_RUNAS_PER_JARDIM)
 	);
 	console.log("✓ Ranges dinâmicos e fallback do SlotsGame OK");
+
+	assert.strictEqual(SlotsGame.MAX_COINS, 10, "Teto passivo de moedas de slots deve ser 10");
+	assert.strictEqual(SlotsGame.COIN_REGEN_TIME, 90, "Recarga de moeda de slots deve ser 90s");
+	console.log("✓ Teto (10) e recarga (90s) de moedas de slots OK");
 
 	// 3. Sorteio determinístico das 3 moedas nas faixas de moeda do !slots
 	const origRandom = Math.random;
@@ -157,12 +193,18 @@ async function main() {
 		"Chance de Petalitas deve igualar Carteira Furada"
 	);
 
-	assert.deepStrictEqual(FishingGame.getFishingCurrencyRange(bolsaZinthos, sampleRates), fishZ);
+	assert.deepStrictEqual(FishingGame.getFishingCurrencyRange(bolsaZinthos, sampleRates), {
+		min: fishZ.min * FISHING_ZINTHOS_MULTIPLIER,
+		max: fishZ.max * FISHING_ZINTHOS_MULTIPLIER
+	});
 	assert.deepStrictEqual(FishingGame.getFishingCurrencyRange(potePetalitas, sampleRates), fishP);
-	assert.deepStrictEqual(
-		FishingGame.getFishingCurrencyRange(bolsaZinthos, null),
-		convertRunasToCurrencyRange(50, 500, BASE_RUNAS_PER_ZINTHOS)
-	);
+	{
+		const base = convertRunasToCurrencyRange(50, 500, BASE_RUNAS_PER_ZINTHOS);
+		assert.deepStrictEqual(FishingGame.getFishingCurrencyRange(bolsaZinthos, null), {
+			min: base.min * FISHING_ZINTHOS_MULTIPLIER,
+			max: base.max * FISHING_ZINTHOS_MULTIPLIER
+		});
+	}
 	assert.deepStrictEqual(
 		FishingGame.getFishingCurrencyRange(potePetalitas, null),
 		convertRunasToCurrencyRange(50, 500, BASE_RUNAS_PER_JARDIM)
