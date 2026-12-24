@@ -7,6 +7,7 @@ const FishingGame = require("./FishingGame");
 const GameEventService = require("../services/GameEventService");
 const {
 	SLOTS_RUNAS_FACTOR,
+	SLOTS_ZINTHOS_MULTIPLIER,
 	BASE_RUNAS_PER_ZINTHOS,
 	BASE_RUNAS_PER_JARDIM,
 	convertRunasToCurrencyRange
@@ -59,12 +60,12 @@ database.getSQLiteDb(
 `
 );
 
-const MAX_COINS = 5;
+const MAX_COINS = 10;
 const MAX_STORED_COINS = 3000;
 const MAX_ROLLS_PER_COMMAND = 500;
 const MAX_DISPLAYED_ROLLS = 5;
 const MAX_PARTIAL_DISPLAYED_ROLLS = 3;
-const COIN_REGEN_TIME = 2 * 60; // 2 minutes in seconds
+const COIN_REGEN_TIME = 90; // 1 minuto e 30 segundos (era 2 minutos)
 const SLOT_EMOJIS = ["🍎", "🍋", "🍒", "🍇", "🍉", "🍓", "🍑", "🍍", "🥭", "💎"];
 
 const JUNK_PRIZES = [
@@ -214,9 +215,15 @@ function getSlotsCurrencyRanges(rates = null) {
 	const buildTier = ({ baseMinRunas, baseMaxRunas, waifuTickets }) => {
 		const minRunas = Math.max(1, Math.round(baseMinRunas * SLOTS_RUNAS_FACTOR));
 		const maxRunas = Math.max(minRunas, Math.round(baseMaxRunas * SLOTS_RUNAS_FACTOR));
+		const zinthosRange = convertRunasToCurrencyRange(minRunas, maxRunas, rateZ);
+		const zinthosMin = Math.max(1, Math.round(zinthosRange.min * SLOTS_ZINTHOS_MULTIPLIER));
+		const zinthosMax = Math.max(
+			zinthosMin,
+			Math.round(zinthosRange.max * SLOTS_ZINTHOS_MULTIPLIER)
+		);
 		return {
 			runas: { min: minRunas, max: maxRunas },
-			zinthos: convertRunasToCurrencyRange(minRunas, maxRunas, rateZ),
+			zinthos: { min: zinthosMin, max: zinthosMax },
 			petalitas: convertRunasToCurrencyRange(minRunas, maxRunas, rateJ),
 			waifuTickets
 		};
@@ -1311,11 +1318,11 @@ async function slotsHelpCommand(bot, message, args, group) {
 • 🌾 *20%* — 300 a 2.500 Petalitas (Moedas do Jardim) + 1 a 5 Sacolas do Coveiro
 • 💰 *15%* — Moeda aleatória (1/3 cada) + 3 Tickets de Waifus:
   - ᚱ ${fmt(ranges.tier1.runas.min)} a ${fmt(ranges.tier1.runas.max)} Runas
-  - 💜 ${fmt(ranges.tier1.zinthos.min)} a ${fmt(ranges.tier1.zinthos.max)} Zinthos _(cotação atual +10%)_
+  - 💜 ${fmt(ranges.tier1.zinthos.min)} a ${fmt(ranges.tier1.zinthos.max)} Zinthos _(cotação atual +10%, ${SLOTS_ZINTHOS_MULTIPLIER}x)_
   - 🌸 ${fmt(ranges.tier1.petalitas.min)} a ${fmt(ranges.tier1.petalitas.max)} Petalitas _(cotação atual +10%)_
 • 💰 *10%* — Moeda aleatória (1/3 cada) + 5 Tickets de Waifus:
   - ᚱ ${fmt(ranges.tier2.runas.min)} a ${fmt(ranges.tier2.runas.max)} Runas
-  - 💜 ${fmt(ranges.tier2.zinthos.min)} a ${fmt(ranges.tier2.zinthos.max)} Zinthos _(cotação atual +10%)_
+  - 💜 ${fmt(ranges.tier2.zinthos.min)} a ${fmt(ranges.tier2.zinthos.max)} Zinthos _(cotação atual +10%, ${SLOTS_ZINTHOS_MULTIPLIER}x)_
   - 🌸 ${fmt(ranges.tier2.petalitas.min)} a ${fmt(ranges.tier2.petalitas.max)} Petalitas _(cotação atual +10%)_
 
 🛍️ *Drops Bônus da Loja Waifuletes (em vitórias cheias):*
@@ -1329,7 +1336,7 @@ async function slotsHelpCommand(bot, message, args, group) {
 ⚙️ *Regras e Funcionamento:*
 • 🪙 *Custo:* 1 moedinha por giro.
 • 🎰 *Giros por comando:* até ${MAX_ROLLS_PER_COMMAND} (\`!slots <quantidade>\` ou \`!slots tudo\`). Só os giros que premiaram são listados; o restante vira "E mais N...".
-• ⏳ *Recarga passiva:* 1 moedinha a cada 2 minutos (acumula até 5 passivas).
+• ⏳ *Recarga passiva:* 1 moedinha a cada 1 minuto e 30 segundos (acumula até ${MAX_COINS} passivas).
 • 🥈 *Vitória Parcial (2 símbolos):* Concede de 5% a 10% (aleatório) de moedas, iscas, Runas, Zinthos ou Petalitas (arredondado para baixo, mín. 1). Se cair lixo, entrega 1. Itens, buffs e tickets não entram na vitória parcial.
 • 📜 Para consultar seu histórico de prêmios pessoais: \`!slots-historico\` ou \`!slots-premios historico\``;
 
@@ -1626,6 +1633,8 @@ module.exports = {
 	rollWaifuShopDrops,
 	SLOTS_WAIFU_SHOP_DROPS,
 	getSlotsCurrencyRanges,
+	MAX_COINS,
+	COIN_REGEN_TIME,
 	MAX_STORED_COINS,
 	MAX_ROLLS_PER_COMMAND
 };

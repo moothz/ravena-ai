@@ -41,6 +41,9 @@ const WEEKLY_LIMITS = {
 // Fatores de ajuste de recompensas em Runas dos jogos
 const CAP_OVERFLOW_RUNAS_FACTOR = 0.3; // Bônus de upgrades/iscas no teto da pesca reduzido para 30% do atual
 const SLOTS_RUNAS_FACTOR = 0.8; // Prêmios em Runas nos slots reduzidos em 20% (80% do atual)
+// Multiplicadores dedicados só a Zinthos (não inflacionam Runas/Petalitas): slots e Bolsa de Zinthos da pesca
+const SLOTS_ZINTHOS_MULTIPLIER = 5;
+const FISHING_ZINTHOS_MULTIPLIER = 5;
 
 // Configurações da Loja do RavenaBank (compra de consumíveis com Runas)
 const STORE_PRICES = {
@@ -106,8 +109,8 @@ function economyParams() {
 		},
 		cotas: { DAILY_LIMITS, WEEKLY_LIMITS },
 		loja: { STORE_PRICES, STORE_LIMITS },
-		pesca: { CAP_OVERFLOW_RUNAS_FACTOR },
-		slots: { SLOTS_RUNAS_FACTOR },
+		pesca: { CAP_OVERFLOW_RUNAS_FACTOR, FISHING_ZINTHOS_MULTIPLIER },
+		slots: { SLOTS_RUNAS_FACTOR, SLOTS_ZINTHOS_MULTIPLIER },
 		bicho: { BICHO_MULTIPLIERS, BICHO_LIMITS }
 	};
 }
@@ -124,6 +127,8 @@ module.exports = {
 	WEEKLY_LIMITS,
 	CAP_OVERFLOW_RUNAS_FACTOR,
 	SLOTS_RUNAS_FACTOR,
+	SLOTS_ZINTHOS_MULTIPLIER,
+	FISHING_ZINTHOS_MULTIPLIER,
 	STORE_PRICES,
 	STORE_LIMITS,
 	BICHO_MULTIPLIERS,

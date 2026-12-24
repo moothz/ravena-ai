@@ -154,7 +154,7 @@ async function runTests() {
 		response4.includes("não tem moedinhas suficientes para girar *5x*"),
 		"Deve avisar que não pode girar 5x com saldo menor"
 	);
-	assert(response4.includes("Suas moedinhas: *2/5*"), "Deve informar saldo atual");
+	assert(response4.includes("Suas moedinhas: *2/10*"), "Deve informar saldo atual");
 	console.log("✓ Teste 4 passou!");
 
 	// ─── TESTE 5: Limite de 500 rodadas por comando (!slots 600) ───────────────

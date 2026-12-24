@@ -16,6 +16,7 @@ const LLMService = require("../services/LLMService");
 const GameEventService = require("../services/GameEventService");
 const {
 	CAP_OVERFLOW_RUNAS_FACTOR,
+	FISHING_ZINTHOS_MULTIPLIER,
 	BASE_RUNAS_PER_ZINTHOS,
 	BASE_RUNAS_PER_JARDIM,
 	convertRunasToCurrencyRange
@@ -1673,7 +1674,10 @@ function getFishingCurrencyRange(item, rates = null) {
 	if (item.effect === "waifu_zinthos") {
 		const rateZ =
 			Number(rates?.runasPerZinthos) > 0 ? Number(rates.runasPerZinthos) : BASE_RUNAS_PER_ZINTHOS;
-		return convertRunasToCurrencyRange(minRunas, maxRunas, rateZ);
+		const range = convertRunasToCurrencyRange(minRunas, maxRunas, rateZ);
+		const minVal = Math.max(1, Math.round(range.min * FISHING_ZINTHOS_MULTIPLIER));
+		const maxVal = Math.max(minVal, Math.round(range.max * FISHING_ZINTHOS_MULTIPLIER));
+		return { min: minVal, max: maxVal };
 	}
 	if (item.effect === "jardim_petalitas") {
 		const rateJ =
