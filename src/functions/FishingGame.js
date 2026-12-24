@@ -1675,10 +1675,9 @@ function getFishingCurrencyRange(item, rates = null) {
 		const rateZ =
 			Number(rates?.runasPerZinthos) > 0 ? Number(rates.runasPerZinthos) : BASE_RUNAS_PER_ZINTHOS;
 		const range = convertRunasToCurrencyRange(minRunas, maxRunas, rateZ);
-		return {
-			min: range.min * FISHING_ZINTHOS_MULTIPLIER,
-			max: range.max * FISHING_ZINTHOS_MULTIPLIER
-		};
+		const minVal = Math.max(1, Math.round(range.min * FISHING_ZINTHOS_MULTIPLIER));
+		const maxVal = Math.max(minVal, Math.round(range.max * FISHING_ZINTHOS_MULTIPLIER));
+		return { min: minVal, max: maxVal };
 	}
 	if (item.effect === "jardim_petalitas") {
 		const rateJ =

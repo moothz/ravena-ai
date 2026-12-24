@@ -16,23 +16,27 @@ async function runTests() {
 	await db.dbRun("slots", "DELETE FROM slots_users WHERE user_id = ?", [testUserId]);
 	await db.dbRun("fishing", "DELETE FROM fishing_users WHERE user_id = ?", [testUserId]);
 
-	// 1. Cria usuário no slots (inicia com 5 moedas)
+	const initialCoins = SlotsGame.MAX_COINS;
+
+	// 1. Cria usuário no slots (inicia com MAX_COINS moedas)
 	let user = await SlotsGame.addCoins(testUserId, 0);
 	console.log("1. Moedas iniciais:", user.coins);
-	assert.strictEqual(user.coins, 5, "Usuário novo deve começar com 5 moedas");
+	assert.strictEqual(
+		user.coins,
+		initialCoins,
+		`Usuário novo deve começar com ${initialCoins} moedas`
+	);
 
-	// 2. Adiciona moedas além do limite normal de regeneração (5)
+	// 2. Adiciona moedas além do limite normal de regeneração (MAX_COINS)
 	user = await SlotsGame.addCoins(testUserId, 4);
 	console.log("2. Moedas após +4 moedas:", user.coins);
-	assert.strictEqual(user.coins, 9, "Moedas devem ultrapassar 5 e acumular até 9");
+	assert.strictEqual(
+		user.coins,
+		initialCoins + 4,
+		`Moedas devem ultrapassar ${initialCoins} e acumular até ${initialCoins + 4}`
+	);
 
 	// 3. Testa pescar 'slots_coins' no FishingGame
-	const fakeFishingUserData = {
-		userId: testUserId,
-		buffs: [],
-		debuffs: []
-	};
-
 	const fakeItem = {
 		name: "Ficha de Cassino",
 		emoji: "🎰",
@@ -44,7 +48,11 @@ async function runTests() {
 	// Encontra a função applyItemEffect ou testa via addCoins
 	const userAfterFicha = await SlotsGame.addCoins(testUserId, fakeItem.value, true);
 	console.log("3. Moedas após Ficha de Cassino (+5):", userAfterFicha.coins);
-	assert.strictEqual(userAfterFicha.coins, 14, "Moedas devem ser 14 após Ficha de Cassino");
+	assert.strictEqual(
+		userAfterFicha.coins,
+		initialCoins + 4 + fakeItem.value,
+		`Moedas devem ser ${initialCoins + 4 + fakeItem.value} após Ficha de Cassino`
+	);
 
 	// 4. Testa limite alto de acúmulo (MAX_STORED_COINS = 3000)
 	user = await SlotsGame.addCoins(testUserId, 5000);
