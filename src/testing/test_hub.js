@@ -603,6 +603,11 @@ async function testApelidoRoutes() {
 			"mais de 20 caracteres"
 		);
 		assert.strictEqual(
+			(await post("/api/hub/apelido", { apelido: { objeto: true } }, { Cookie: cookie })).status,
+			400,
+			"tipo não-string não vira [object Object]"
+		);
+		assert.strictEqual(
 			(
 				await post(
 					"/api/hub/apelido",

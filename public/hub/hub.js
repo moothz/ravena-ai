@@ -1330,8 +1330,9 @@ function apelidoContent() {
 		"aria-label": "Apelido global",
 		autocomplete: "off"
 	});
-	const button = h("button", { type: "button", class: "btn btn-primary", text: "Salvar apelido" });
-	button.addEventListener("click", () => {
+	const button = h("button", { type: "submit", class: "btn btn-primary", text: "Salvar apelido" });
+	const submitApelido = (e) => {
+		e.preventDefault();
 		busy(button, "Salvando…", async () => {
 			try {
 				const res = await call("POST", "/api/hub/apelido", { apelido: input.value.trim() });
@@ -1341,11 +1342,11 @@ function apelidoContent() {
 				toast(err.message, "error");
 			}
 		});
-	});
+	};
 	// A aba renderiza sincronamente; o valor atual entra quando a resposta volta.
 	call("GET", "/api/hub/apelido")
 		.then(({ apelido }) => {
-			if (apelido) input.value = apelido;
+			if (apelido && !input.value) input.value = apelido;
 		})
 		.catch((err) => {
 			if (err.status === 401) location.replace("/hub/entrar");
@@ -1355,7 +1356,7 @@ function apelidoContent() {
 			class: "field-hint",
 			text: "Apelido global: usado em todos os jogos e nos grupos onde você não definiu um apelido específico (2 a 20 caracteres)."
 		}),
-		h("form", { class: "apelido-form", onSubmit: (e) => e.preventDefault() }, input, button)
+		h("form", { class: "apelido-form", onSubmit: submitApelido }, input, button)
 	];
 }
 

@@ -396,7 +396,8 @@ function registerHubRoutes(api, { service, overview, openers, jobs, groups, nick
 		async (req, res) => {
 			try {
 				const { userId } = await gameUser(req);
-				const apelido = String(req.body?.apelido || "").trim();
+				const rawApelido = typeof req.body?.apelido === "string" ? req.body.apelido : "";
+				const apelido = rawApelido.trim();
 				if (apelido.length < 2) {
 					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "apelido_curto" });
 					throw new AccountError(
