@@ -1321,6 +1321,45 @@ function factsContent(o) {
 	];
 }
 
+function apelidoContent() {
+	const input = h("input", {
+		class: "input",
+		type: "text",
+		maxLength: 20,
+		placeholder: "Seu apelido global",
+		"aria-label": "Apelido global",
+		autocomplete: "off"
+	});
+	const button = h("button", { type: "submit", class: "btn btn-primary", text: "Salvar apelido" });
+	const submitApelido = (e) => {
+		e.preventDefault();
+		busy(button, "Salvando…", async () => {
+			try {
+				const res = await call("POST", "/api/hub/apelido", { apelido: input.value.trim() });
+				input.value = res.apelido;
+				toast("Apelido global salvo!", "ok");
+			} catch (err) {
+				toast(err.message, "error");
+			}
+		});
+	};
+	// A aba renderiza sincronamente; o valor atual entra quando a resposta volta.
+	call("GET", "/api/hub/apelido")
+		.then(({ apelido }) => {
+			if (apelido && !input.value) input.value = apelido;
+		})
+		.catch((err) => {
+			if (err.status === 401) location.replace("/hub/entrar");
+		});
+	return [
+		h("p", {
+			class: "field-hint",
+			text: "Apelido global: usado em todos os jogos e nos grupos onde você não definiu um apelido específico (2 a 20 caracteres)."
+		}),
+		h("form", { class: "apelido-form", onSubmit: submitApelido }, input, button)
+	];
+}
+
 const ravenaLabel = (n) => (n === null ? "Ravenas" : `Ravenas (${n})`);
 
 const ravenaPhone = (b) => String(b.phoneNumber || "").replace(/\D/g, "");
@@ -1767,6 +1806,7 @@ async function hub() {
 		summaryCard(o),
 		hubTabsCard([
 			["Seus Jogos", () => gamesContent(o)],
+			["Apelido", () => apelidoContent()],
 			["Memória", () => factsContent(o)],
 			[
 				"Feedbacks",

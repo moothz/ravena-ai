@@ -1144,15 +1144,28 @@ async function getUserName(message, group = null) {
 
 async function ensureUser(userId, groupId, name) {
 	try {
+		// Sem `name`, o upsert no Waifuletes preserva o nome atual em vez de rebaixá-lo.
 		await api.post("/user/ensure", {
 			userId,
 			groupId,
-			name,
+			...(name ? { name } : {}),
 			platform: "WHATSAPP"
 		});
 	} catch (e) {
 		logger.debug("Tentativa de auto-cadastro ensureUser:", e.message);
 	}
+}
+
+/**
+ * Propaga o apelido global (PV / Hub) para o nome de exibição no Waifuletes.
+ * Best-effort: o `global_nicks` continua sendo a fonte da verdade; falha de
+ * rede aqui não pode derrubar o comando que definiu o apelido.
+ */
+async function syncWaifuletesDisplayName(userId, nickname) {
+	const clean = normalizeUserId(userId);
+	if (!clean || !nickname) return false;
+	await ensureUser(clean, clean, nickname);
+	return true;
 }
 
 function formatRemainingSeconds(seconds) {
@@ -12772,6 +12785,7 @@ async function getWeeklyWaifuStats(sinceMs = null, bot = null) {
 module.exports = {
 	helper,
 	createWebPanelSession,
+	syncWaifuletesDisplayName,
 	commands,
 	ajudaWaifus,
 	verChances,

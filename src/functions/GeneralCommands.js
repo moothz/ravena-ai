@@ -487,6 +487,16 @@ async function apelidoCommand(bot, message, args, group) {
 
 			await saveGlobalNick(message.author, nickname);
 
+			// Propaga já para o Waifuletes: sem isso o nome de exibição só mudava
+			// no próximo roll/casamento, e abrir pelo Hub rebaixava para o @.
+			try {
+				const { syncWaifuletesDisplayName } = require("./WaifuCommands");
+				if (typeof syncWaifuletesDisplayName === "function")
+					await syncWaifuletesDisplayName(message.author, nickname);
+			} catch (syncErr) {
+				logger.debug("Falha ao sincronizar apelido no Waifuletes:", syncErr.message);
+			}
+
 			return new ReturnMessage({
 				chatId,
 				content: `👑 Apelido global definido: *${nickname}*\n\n> Ele será usado em todos os grupos onde você não definiu um apelido específico e no seu harém!\n> Para grupos específicos, use !apelido dentro do próprio grupo.`,

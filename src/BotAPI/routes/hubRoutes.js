@@ -20,15 +20,26 @@ function withHubFlag(url) {
 	return hash ? `${joined}#${hash}` : joined;
 }
 
-function defaultOpeners() {
+function defaultOpeners({ resolveGlobalNick } = {}) {
 	return {
 		banco: async (userId) => {
 			const session = await require("../../services/BankService").createSession(userId);
 			return `/ravenabank?token=${session.token}`;
 		},
-		waifuletes: async (userId, { username }) => {
+		waifuletes: async (userId) => {
 			const { createWebPanelSession } = require("../../functions/WaifuCommands");
-			return (await createWebPanelSession(userId, { userName: username })).url;
+			// Apelido global (PV/Hub) é a fonte: passar o @ do Hub aqui rebaixava
+			// o nome de exibição no Waifuletes a cada abertura. Sem global, omite
+			// `userName` e o upsert preserva o nome atual.
+			let globalNick = null;
+			if (typeof resolveGlobalNick === "function") {
+				try {
+					globalNick = await resolveGlobalNick(userId);
+				} catch (_) {
+					globalNick = null;
+				}
+			}
+			return (await createWebPanelSession(userId, { userName: globalNick || undefined })).url;
 		},
 		jardim: async (userId) => {
 			const ShadowGardenClient = require("../../services/ShadowGardenClient");
@@ -43,13 +54,37 @@ function gameUserOf(identities) {
 	return (wa || identities[0])?.platformId || null;
 }
 
-function registerHubRoutes(api, { service, overview, openers, jobs, groups } = {}) {
+function registerHubRoutes(api, { service, overview, openers, jobs, groups, nicks, sync } = {}) {
 	const { app } = api;
 	const accounts = () => service || AccountModule.getInstance();
 	const hub = () => overview || HubOverviewModule.getInstance();
 	const hubGroups = () => groups || HubGroupsModule.getInstance();
 	const jobService = () => jobs || AccountJobModule.getInstance();
-	const open = openers || defaultOpeners();
+	const nickStore = () => nicks || require("../../utils/Database").getInstance();
+	const getGlobalNick = async (userId) => {
+		const store = nickStore();
+		return typeof store.getGlobalNick === "function" ? store.getGlobalNick(userId) : null;
+	};
+	const saveGlobalNick = async (userId, nickname) => {
+		const store = nickStore();
+		return typeof store.saveGlobalNick === "function"
+			? store.saveGlobalNick(userId, nickname)
+			: false;
+	};
+	// Sync no Waifuletes é best-effort: o global_nicks é a fonte da verdade.
+	const syncWaifuletes =
+		typeof sync === "function"
+			? sync
+			: async (userId, nickname) => {
+					try {
+						const { syncWaifuletesDisplayName } = require("../../functions/WaifuCommands");
+						if (typeof syncWaifuletesDisplayName === "function")
+							await syncWaifuletesDisplayName(userId, nickname);
+					} catch (e) {
+						api.logger.warn(`[hub apelido] Falha ao sincronizar Waifuletes: ${e.message}`);
+					}
+				};
+	const open = openers || defaultOpeners({ resolveGlobalNick: getGlobalNick });
 	const fail = failWith(api);
 	const requireSession = createRequireSession(accounts, fail);
 
@@ -342,6 +377,55 @@ function registerHubRoutes(api, { service, overview, openers, jobs, groups } = {
 		}
 	);
 
+	app.get("/api/hub/apelido", api.generalLimiter, requireSession, async (req, res) => {
+		try {
+			const { userId } = await gameUser(req);
+			const apelido = await getGlobalNick(userId);
+			res.setHeader("Cache-Control", "no-store");
+			return res.json({ apelido: apelido || null });
+		} catch (err) {
+			return fail(res, err);
+		}
+	});
+
+	app.post(
+		"/api/hub/apelido",
+		api.strictLimiter,
+		requireSameOriginJson,
+		requireSession,
+		async (req, res) => {
+			try {
+				const { userId } = await gameUser(req);
+				const rawApelido = typeof req.body?.apelido === "string" ? req.body.apelido : "";
+				const apelido = rawApelido.trim();
+				if (apelido.length < 2) {
+					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "apelido_curto" });
+					throw new AccountError(
+						"apelido_curto",
+						"O apelido precisa de pelo menos 2 caracteres.",
+						400
+					);
+				}
+				if (apelido.length > 20) {
+					telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "apelido_longo" });
+					throw new AccountError(
+						"apelido_longo",
+						"O apelido pode ter no máximo 20 caracteres.",
+						400
+					);
+				}
+				const saved = await saveGlobalNick(userId, apelido);
+				if (!saved)
+					throw new AccountError("save_failed", "Não deu para salvar agora. Tente de novo.", 502);
+				await syncWaifuletes(userId, apelido);
+				res.setHeader("Cache-Control", "no-store");
+				return res.json({ apelido });
+			} catch (err) {
+				return fail(res, err);
+			}
+		}
+	);
+
 	app.post(
 		"/api/hub/groups/open",
 		api.strictLimiter,
@@ -469,4 +553,4 @@ function registerHubRoutes(api, { service, overview, openers, jobs, groups } = {
 	);
 }
 
-module.exports = { registerHubRoutes, withHubFlag, gameUserOf };
+module.exports = { registerHubRoutes, defaultOpeners, withHubFlag, gameUserOf };

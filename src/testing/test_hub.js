@@ -8,7 +8,12 @@ const BetterSqlite = require("better-sqlite3");
 const { HubOverviewService } = require("../services/HubOverviewService");
 const { AccountService } = require("../services/AccountService");
 const { registerAccountRoutes } = require("../BotAPI/routes/accountRoutes");
-const { registerHubRoutes, withHubFlag, gameUserOf } = require("../BotAPI/routes/hubRoutes");
+const {
+	registerHubRoutes,
+	defaultOpeners,
+	withHubFlag,
+	gameUserOf
+} = require("../BotAPI/routes/hubRoutes");
 const MemoryService = require("../services/MemoryService");
 const WebManagement = require("../utils/WebManagement");
 const { HubGroupsService } = require("../services/HubGroupsService");
@@ -476,12 +481,173 @@ async function testGroups() {
 	console.log("OK: Meus grupos lista o que a pessoa abriu e revalida o admin");
 }
 
+async function testWaifuletesOpener() {
+	// Regressão feedback #139: abrir pelo Hub não pode passar o @ do Hub como
+	// userName (rebaixava o apelido global no Waifuletes). Com global, vai o
+	// global; sem global (ou erro na leitura), userName fica undefined.
+	const wcPath = require.resolve("../functions/WaifuCommands");
+	const original = require.cache[wcPath];
+	const seen = [];
+	require.cache[wcPath] = {
+		id: wcPath,
+		filename: wcPath,
+		loaded: true,
+		exports: {
+			createWebPanelSession: async (userId, opts) => {
+				seen.push([userId, opts]);
+				return { url: "https://w.example/user/x?token=t" };
+			}
+		}
+	};
+	try {
+		const withNick = defaultOpeners({ resolveGlobalNick: async () => "Zé Pilantra" });
+		assert.strictEqual(await withNick.waifuletes(WA), "https://w.example/user/x?token=t");
+		assert.deepStrictEqual(seen[0], [WA, { userName: "Zé Pilantra" }]);
+
+		const noNick = defaultOpeners({ resolveGlobalNick: async () => null });
+		await noNick.waifuletes(WA, { username: "hubber" });
+		assert.strictEqual(seen[1][1].userName, undefined, "sem global, não envia nome");
+		assert.deepStrictEqual(Object.keys(seen[1][1]), ["userName"]);
+
+		const broken = defaultOpeners({
+			resolveGlobalNick: async () => {
+				throw new Error("db fora");
+			}
+		});
+		await broken.waifuletes(WA);
+		assert.strictEqual(seen[2][1].userName, undefined, "falha na leitura não vira @");
+	} finally {
+		if (original) require.cache[wcPath] = original;
+		else delete require.cache[wcPath];
+	}
+	console.log("OK: abrir Waifuletes pelo Hub usa o apelido global e omite nome sem ele");
+}
+
+async function testApelidoRoutes() {
+	const db = memoryDatabase();
+	const links = new Map();
+	const linkService = {
+		linkDirect: async (p, id, wa) => links.set(`${p}:${id}`, wa),
+		unlink: async (p, id) => links.delete(`${p}:${id}`),
+		getLinkedWhatsApp: (p, id) => links.get(`${p}:${id}`) || null,
+		getAllLinksForWhatsApp: () => ({ telegram: null, discord: null })
+	};
+	const service = new AccountService({ database: db, linkService });
+	const store = new Map();
+	const synced = [];
+	const nicks = {
+		getGlobalNick: async (userId) => store.get(userId) || null,
+		saveGlobalNick: async (userId, nickname) => {
+			if (nickname) store.set(userId, nickname);
+			else store.delete(userId);
+			return true;
+		}
+	};
+	const app = express();
+	app.set("trust proxy", true);
+	app.use(express.json());
+	const pass = (req, res, next) => next();
+	const api = {
+		app,
+		strictLimiter: pass,
+		generalLimiter: pass,
+		logger: { error: () => {}, info: () => {}, warn: () => {} }
+	};
+	registerAccountRoutes(api, { service });
+	registerHubRoutes(api, {
+		service,
+		overview: { overview: async () => ({ unavailable: [] }) },
+		openers: {
+			banco: async () => "/ravenabank?token=tok",
+			waifuletes: async () => null,
+			jardim: async () => null
+		},
+		groups: { list: async () => [], open: async () => ({ error: "not_admin" }) },
+		nicks,
+		sync: async (userId, nickname) => synced.push([userId, nickname])
+	});
+	const server = await new Promise((resolve) => {
+		const s = app.listen(0, "127.0.0.1", () => resolve(s));
+	});
+	const base = `http://127.0.0.1:${server.address().port}`;
+	const post = (path, body, headers = {}) =>
+		fetch(`${base}${path}`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json", ...headers },
+			body: JSON.stringify(body)
+		});
+	try {
+		assert.strictEqual((await fetch(`${base}/api/hub/apelido`)).status, 401);
+		assert.strictEqual((await post("/api/hub/apelido", { apelido: "Zé Pilantra" })).status, 401);
+
+		const code = (await service.createCode("whatsapp", WA)).code;
+		const created = await post("/api/account/register", {
+			username: "hubber",
+			password: "senha-do-hub",
+			code
+		});
+		const cookie = created.headers.get("set-cookie").split(";")[0];
+
+		assert.deepStrictEqual(
+			await (await fetch(`${base}/api/hub/apelido`, { headers: { Cookie: cookie } })).json(),
+			{ apelido: null }
+		);
+		assert.strictEqual(
+			(await post("/api/hub/apelido", { apelido: "Z" }, { Cookie: cookie })).status,
+			400,
+			"menos de 2 caracteres"
+		);
+		assert.strictEqual(
+			(await post("/api/hub/apelido", { apelido: "x".repeat(21) }, { Cookie: cookie })).status,
+			400,
+			"mais de 20 caracteres"
+		);
+		assert.strictEqual(
+			(await post("/api/hub/apelido", { apelido: { objeto: true } }, { Cookie: cookie })).status,
+			400,
+			"tipo não-string não vira [object Object]"
+		);
+		assert.strictEqual(
+			(
+				await post(
+					"/api/hub/apelido",
+					{ apelido: "Zé Pilantra" },
+					{
+						Cookie: cookie,
+						"Sec-Fetch-Site": "cross-site"
+					}
+				)
+			).status,
+			403,
+			"outro site não define apelido"
+		);
+
+		const saved = await post(
+			"/api/hub/apelido",
+			{ apelido: "  Zé Pilantra  " },
+			{ Cookie: cookie }
+		);
+		assert.strictEqual(saved.status, 200);
+		assert.deepStrictEqual(await saved.json(), { apelido: "Zé Pilantra" });
+		assert.deepStrictEqual(
+			await (await fetch(`${base}/api/hub/apelido`, { headers: { Cookie: cookie } })).json(),
+			{ apelido: "Zé Pilantra" }
+		);
+		assert.deepStrictEqual(synced, [[WA, "Zé Pilantra"]], "salvar no Hub sincroniza o Waifuletes");
+		console.log("OK: apelido do Hub lê, valida 2-20, salva e sincroniza");
+	} finally {
+		server.close();
+	}
+}
+
 async function main() {
 	await testOverview();
 	await testGroups();
 	testHelpers();
 	await testFacts();
 	await testRoutes();
+	await testWaifuletesOpener();
+	await testApelidoRoutes();
 	console.log("\nTodos os testes do hub passaram.");
 }
 
