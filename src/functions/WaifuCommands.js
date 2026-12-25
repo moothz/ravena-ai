@@ -6684,6 +6684,66 @@ async function verRanking(bot, message, args, group) {
 		}
 	}
 
+	// Cenário B0: Acumulado de Zinthos ganhos (!mu-rank zinthos semanal|fortuna)
+	// Usa /leaderboard/zinthos-earned (ganhos elegíveis), não o saldo atual de /leaderboard/users.
+	const earnedPeriod =
+		["semanal", "semana", "weekly"].includes(arg1) || ["semanal", "semana", "weekly"].includes(subcmd)
+			? "7d"
+			: ["fortuna", "fortunas", "historico", "histórico"].includes(arg1) ||
+				  ["fortuna", "fortunas", "historico", "histórico"].includes(subcmd)
+				? "all"
+				: null;
+	if (earnedPeriod) {
+		try {
+			const earnedLimit = Math.min(parseInt(args[2], 10) || 10, 50);
+			const { data } = await api.get("/leaderboard/zinthos-earned", {
+				params: { period: earnedPeriod, limit: earnedLimit },
+			});
+			const rawTopEarned = data.data?.topEarned || [];
+			const topEarned = rawTopEarned.filter((u) => !isTestRankingUser(u));
+
+			if (topEarned.length === 0) {
+				return new ReturnMessage({
+					chatId,
+					content:
+						earnedPeriod === "7d"
+							? "🏆 Nenhum ganho de Zinthos registrado ainda nesta semana."
+							: "🏆 Nenhum ganho de Zinthos registrado ainda no histórico.",
+				});
+			}
+
+			const lines = await Promise.all(
+				topEarned.map(async (u, idx) => {
+					const pos = medals[idx] || `${idx + 1}.`;
+					const displayName = await resolveDisplayName(currentGroup, u.id, u.name);
+					return `${pos} ${formatRankingPlayerName(displayName, u)} — 💜 *${u.totalEarned}* Zinthos ganhos\n${rankingHaremLinkLine(u)}`;
+				}),
+			);
+
+			telemetry.setAttrs({
+				"ravena.waifu.rank_scope": earnedPeriod === "7d" ? "zinthos_semanal" : "zinthos_fortuna",
+				"ravena.waifu.rank_all": false,
+				"ravena.waifu.rank_count": topEarned.length,
+			});
+
+			const header =
+				earnedPeriod === "7d"
+					? `💜 *Zinthos Ganhos na Semana* [${topEarned.length} jogadores]:`
+					: `💜 *Maiores Fortunas — Zinthos Ganhos no Histórico* [${topEarned.length} jogadores]:`;
+			let footer =
+				earnedPeriod === "7d"
+					? `\n💡 Para ver o histórico completo: \`!mu-rank zinthos fortuna\``
+					: `\n💡 Para ver a semana atual: \`!mu-rank zinthos semanal\``;
+			if (topEarned.some((u) => getRankingPublicHaremUrl(u))) {
+				footer += `\n🔗 Toque no link ao lado de um nome para abrir o harém público dele.`;
+			}
+
+			return buildRankingReturnMessages(chatId, header, lines, footer);
+		} catch (err) {
+			return handleApiError(err, chatId, "Erro ao consultar ranking de Zinthos ganhos.");
+		}
+	}
+
 	// Cenário B: Ranking detalhado de Zinthos
 	if (["zinthos", "z", "moeda", "saldo"].includes(subcmd)) {
 		try {
@@ -8689,7 +8749,7 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-diario\` (aliases: \`!mu-daily\`, \`!mu-dz\`, \`!mu-dk\` | reação 💜) — Coleta sua recompensa diária de Zinthos.\n`;
 	text += `• \`!mu-saldo\` (aliases: \`!mu-zinthos\`, \`!mu-z\`, \`!mu-k\`) — Consulta seu saldo atual de Zinthos.\n`;
 	text += `• \`!mu-perfil\` (aliases: \`!mu-p\`, \`!mu-eu\`) — Exibe seu perfil de jogador, estatísticas e favorita.\n`;
-	text += `• \`!mu-ranking [top]\` (aliases: \`!mu-top\`, \`!mu-rank\`) — Ranking dos jogadores mais ricos em Zinthos.\n`;
+	text += `• \`!mu-ranking [top]\` (aliases: \`!mu-top\`, \`!mu-rank\`) — Ranking dos jogadores mais ricos em Zinthos. Use \`!mu-rank zinthos semanal\` ou \`!mu-rank zinthos fortuna\` para o acumulado de ganhos.\n`;
 	text += `• \`!mu-topgrupo\` (aliases: \`!mu-rankgrupo\`, \`!mu-topg\`) — Ranking de jogadores e waifus exclusivo do grupo atual.\n`;
 	text += `• \`!mu-cooldowns\` (aliases: \`!mu-cd\`, \`!mu-tempo\`) — Consulta o tempo restante dos seus cooldowns.\n\n`;
 
@@ -12342,8 +12402,8 @@ const helper = {
 		},
 		{
 			cmd: "!mu-ranking",
-			desc: "Painel de líderes consolidado (Zinthos e Casamentos por raridade). Use 'all' para ver todos.",
-			usage: ["!mu-ranking", "!mu-rank zinthos all", "!mu-rank casamentos all"],
+			desc: "Painel de líderes consolidado (Zinthos e Casamentos por raridade). Use 'all' para ver todos; 'zinthos semanal'/'zinthos fortuna' para o acumulado de ganhos.",
+			usage: ["!mu-ranking", "!mu-rank zinthos all", "!mu-rank zinthos semanal", "!mu-rank zinthos fortuna", "!mu-rank casamentos all"],
 			category: "mudae"
 		},
 		{

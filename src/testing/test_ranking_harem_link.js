@@ -123,7 +123,26 @@ async function runTests() {
 
 	// ── verRanking com mock da API ──
 	const origGet = WaifuCommands.api.get;
-	WaifuCommands.api.get = async (url) => {
+	const earnedCalls = [];
+	let earnedEmpty = false;
+	WaifuCommands.api.get = async (url, options) => {
+		if (url.includes("/leaderboard/zinthos-earned")) {
+			earnedCalls.push({ url, params: options?.params });
+			if (earnedEmpty) {
+				return { data: { success: true, data: { topEarned: [] } } };
+			}
+			return {
+				data: {
+					success: true,
+					data: {
+						topEarned: [
+							{ ...PUBLIC_USER, totalEarned: 9876 },
+							{ ...PRIVATE_USER, totalEarned: 4321 },
+						],
+					},
+				},
+			};
+		}
 		if (url.includes("/leaderboard/users")) {
 			return {
 				data: {
@@ -181,6 +200,31 @@ async function runTests() {
 			"cenário C: dica de link no cabeçalho"
 		);
 		console.log("✓ Cenário C (consolidado): 🔗 público, 🔒 privado, dica de link");
+
+		// Cenário D — acumulado semanal (zinthos-earned period=7d)
+		const semRes = await WaifuCommands.verRanking(bot, rankMsg, ["zinthos", "semanal"], null);
+		const semContent = Array.isArray(semRes) ? semRes[0].content : semRes.content;
+		assert.deepStrictEqual(earnedCalls[0].params, { period: "7d", limit: 10 });
+		assert.ok(semContent.includes("Zinthos Ganhos na Semana"), "semanal: cabeçalho da semana");
+		assert.ok(semContent.includes("*9876* Zinthos ganhos"), "semanal: totalEarned acumulado, não saldo");
+		assert.ok(semContent.includes(`🔗 ${WEB}/user/pub-111`), "semanal: link do público presente");
+		assert.ok(semContent.includes("*Jogador Privado* 🔒"), "semanal: privado marcado com 🔒");
+		assert.ok(!semContent.includes(`${WEB}/user/pub-222`), "semanal: sem link para harém privado");
+		console.log("✓ Cenário D (zinthos semanal): period=7d, acumulado + link/🔒");
+
+		// Cenário E — Maiores Fortunas (zinthos-earned period=all)
+		const forRes = await WaifuCommands.verRanking(bot, rankMsg, ["zinthos", "fortuna"], null);
+		const forContent = Array.isArray(forRes) ? forRes[0].content : forRes.content;
+		assert.deepStrictEqual(earnedCalls[1].params, { period: "all", limit: 10 });
+		assert.ok(forContent.includes("Maiores Fortunas"), "fortuna: cabeçalho de Maiores Fortunas");
+		assert.ok(forContent.includes("*4321* Zinthos ganhos"), "fortuna: totalEarned acumulado");
+		console.log("✓ Cenário E (zinthos fortuna): period=all, acumulado");
+
+		// Cenário F — semanal vazio
+		earnedEmpty = true;
+		const emptyRes = await WaifuCommands.verRanking(bot, rankMsg, ["zinthos", "semanal"], null);
+		assert.ok(emptyRes.content.includes("Nenhum ganho de Zinthos registrado ainda nesta semana."), "semanal vazio: mensagem");
+		console.log("✓ Cenário F (semanal vazio): mensagem de vazio");
 	} finally {
 		WaifuCommands.api.get = origGet;
 	}
