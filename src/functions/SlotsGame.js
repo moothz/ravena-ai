@@ -1302,7 +1302,22 @@ async function slotsHelpCommand(bot, message, args, group) {
 	const ranges = getSlotsCurrencyRanges(rates);
 	const fmt = (n) => Number(n || 0).toLocaleString("pt-BR");
 
-	const helpMessage = `🎰 *TABELA DE PROBABILIDADES E PRÊMIOS — CAÇA-COISAS* 🎰
+	// Saldo do autor também na ajuda/info (fail-soft: sem ele a tabela segue).
+	let balanceHeader = "";
+	try {
+		const userData = await fetchSlotsCoinBalance(message.author);
+		const coins = userData.coins || 0;
+		balanceHeader = `🪙 *Suas moedinhas:* ${formatCoinsBalance(coins)}`;
+		if (coins < MAX_COINS) {
+			const nextRegen = getNextCoinRegenTime(userData);
+			balanceHeader += `\n⏳ *Próxima moedinha em:* ${formatTimeString(nextRegen.secondsUntilNextCoin)}`;
+		}
+		balanceHeader += "\n\n";
+	} catch (balanceErr) {
+		logger.debug(`[slotsHelpCommand] Saldo não exibido na ajuda: ${balanceErr.message}`);
+	}
+
+	const helpMessage = `${balanceHeader}🎰 *TABELA DE PROBABILIDADES E PRÊMIOS — CAÇA-COISAS* 🎰
 
 🎯 *Probabilidades por Giro:*
 • 🏆 *Jackpot (3 símbolos iguais):* 1% (1 em 100 giros)
@@ -1338,7 +1353,8 @@ async function slotsHelpCommand(bot, message, args, group) {
 • 🎰 *Giros por comando:* até ${MAX_ROLLS_PER_COMMAND} (\`!slots <quantidade>\` ou \`!slots tudo\`). Só os giros que premiaram são listados; o restante vira "E mais N...".
 • ⏳ *Recarga passiva:* 1 moedinha a cada 1 minuto e 30 segundos (acumula até ${MAX_COINS} passivas).
 • 🥈 *Vitória Parcial (2 símbolos):* Concede de 5% a 10% (aleatório) de moedas, iscas, Runas, Zinthos ou Petalitas (arredondado para baixo, mín. 1). Se cair lixo, entrega 1. Itens, buffs e tickets não entram na vitória parcial.
-• 📜 Para consultar seu histórico de prêmios pessoais: \`!slots-historico\` ou \`!slots-premios historico\``;
+• 📜 Para consultar seu histórico de prêmios pessoais: \`!slots-historico\` ou \`!slots-premios historico\`
+• 🪙 Para ver suas moedinhas sem girar: \`!slots-coin\` ou \`!slots-c\``;
 
 	return new ReturnMessage({
 		chatId,
@@ -1390,6 +1406,51 @@ async function getUserCoins(userId) {
 	userData = regenerateCoins(userData);
 	await saveUserData(userData);
 	return userData.coins || 0;
+}
+
+/**
+ * Saldo efetivo de moedinhas pós-regen (mesmo caminho de getUserCoins),
+ * persistindo a regen calculada. Retorna os dados do usuário.
+ */
+async function fetchSlotsCoinBalance(userId) {
+	let userData = await getUserData(userId);
+	userData = regenerateCoins(userData);
+	await saveUserData(userData);
+	return userData;
+}
+
+/**
+ * Consulta avulsa de moedinhas: saldo pós-regen, próxima moedinha
+ * (só abaixo do teto passivo) e totais de giros/vitórias, sem gastar giro.
+ */
+async function slotsCoinsCommand(bot, message, args, group) {
+	try {
+		const chatId = message.group ?? message.author;
+		const userData = await fetchSlotsCoinBalance(message.author);
+		const coins = userData.coins || 0;
+
+		telemetry.setAttrs({
+			"ravena.slots.coins": coins,
+			"ravena.slots.total_plays": userData.total_plays || 0,
+			"ravena.slots.total_wins": userData.total_wins || 0,
+			"ravena.slots.below_passive_cap": coins < MAX_COINS ? 1 : 0
+		});
+
+		let msg = `🎰 *CAÇA-COISAS — Suas Moedinhas* 🎰\n\n🪙 *Moedinhas:* ${formatCoinsBalance(coins)}\n`;
+		if (coins < MAX_COINS) {
+			const nextRegen = getNextCoinRegenTime(userData);
+			msg += `⏳ *Próxima moedinha em:* ${formatTimeString(nextRegen.secondsUntilNextCoin)}\n`;
+		}
+		msg += `🎲 *Giros:* ${userData.total_plays || 0}  •  🏆 *Vitórias:* ${userData.total_wins || 0}\n\n> Para girar: \`!slots\` • Prêmios: \`!slots-premios\``;
+
+		return new ReturnMessage({ chatId, content: msg });
+	} catch (error) {
+		logger.error("Erro ao mostrar moedinhas do slots:", error);
+		return new ReturnMessage({
+			chatId: message.group ?? message.author,
+			content: "❌ Falha ao consultar suas moedinhas. Tenta de novo em instantes!"
+		});
+	}
 }
 
 /**
@@ -1497,11 +1558,22 @@ const commands = [
 	}),
 	new Command({
 		name: "slots-premios",
+		aliases: ["slots-info"],
 		description: "Mostra tabela de prêmios e probabilidades do caça-coisas",
 		category: "jogos",
 		cooldown: 20,
 		reactions: { after: "🏆", error: "❌" },
 		method: slotsHelpCommand
+	}),
+	new Command({
+		name: "slots-coin",
+		aliases: ["slots-c", "slots-coins", "slots-moedas"],
+		hiddenAliases: ["slots-moedas"],
+		description: "Mostra quantas moedinhas de slots você tem",
+		category: "jogos",
+		cooldown: 20,
+		reactions: { after: "🪙", error: "❌" },
+		method: slotsCoinsCommand
 	}),
 	new Command({
 		name: "slots-historico",
@@ -1536,7 +1608,13 @@ const helper = {
 		{
 			cmd: "!slots-premios",
 			desc: "Mostra a tabela de probabilidades, prêmios e regras do caça-coisas",
-			usage: ["!slots-premios"],
+			usage: ["!slots-premios", "!slots-info"],
+			category: "jogos"
+		},
+		{
+			cmd: "!slots-coin",
+			desc: "Mostra quantas moedinhas de slots você tem, sem girar",
+			usage: ["!slots-coin", "!slots-c", "!slots-coins"],
 			category: "jogos"
 		},
 		{

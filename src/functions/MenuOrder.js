@@ -134,6 +134,7 @@ const COMMAND_ORDER = [
 	"xereca-reset",
 	"slots",
 	"slots-premios",
+	"slots-coin",
 	"bicho",
 	"bicho-info",
 	"bicho-tabela",
