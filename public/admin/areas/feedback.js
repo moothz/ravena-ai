@@ -897,7 +897,14 @@ export default {
 		}
 
 		const items = Array.isArray(data?.items) ? data.items : [];
-		const counts = data?.counts || { total: 0, aberta: 0, em_analise: 0, atendida: 0, recusada: 0, cancelada: 0 };
+		const counts = data?.counts || {
+			total: 0,
+			aberta: 0,
+			em_analise: 0,
+			atendida: 0,
+			recusada: 0,
+			cancelada: 0
+		};
 		const implementarDisponivel = Boolean(data?.implementarDisponivel);
 
 		// Se está editando um item específico (#/feedback/<id>)
