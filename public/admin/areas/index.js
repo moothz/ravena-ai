@@ -4,7 +4,7 @@
  * group: "Operação" | "Jogos" | "Pessoas" (null + nav: false = fora do menu, como "mais").
  */
 
-import geral from "./geral.js";
+import geral from "./geral.js?v=20261225-em-analise";
 import instancias from "./instancias.js";
 import textos from "./textos.js";
 import provedores from "./provedores.js";
