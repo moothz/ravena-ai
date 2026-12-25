@@ -1082,7 +1082,7 @@ class TelegramNotificationService {
 				return false;
 			}
 
-			if (row.status !== "aberta") {
+			if (!["aberta", "em_analise"].includes(row.status)) {
 				await this.answerCallbackQuery(queryId, {
 					text: `ℹ️ Este feedback já está como '${row.status}'.`,
 					show_alert: true

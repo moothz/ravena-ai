@@ -7,7 +7,7 @@
  * - !duvida <mensagem>: tira uma dúvida sobre o grupo ou o bot (mínimo 15
  *   caracteres). Alias escondido: !dúvida.
  * - !sugestoes: lista os feedbacks (bugs, sugestões e dúvidas) que o usuário
- *   enviou, com o status de cada um (em análise / atendida / recusada) e o
+ *   enviou, com o status de cada um (aguardando / em análise / atendida / recusada) e o
  *   link do PR quando houver.
  *
  * Todo feedback é gravado no SQLite dedicado (FeedbackStore — feedback.db) e
@@ -646,7 +646,8 @@ function statusLabel(row) {
 	if (row.status === "atendida") return "✅ Atendida";
 	if (row.status === "recusada") return "❌ Recusada";
 	if (row.status === "cancelada") return "🚫 Cancelada";
-	return "⏳ Em análise";
+	if (row.status === "em_analise") return "⏳ Em análise";
+	return "🕐 Aguardando";
 }
 
 /**

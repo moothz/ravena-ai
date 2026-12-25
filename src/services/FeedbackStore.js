@@ -107,6 +107,7 @@ const SCHEMA = `
 
 const STATUS = {
 	ABERTA: "aberta",
+	EM_ANALISE: "em_analise",
 	ATENDIDA: "atendida",
 	RECUSADA: "recusada",
 	CANCELADA: "cancelada"
@@ -524,7 +525,7 @@ class FeedbackStore {
 	/**
 	 * Lista feedbacks para o painel /admin com filtros opcionais e contadores por status.
 	 * @param {Object} [opts]
-	 * @param {string} [opts.status] aberta | atendida | recusada
+	 * @param {string} [opts.status] aberta | em_analise | atendida | recusada | cancelada
 	 * @param {string} [opts.tipo] bug | sugestao | duvida
 	 * @param {string} [opts.search] busca livre em texto, autor, grupo, comentário, PR ou #id
 	 * @param {number} [opts.limit]
@@ -575,7 +576,7 @@ class FeedbackStore {
 					[]
 				)
 			]);
-			const counts = { total: 0, aberta: 0, atendida: 0, recusada: 0, cancelada: 0 };
+			const counts = { total: 0, aberta: 0, em_analise: 0, atendida: 0, recusada: 0, cancelada: 0 };
 			for (const row of countRows || []) {
 				const n = Number(row.n) || 0;
 				counts.total += n;
@@ -586,7 +587,7 @@ class FeedbackStore {
 			this.logger.error(`[listAll] Erro ao listar feedbacks: ${err.message}`);
 			return {
 				items: [],
-				counts: { total: 0, aberta: 0, atendida: 0, recusada: 0, cancelada: 0 }
+				counts: { total: 0, aberta: 0, em_analise: 0, atendida: 0, recusada: 0, cancelada: 0 }
 			};
 		}
 	}
@@ -678,9 +679,13 @@ class FeedbackStore {
 		if (patch.status && Object.values(STATUS).includes(patch.status)) {
 			sets.push("status = ?");
 			params.push(patch.status);
-			if (patch.status === STATUS.ABERTA) {
+			if (patch.status === STATUS.ABERTA || patch.status === STATUS.EM_ANALISE) {
 				sets.push("resolvida_por = NULL", "resolvida_em = NULL");
-			} else if (current.status === STATUS.ABERTA || !current.resolvida_em) {
+			} else if (
+				current.status === STATUS.ABERTA ||
+				current.status === STATUS.EM_ANALISE ||
+				!current.resolvida_em
+			) {
 				sets.push("resolvida_por = ?", "resolvida_em = ?");
 				params.push(patch.resolvidaPor || "admin", now);
 			}

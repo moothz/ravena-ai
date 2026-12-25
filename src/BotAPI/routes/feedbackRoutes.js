@@ -212,7 +212,11 @@ function registerFeedbackRoutes(api, opts = {}) {
 
 			const updated = await store.updateAdmin(id, patch);
 			let notified = false;
-			if (body.notifyUser === true && updated && updated.status !== "aberta") {
+			if (
+				body.notifyUser === true &&
+				updated &&
+				!["aberta", "em_analise"].includes(updated.status)
+			) {
 				const tg = TelegramNotificationService.getInstance();
 				const override =
 					typeof body.mensagem === "string" && body.mensagem.trim() ? body.mensagem : null;
@@ -243,16 +247,15 @@ function registerFeedbackRoutes(api, opts = {}) {
 				if (!row) {
 					return res.status(404).json({ status: "error", message: "Registro não encontrado." });
 				}
-				const notificavel = row.status !== "aberta" && Boolean(row.user_jid);
+				const notificavel = !["aberta", "em_analise"].includes(row.status) && Boolean(row.user_jid);
 				return res.json({
 					status: "ok",
 					notificavel,
-					motivo:
-						row.status === "aberta"
-							? "Status ainda 'aberta' — mude para atendida/recusada/cancelada para notificar."
-							: !row.user_jid
-								? "Registro sem user_jid — não há para onde enviar."
-								: null,
+					motivo: ["aberta", "em_analise"].includes(row.status)
+						? "Status aguardando/em análise — mude para atendida/recusada/cancelada para notificar."
+						: !row.user_jid
+							? "Registro sem user_jid — não há para onde enviar."
+							: null,
 					mensagem: notificavel ? buildNotificationText(row) : null,
 					destino: notificationDestino(row)
 				});
@@ -281,11 +284,11 @@ function registerFeedbackRoutes(api, opts = {}) {
 			if (!row) {
 				return res.status(404).json({ status: "error", message: "Registro não encontrado." });
 			}
-			if (row.status === "aberta") {
+			if (["aberta", "em_analise"].includes(row.status)) {
 				return res.status(409).json({
 					status: "error",
 					message:
-						"Status ainda 'aberta' — mude para atendida/recusada/cancelada antes de notificar."
+						"Status aguardando/em análise — mude para atendida/recusada/cancelada antes de notificar."
 				});
 			}
 			if (!row.user_jid) {
@@ -342,10 +345,10 @@ function registerFeedbackRoutes(api, opts = {}) {
 			if (!row) {
 				return res.status(404).json({ status: "error", message: "Registro não encontrado." });
 			}
-			if (row.status !== "aberta") {
+			if (!["aberta", "em_analise"].includes(row.status)) {
 				return res.status(409).json({
 					status: "error",
-					message: "Somente feedbacks abertos podem ser implementados."
+					message: "Somente feedbacks aguardando ou em análise podem ser implementados."
 				});
 			}
 			const svc = getImplementService();

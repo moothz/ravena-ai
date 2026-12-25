@@ -187,6 +187,16 @@ function stateTiles(p, extra) {
 			attention: econ.state === "down" || econ.state === "attention",
 			href: "#/carga",
 			error: p.econError && p.econError.status !== 404 ? p.econError : null
+		},
+		{
+			label: "Sugestões",
+			value: extra.feedback ? fmt(extra.feedback.counts?.aberta || 0) : "—",
+			detail: extra.feedback
+				? plural(extra.feedback.counts?.em_analise || 0, "em análise", "em análise")
+				: null,
+			attention: Boolean(extra.feedback && (extra.feedback.counts?.aberta || 0) > 0),
+			href: "#/feedback",
+			error: extra.feedbackError
 		}
 	]);
 }
@@ -222,7 +232,8 @@ async function draw(root, { fresh = false } = {}) {
 		loadPulse({ fresh }),
 		settle({
 			bank: api("/api/games/bank/admin/config", { fresh }),
-			analytics: api("/analytics?period=today", { fresh })
+			analytics: api("/analytics?period=today", { fresh }),
+			feedback: api("/api/admin/feedback?limit=1", { fresh })
 		})
 	]);
 	const daily =

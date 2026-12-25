@@ -459,7 +459,7 @@ Estes comandos e utilitários são carregados dinamicamente e podem ser usados p
 - **`!duvida`**: Tira uma dúvida sobre o grupo ou o bot — a equipe responde (mínimo 15 caracteres). Aceita imagem ou vídeo na legenda ou respondendo a uma mídia
   - *Categoria:* geral
   - *Uso/Exemplos:* `!duvida por que o !pesca demorou tanto pra responder hoje?`
-- **`!sugestoes`**: Lista os feedbacks (sugestões, bugs e dúvidas) que o usuário enviou, com status (em análise / atendida / recusada / cancelada) e link do PR quando houver
+- **`!sugestoes`**: Lista os feedbacks (sugestões, bugs e dúvidas) que o usuário enviou, com status (aguardando / em análise / atendida / recusada / cancelada) e link do PR quando houver
   - *Categoria:* geral
   - *Uso/Exemplos:* `!sugestoes`
 
