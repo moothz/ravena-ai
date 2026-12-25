@@ -897,7 +897,7 @@ export default {
 		}
 
 		const items = Array.isArray(data?.items) ? data.items : [];
-		const counts = data?.counts || { total: 0, aberta: 0, em_analise: 0, atendida: 0, recusada: 0 };
+		const counts = data?.counts || { total: 0, aberta: 0, em_analise: 0, atendida: 0, recusada: 0, cancelada: 0 };
 		const implementarDisponivel = Boolean(data?.implementarDisponivel);
 
 		// Se está editando um item específico (#/feedback/<id>)
@@ -929,9 +929,9 @@ export default {
 
 		// Barra de filtros
 		const statusButtons = [
-			{ val: "", label: `Todas (${counts.total})` },
-			{ val: "aberta", label: `🕐 Aguardando (${counts.aberta})` },
-			{ val: "em_analise", label: `⏳ Em análise (${counts.em_analise})` },
+			{ val: "", label: `Todos (${counts.total})` },
+			{ val: "aberta", label: `🕐 Abertas (${counts.aberta})` },
+			{ val: "em_analise", label: `⏳ Análise (${counts.em_analise})` },
 			{ val: "atendida", label: `✅ Atendidas (${counts.atendida})` },
 			{ val: "recusada", label: `❌ Recusadas (${counts.recusada})` },
 			{ val: "cancelada", label: `🚫 Canceladas (${counts.cancelada})` }
