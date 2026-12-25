@@ -23,7 +23,8 @@ import {
 } from "../core.js";
 
 const STATUS_META = {
-	aberta: { label: "Em análise", tone: "warn", icon: "⏳" },
+	aberta: { label: "Aguardando", tone: "warn", icon: "🕐" },
+	em_analise: { label: "Em análise", tone: "warn", icon: "⏳" },
 	atendida: { label: "Atendida", tone: "ok", icon: "✅" },
 	recusada: { label: "Recusada", tone: "bad", icon: "❌" },
 	cancelada: { label: "Cancelada", tone: "muted", icon: "🚫" }
@@ -341,6 +342,103 @@ function abrirModalImplementar({ item, onConfirm }) {
 	ta.focus();
 }
 
+/**
+ * Corpo do PUT "Analisar": status em_analise + texto livre no campo
+ * Comentário. Pura e exportada para teste em Node.
+ * @param {string} comentario texto digitado no popup
+ */
+export function montarPayloadAnalisar(comentario) {
+	return { status: "em_analise", comentario: String(comentario || "").trim() };
+}
+
+/**
+ * Popup "Analisar": texto livre gravado no campo Comentário, com o status
+ * virando "em análise" (o usuário passa a ver "Em análise" no !sugestoes/hub
+ * em vez de "Aguardando"). Pré-preenchido com o comentário atual.
+ */
+function abrirModalAnalisar({ item, onConfirm }) {
+	const ta = h("textarea", {
+		rows: 6,
+		placeholder:
+			"Ex.: Estou olhando isso com calma — sugestão grande, vou pensar no melhor formato.",
+		style:
+			"width: 100%; box-sizing: border-box; font-family: inherit; font-size: var(--text-sm); line-height: 1.5; color: var(--fg); background: var(--work, rgba(127,127,127,.08)); border: 1px solid var(--control-border); border-radius: 8px; padding: 10px 12px;"
+	});
+	ta.value = item.comentario || "";
+	const errBox = h("p", {
+		role: "alert",
+		style: "margin: 0; color: var(--bad, #dc2626); font-size: .85em;"
+	});
+	const confirmBtn = h("button", {
+		type: "button",
+		class: "btn btn-primary",
+		text: "Marcar em análise"
+	});
+	const closeBtn = h("button", { type: "button", class: "btn btn-quiet", text: "Cancelar" });
+
+	const overlay = h(
+		"div",
+		{
+			style:
+				"position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 24px;"
+		},
+		h(
+			"div",
+			{
+				style:
+					"background: var(--card, #17171f); border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: 12px; width: 100%; max-width: 760px; max-height: 88vh; overflow: auto; padding: 18px 20px; display: grid; gap: 12px;"
+			},
+			h(
+				"div",
+				{ style: "display: grid; gap: 4px;" },
+				h("strong", { text: `Analisar feedback #${item.id}` }),
+				h("span", {
+					class: "faint",
+					style: "font-size: .85em;",
+					text: 'O status vira "Em análise" e o texto fica no campo Comentário — o usuário vê os dois no !sugestoes/hub.'
+				})
+			),
+			h(
+				"label",
+				{ class: "fld", style: "display: grid; gap: 6px;" },
+				h("span", { class: "fld-label", text: "Comentário (o usuário vê)" }),
+				ta
+			),
+			errBox,
+			h(
+				"div",
+				{ style: "display: flex; gap: 8px; justify-content: flex-end;" },
+				closeBtn,
+				confirmBtn
+			)
+		)
+	);
+
+	const fechar = () => overlay.remove();
+	closeBtn.addEventListener("click", fechar);
+	overlay.addEventListener("click", (ev) => {
+		if (ev.target === overlay) fechar();
+	});
+	confirmBtn.addEventListener("click", async () => {
+		if (!ta.value.trim()) {
+			errBox.textContent = "Escreva um comentário antes de marcar em análise.";
+			ta.focus();
+			return;
+		}
+		confirmBtn.disabled = true;
+		errBox.textContent = "";
+		try {
+			await onConfirm(montarPayloadAnalisar(ta.value));
+			fechar();
+		} catch (err) {
+			errBox.textContent = err?.message || "Erro ao marcar em análise.";
+			confirmBtn.disabled = false;
+		}
+	});
+	document.body.appendChild(overlay);
+	ta.focus();
+}
+
 function buildEditor(item, { onSaved, onCancel }) {
 	const tipoField = field({
 		label: "Tipo",
@@ -358,7 +456,8 @@ function buildEditor(item, { onSaved, onCancel }) {
 		type: "select",
 		name: "status",
 		options: [
-			{ value: "aberta", label: "⏳ Em análise (aberta)" },
+			{ value: "aberta", label: "🕐 Aguardando (aberta)" },
+			{ value: "em_analise", label: "⏳ Em análise" },
 			{ value: "atendida", label: "✅ Atendida" },
 			{ value: "recusada", label: "❌ Recusada" },
 			{ value: "cancelada", label: "🚫 Cancelada (pelo usuário)" }
@@ -591,7 +690,23 @@ function buildRow(item, { onRefresh, implementarDisponivel = false }) {
 			href: buildHash("feedback", [String(item.id)]),
 			text: "Editar"
 		}),
-		implementarDisponivel && item.status === "aberta"
+		item.status === "aberta" || item.status === "em_analise"
+			? h("button", {
+					type: "button",
+					class: "btn btn-primary",
+					text: "🔍 Analisar",
+					onclick: () =>
+						abrirModalAnalisar({
+							item,
+							onConfirm: async (payload) => {
+								await send("PUT", `/api/admin/feedback/${item.id}`, payload);
+								toast(`#${item.id} marcado como em análise.`);
+								onRefresh();
+							}
+						})
+				})
+			: null,
+		implementarDisponivel && (item.status === "aberta" || item.status === "em_analise")
 			? h("button", {
 					type: "button",
 					class: "btn btn-primary",
@@ -623,7 +738,7 @@ function buildRow(item, { onRefresh, implementarDisponivel = false }) {
 					onclick: () => quickStatus("recusada")
 				})
 			: null,
-		item.status !== "aberta"
+		item.status !== "aberta" && item.status !== "em_analise"
 			? h("button", {
 					type: "button",
 					class: "btn btn-quiet",
@@ -631,7 +746,15 @@ function buildRow(item, { onRefresh, implementarDisponivel = false }) {
 					onclick: () => quickStatus("aberta")
 				})
 			: null,
-		implementarDisponivel && item.status === "aberta"
+		item.status === "em_analise"
+			? h("button", {
+					type: "button",
+					class: "btn btn-quiet",
+					text: "🕐 Voltar p/ aguardando",
+					onclick: () => quickStatus("aberta")
+				})
+			: null,
+		implementarDisponivel && (item.status === "aberta" || item.status === "em_analise")
 			? h("button", {
 					type: "button",
 					class: "btn btn-quiet",
@@ -774,7 +897,14 @@ export default {
 		}
 
 		const items = Array.isArray(data?.items) ? data.items : [];
-		const counts = data?.counts || { total: 0, aberta: 0, atendida: 0, recusada: 0 };
+		const counts = data?.counts || {
+			total: 0,
+			aberta: 0,
+			em_analise: 0,
+			atendida: 0,
+			recusada: 0,
+			cancelada: 0
+		};
 		const implementarDisponivel = Boolean(data?.implementarDisponivel);
 
 		// Se está editando um item específico (#/feedback/<id>)
@@ -806,8 +936,9 @@ export default {
 
 		// Barra de filtros
 		const statusButtons = [
-			{ val: "", label: `Todas (${counts.total})` },
-			{ val: "aberta", label: `⏳ Abertas (${counts.aberta})` },
+			{ val: "", label: `Todos (${counts.total})` },
+			{ val: "aberta", label: `🕐 Abertas (${counts.aberta})` },
+			{ val: "em_analise", label: `⏳ Análise (${counts.em_analise})` },
 			{ val: "atendida", label: `✅ Atendidas (${counts.atendida})` },
 			{ val: "recusada", label: `❌ Recusadas (${counts.recusada})` },
 			{ val: "cancelada", label: `🚫 Canceladas (${counts.cancelada})` }

@@ -384,7 +384,7 @@ async function runTests() {
 	const previewAbertaBody = await previewAberta.json();
 	assert.strictEqual(previewAberta.status, 200, "Preview responde 200");
 	assert.strictEqual(previewAbertaBody.notificavel, false, "Status aberta → não notificável");
-	assert.match(previewAbertaBody.motivo, /aberta/i, "Motivo cita o status aberta");
+	assert.match(previewAbertaBody.motivo, /aguardando/i, "Motivo cita o status aguardando");
 	assert.strictEqual(previewAbertaBody.mensagem, null, "Sem mensagem quando não notificável");
 
 	await store.updateAdmin(rowNtf.id, {

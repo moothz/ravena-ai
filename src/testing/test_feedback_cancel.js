@@ -247,7 +247,8 @@ async function runTests() {
 	console.log("▶️ Teste 4: statusLabel e buildResolutionUserText cobrem cancelada");
 	const { statusLabel, buildResolutionUserText } = require("../functions/FeedbackCommands");
 	assert.strictEqual(statusLabel({ status: "cancelada" }), "🚫 Cancelada");
-	assert.strictEqual(statusLabel({ status: "aberta" }), "⏳ Em análise");
+	assert.strictEqual(statusLabel({ status: "aberta" }), "🕐 Aguardando");
+	assert.strictEqual(statusLabel({ status: "em_analise" }), "⏳ Em análise");
 	const textoCancelada = buildResolutionUserText({ ...criada, status: "cancelada" });
 	assert.match(textoCancelada, /<b>Sugestão #\d+ — Cancelada 🚫<\/b>/, "cabeçalho de cancelada");
 	assert.match(textoCancelada, /cancelado por você/, "wording de cancelamento pelo usuário");

@@ -245,7 +245,7 @@ async function runTests() {
 		.method(botFake, msgPv("!sugestoes"), [], null);
 	assert.match(resp.content, /Suas sugestões, bugs e dúvidas/, "Cabeçalho da listagem");
 	assert.match(resp.content, new RegExp(`#${idGrupo}`), "Lista o feedback enviado");
-	assert.match(resp.content, /Em análise/, "Status em análise");
+	assert.match(resp.content, /Aguardando/, "Status aguardando (ainda não analisada)");
 
 	// 10. !sugestoes vazio
 	console.log("▶️ Teste 10: !sugestoes sem feedbacks avisa");

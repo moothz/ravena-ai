@@ -1480,7 +1480,8 @@ function setupRavenas() {
 }
 
 const FEEDBACK_STATUS = {
-	aberta: { label: "Em análise", icon: "⏳" },
+	aberta: { label: "Aguardando", icon: "🕐" },
+	em_analise: { label: "Em análise", icon: "⏳" },
 	atendida: { label: "Atendida", icon: "✅" },
 	recusada: { label: "Recusada", icon: "❌" },
 	cancelada: { label: "Cancelada", icon: "🚫" }

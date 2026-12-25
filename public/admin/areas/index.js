@@ -4,7 +4,7 @@
  * group: "Operação" | "Jogos" | "Pessoas" (null + nav: false = fora do menu, como "mais").
  */
 
-import geral from "./geral.js";
+import geral from "./geral.js?v=20261225-em-analise";
 import instancias from "./instancias.js";
 import textos from "./textos.js";
 import provedores from "./provedores.js";
@@ -15,7 +15,7 @@ import carga from "./carga.js";
 import bicho from "./bicho.js";
 import pessoas from "./pessoas.js";
 import hub from "./hub.js";
-import feedback from "./feedback.js?v=20261221-implementar";
+import feedback from "./feedback.js?v=20261225-filtros";
 import ranking from "./ranking.js?v=20261220-ranking-colaboradores";
 import mais from "./mais.js";
 
