@@ -3355,6 +3355,21 @@ async function resolvePlayerRankingName(bot, userId, message, group) {
 }
 
 /**
+ * Linha de uma entrada do ranking de riqueza: exibe o patrimônio líquido
+ * (`netWorth` = caixa + inventário + plantios) quando a API o devolve,
+ * caindo para o saldo em caixa (`coins`) nas respostas antigas. Quando o
+ * líquido difere do caixa, o caixa vai em detalhe para deixar a origem
+ * do valor transparente.
+ */
+function formatWealthRankingLine(entry, idx, name) {
+	const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `${idx + 1}º.`;
+	const coins = Number(entry.coins || 0);
+	const netWorth = entry.netWorth != null ? Number(entry.netWorth) : coins;
+	const base = `${medal} *${name}* — 💰 *${netWorth.toLocaleString("pt-BR")} Ptl*`;
+	return netWorth !== coins ? `${base} (caixa: ${coins.toLocaleString("pt-BR")} Ptl)` : base;
+}
+
+/**
  * !faz-ranking: Exibe rankings de riqueza e de colheitas
  */
 async function handleFazRanking(bot, message, args = [], group = null) {
@@ -3399,11 +3414,9 @@ async function handleFazRanking(bot, message, args = [], group = null) {
 				)
 			);
 			topList.forEach((w, idx) => {
-				const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `${idx + 1}º.`;
-				const name = resolvedNames[idx];
-				text += `${medal} *${name}* — 💰 *${Number(w.coins || 0).toLocaleString("pt-BR")} Ptl*\n`;
+				text += `${formatWealthRankingLine(w, idx, resolvedNames[idx])}\n`;
 			});
-			text += `\n_Para ver o ranking de colheitas, digite \`!faz-ranking colheitas\`_`;
+			text += `\n_Patrimônio = caixa + inventário + plantios._\n_Para ver o ranking de colheitas, digite \`!faz-ranking colheitas\`_`;
 		}
 
 		return replyReturnMessage(chatId, text, message);
@@ -4099,6 +4112,7 @@ module.exports = {
 	buildFarmDailySummaryLine,
 	consumeFarmWaifuRoll,
 	getUserDisplayName,
+	formatWealthRankingLine,
 	resolvePlayerRankingName,
 	isTestUser,
 	isSuperAdminUser,
