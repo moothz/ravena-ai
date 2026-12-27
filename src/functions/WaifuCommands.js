@@ -6282,6 +6282,73 @@ async function alternarPrivacidadeColecao(bot, message, args) {
 }
 
 /**
+ * Alterna o bloqueio de uma coleção de waifus (!mu-col-bloqueada <pasta>)
+ * Bloqueada impede divórcio e anúncios dos personagens da pasta.
+ */
+async function alternarBloqueioColecao(bot, message, args) {
+	const chatId = message.group ?? message.author;
+	const userId = getUserId(message);
+	const query = (args || []).join(" ").trim();
+
+	if (!query) {
+		telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "missing_args" });
+		return new ReturnMessage({
+			chatId,
+			content:
+				"❌ Informe o nome ou número da coleção para alternar o bloqueio.\nExemplo: `!mu-col-bloqueada Isekai` ou `!mu-col-bloqueada 1`"
+		});
+	}
+
+	try {
+		const { data } = await api.get(`/user/${userId}/collections`);
+		const collections = data.data || [];
+
+		const idx = /^\d+$/.test(query) ? parseInt(query, 10) : NaN;
+		let target = null;
+		if (!isNaN(idx) && idx >= 1 && idx <= collections.length) {
+			target = collections[idx - 1];
+		} else {
+			const qLower = query.toLowerCase();
+			target =
+				collections.find((c) => c.id === query || c.name.toLowerCase() === qLower) ||
+				collections.find((c) => c.name.toLowerCase().includes(qLower));
+		}
+
+		if (!target) {
+			telemetry.setAttrs({
+				"app.outcome": "rejected",
+				"app.reject.reason": "collection_not_found"
+			});
+			return new ReturnMessage({
+				chatId,
+				content: `❌ Coleção "${query}" não encontrada.\nUse \`!mu-colecoes\` para listar suas pastas.`
+			});
+		}
+
+		const res = await api.patch(
+			`/user/${userId}/collections/${encodeURIComponent(target.id)}/lock`,
+			{}
+		);
+		const isNowLocked = Boolean(res.data?.data?.isLocked);
+		telemetry.setAttrs({ "ravena.waifu.collection.locked": isNowLocked });
+
+		if (isNowLocked) {
+			return new ReturnMessage({
+				chatId,
+				content: `🔒 *Coleção "${target.name}" agora está BLOQUEADA!*\n\nOs personagens desta pasta ficam protegidos contra divórcio e anúncios. Use \`!mu-col-bloqueada ${target.name}\` para desbloquear.`
+			});
+		} else {
+			return new ReturnMessage({
+				chatId,
+				content: `🔓 *Coleção "${target.name}" agora está DESBLOQUEADA!*\n\nOs personagens desta pasta voltam a poder ser divorciados e anunciados.`
+			});
+		}
+	} catch (err) {
+		return handleApiError(err, chatId, "Erro ao alternar bloqueio da coleção.");
+	}
+}
+
+/**
  * Reordena as coleções de waifus do jogador (!mu-col-ordem <pasta1> | <pasta2> | ...)
  */
 async function reordenarColecoes(bot, message, args) {
@@ -8756,6 +8823,7 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-col-add <pasta> | <personagem>\` — Move uma waifu do harém para a pasta.\n`;
 	text += `• \`!mu-col-rem <personagem>\` — Remove a waifu de sua pasta atual.\n`;
 	text += `• \`!mu-col-privada <pasta>\` (alias: \`!mu-col-priv\`) — Alterna a visibilidade privada de uma coleção.\n`;
+	text += `• \`!mu-col-bloqueada <pasta>\` — Alterna o bloqueio da coleção (protege os personagens contra divórcio e anúncios).\n`;
 	text += `• \`!mu-col-regra <pasta> | <serie1>, <serie2>\` (alias: \`!mu-col-regras\`) — Regra de série: quem casar com personagem da série entra automático na pasta. \`| limpar\` remove a regra.\n`;
 	text += `• \`!mu-col-ordem <pasta1> | <pasta2> | ...\` (alias: \`!mu-col-ordenar\`) — Define a ordem de exibição das coleções.\n\n`;
 
@@ -11369,6 +11437,17 @@ const commands = [
 		method: alternarPrivacidadeColecao
 	}),
 	new Command({
+		name: "mu-col-bloqueada",
+		cooldown: 20,
+		description: "Alterna o bloqueio de uma coleção de waifus (!mu-col-bloqueada <pasta>)",
+		category: "mudae",
+		group: "muwaifu-colecoes",
+		needsArgs: true,
+		reactions: { before: "🔒", after: "✅", error: "❌" },
+		reply: true,
+		method: alternarBloqueioColecao
+	}),
+	new Command({
 		name: "mu-col-ordem",
 		cooldown: 20,
 		description:
@@ -12385,6 +12464,12 @@ const helper = {
 			category: "mudae"
 		},
 		{
+			cmd: "!mu-col-bloqueada",
+			desc: "Alterna o bloqueio de uma coleção (pasta) do seu harém",
+			usage: ["!mu-col-bloqueada Isekai", "!mu-col-bloqueada 1"],
+			category: "mudae"
+		},
+		{
 			cmd: "!mu-col-ordem",
 			desc: "Define a ordem de exibição das suas coleções (pastas)",
 			usage: ["!mu-col-ordem Isekai | Shonen | Waifus", "!mu-col-ordem 3 | 1 | 2"],
@@ -12897,6 +12982,7 @@ module.exports = {
 	adicionarPersonagemColecao,
 	removerPersonagemColecao,
 	alternarPrivacidadeColecao,
+	alternarBloqueioColecao,
 	reordenarColecoes,
 	definirRegrasColecao,
 	extractFirstMention,
