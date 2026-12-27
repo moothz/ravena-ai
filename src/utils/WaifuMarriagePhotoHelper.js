@@ -36,6 +36,26 @@ database.getSQLiteDb(
 );
 
 /**
+ * Extrai a mídia (objeto com `data` base64) do retorno de
+ * `bonsaiModule.generateImage`. O retorno é um `ReturnMessage` único quando
+ * a legenda cabe em 1000 chars, ou um array `[mídia, texto]` quando a
+ * legenda (que inclui o prompt) estoura o teto — ver `imageReturnMessages`
+ * em `src/functions/BonsaiCommands.js`. Ler `result.content.data` direto no
+ * caso array devolve `undefined` e descarta a imagem gerada.
+ * @param {*} result - Retorno de `generateImage` (objeto, array ou nulo)
+ * @returns {Object|null} Objeto de mídia com `data`, ou `null` se não houver
+ */
+function extractBonsaiMedia(result) {
+	const items = Array.isArray(result) ? result : result ? [result] : [];
+	for (const item of items) {
+		if (item && item.content && typeof item.content === "object" && item.content.data) {
+			return item.content;
+		}
+	}
+	return null;
+}
+
+/**
  * Retorna o diretório base para salvar as fotos de casamento
  * @returns {string}
  */
@@ -396,6 +416,7 @@ async function generateAndSaveMarriageImage(
 
 		const maxAttempts = 3;
 		let bonsaiResult = null;
+		let bonsaiMedia = null;
 
 		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
 			try {
@@ -407,8 +428,9 @@ async function generateAndSaveMarriageImage(
 					true,
 					{ skipNSFW: true, isProgrammatic: true, width: 768, height: 768 }
 				);
+				bonsaiMedia = extractBonsaiMedia(bonsaiResult);
 
-				if (bonsaiResult && bonsaiResult.content && bonsaiResult.content.data) {
+				if (bonsaiMedia) {
 					logger.info(
 						`[generateAndSaveMarriageImage] Imagem gerada com sucesso via Bonsai na tentativa ${attempt}/${maxAttempts}`
 					);
@@ -431,7 +453,7 @@ async function generateAndSaveMarriageImage(
 			}
 		}
 
-		if (!bonsaiResult || !bonsaiResult.content || !bonsaiResult.content.data) {
+		if (!bonsaiMedia) {
 			logger.warn(
 				`Bonsai não retornou mídia válida para casamento de ${character.id} após ${maxAttempts} tentativas. Fallback para texto.`
 			);
@@ -439,7 +461,7 @@ async function generateAndSaveMarriageImage(
 		}
 
 		// 5. Aplicar borda marriage_border.png
-		const rawBuffer = Buffer.from(bonsaiResult.content.data, "base64");
+		const rawBuffer = Buffer.from(bonsaiMedia.data, "base64");
 		const framedBuffer = await module.exports.compositeMarriageBorder(rawBuffer);
 
 		// 6. Salvar imagem no diretório permanente e S3
@@ -657,6 +679,7 @@ async function revertMarriagePhoto(characterId) {
 }
 
 module.exports = {
+	extractBonsaiMedia,
 	getMarriagesDir,
 	ensureMarriagesDir,
 	getBorderPath,
