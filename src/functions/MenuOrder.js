@@ -108,6 +108,7 @@ const COMMAND_ORDER = [
 	"yt",
 	"sr",
 	"eventos",
+	"eventos-proximo",
 	"ragnavena",
 	"roletarussa",
 	"roletaranking",

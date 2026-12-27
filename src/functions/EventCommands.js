@@ -16,15 +16,35 @@ function formatShortDateBRT(tsMs) {
 	}).format(new Date(tsMs));
 }
 
-function formatNextEventFull(ev) {
+function formatCountdown(ms) {
+	if (!Number.isFinite(ms) || ms <= 0) return "agora";
+	const totalMinutes = Math.floor(ms / 60000);
+	const days = Math.floor(totalMinutes / 1440);
+	const hours = Math.floor((totalMinutes % 1440) / 60);
+	const minutes = totalMinutes % 60;
+	const parts = [];
+	if (days > 0) parts.push(`${days}d`);
+	if (days > 0 || hours > 0) parts.push(`${hours}h`);
+	parts.push(`${minutes}m`);
+	return parts.join(" ");
+}
+
+function formatScheduledEventFull(
+	ev,
+	{ heading, countdownLabel, countdownMs, showGrants = true } = {}
+) {
 	const lines = [
-		"📅 *PRÓXIMO EVENTO PROGRAMADO*",
+		heading,
 		`🏷️ *${ev.name}*`,
 		`🕒 *Início:* ${ev.startFormatted}`,
 		`⏳ *Duração:* ${ev.durationLabel} _(até ${ev.endFormatted})_`
 	];
 
-	if (Array.isArray(ev.grantsList) && ev.grantsList.length > 0) {
+	if (countdownLabel) {
+		lines.push(`⏳ *${countdownLabel}:* ${formatCountdown(countdownMs)}`);
+	}
+
+	if (showGrants && Array.isArray(ev.grantsList) && ev.grantsList.length > 0) {
 		lines.push("", "🎁 *Ganho ao iniciar (para todos):*");
 		for (const g of ev.grantsList) {
 			lines.push(
@@ -43,6 +63,46 @@ function formatNextEventFull(ev) {
 	}
 
 	return lines.join("\n");
+}
+
+function formatNextEventFull(ev, now = Date.now()) {
+	return formatScheduledEventFull(ev, {
+		heading: "📅 *PRÓXIMO EVENTO PROGRAMADO*",
+		countdownLabel: "Falta",
+		countdownMs: ev.startTime - now
+	});
+}
+
+function formatActiveEventFull(ev, now = Date.now()) {
+	return formatScheduledEventFull(ev, {
+		heading: "🔥 *EVENTO ATIVO AGORA*",
+		countdownLabel: "Termina em",
+		countdownMs: ev.endTime - now,
+		showGrants: false
+	});
+}
+
+async function loadScheduledEvents(now = Date.now()) {
+	try {
+		const allScheduled = await ScheduledEventService.getInstance().listEvents({}, now);
+		return Array.isArray(allScheduled) ? allScheduled : [];
+	} catch {
+		return [];
+	}
+}
+
+function byStartTime(a, b) {
+	return a.startTime - b.startTime;
+}
+
+function upcomingFrom(allScheduled, now) {
+	return (allScheduled || []).filter((ev) => ev.startTime > now).sort(byStartTime);
+}
+
+function activeFrom(allScheduled, now) {
+	return (allScheduled || [])
+		.filter((ev) => ev.startTime <= now && ev.endTime > now)
+		.sort(byStartTime);
 }
 
 function formatUpcomingList(events) {
@@ -66,17 +126,14 @@ async function eventosCommand(bot, message) {
 	const chatId = message.group ?? message.author;
 	const events = GameEventService.getActiveEvents() || [];
 
-	let upcomingEvents = [];
-	try {
-		const now = Date.now();
-		const allScheduled = await ScheduledEventService.getInstance().listEvents({}, now);
-		upcomingEvents = (allScheduled || []).filter((ev) => ev.startTime > now);
-	} catch {
-		upcomingEvents = [];
-	}
+	const now = Date.now();
+	const allScheduled = await loadScheduledEvents(now);
+	const upcomingEvents = upcomingFrom(allScheduled, now);
+	const activeScheduledEvents = activeFrom(allScheduled, now);
 
 	telemetry.setAttrs({
 		"ravena.eventos.active_count": events.length,
+		"ravena.eventos.scheduled_active_count": activeScheduledEvents.length,
 		"ravena.eventos.upcoming_count": upcomingEvents.length
 	});
 
@@ -159,8 +216,14 @@ async function eventosCommand(bot, message) {
 		}
 	}
 
+	if (activeScheduledEvents.length > 0) {
+		for (const ev of activeScheduledEvents) {
+			text = `${text.trim()}\n\n${formatActiveEventFull(ev, now)}`;
+		}
+	}
+
 	if (upcomingEvents.length > 0) {
-		text = `${text.trim()}\n\n${formatNextEventFull(upcomingEvents[0])}`;
+		text = `${text.trim()}\n\n${formatNextEventFull(upcomingEvents[0], now)}`;
 		if (upcomingEvents.length > 1) {
 			text += `\n\n${formatUpcomingList(upcomingEvents.slice(1))}`;
 		}
@@ -169,6 +232,34 @@ async function eventosCommand(bot, message) {
 	return new ReturnMessage({
 		chatId,
 		content: text.trim()
+	});
+}
+
+/**
+ * Exibe apenas o próximo evento programado, sem lista de demais eventos
+ * nem seções de eventos ativos.
+ */
+async function eventosProximoCommand(bot, message) {
+	const chatId = message.group ?? message.author;
+	const now = Date.now();
+	const allScheduled = await loadScheduledEvents(now);
+	const upcomingEvents = upcomingFrom(allScheduled, now);
+
+	telemetry.setAttrs({
+		"ravena.eventos_proximo.upcoming_count": upcomingEvents.length,
+		"ravena.eventos_proximo.has_next": upcomingEvents.length > 0
+	});
+
+	if (upcomingEvents.length === 0) {
+		return new ReturnMessage({
+			chatId,
+			content: "📭 Nenhum evento programado no momento. Fica de olho nos avisos do grupo!"
+		});
+	}
+
+	return new ReturnMessage({
+		chatId,
+		content: formatNextEventFull(upcomingEvents[0], now)
 	});
 }
 
@@ -181,6 +272,14 @@ const commands = [
 		category: "jogos",
 		usage: "!eventos",
 		method: eventosCommand
+	}),
+	new Command({
+		name: "eventos-proximo",
+		cooldown: 20,
+		description: "Mostra apenas as informações do próximo evento programado",
+		category: "jogos",
+		usage: "!eventos-proximo",
+		method: eventosProximoCommand
 	})
 ];
 
