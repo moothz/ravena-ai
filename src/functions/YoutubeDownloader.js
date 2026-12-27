@@ -9,6 +9,12 @@ const crypto = require("crypto");
 const Command = require("../models/Command");
 const ReturnMessage = require("../models/ReturnMessage");
 const { toMp3 } = require("../utils/Conversions");
+const ffmpeg = require("fluent-ffmpeg");
+const {
+	extractTrailingTimeRange,
+	formatTimeForSection,
+	resolveRangeAgainstDuration
+} = require("../utils/mediaTimeRange");
 const fs = require("fs").promises;
 const fsSync = require("fs");
 const storageService = require("../services/StorageService");
@@ -77,14 +83,23 @@ async function downloadWithRetry(
 	baseOptions,
 	type = "video",
 	downloader = videoCacheManager,
-	retryDelaysMs = YT_RETRY_DELAYS_MS
+	retryDelaysMs = YT_RETRY_DELAYS_MS,
+	isFallback = false
 ) {
+	// Recorte por intervalo não pode reutilizar nem sobrescrever o cache do
+	// arquivo completo (chaveado só pelo videoId): baixa direto, sem cache.
+	const ranged = Boolean(baseOptions.downloadSections);
 	// Só o client default: os fixos estão mortos pelo SABR-only/DRM.
 	// Erro recuperável (429, bot-wall, 403, formato) retenta o default com
 	// backoff crescente; índice local por download, sem estado global.
 	return telemetry.withSpan(
 		"youtube download",
-		{ attributes: { "ravena.youtube.download.type": type } },
+		{
+			attributes: {
+				"ravena.youtube.download.type": type,
+				"ravena.youtube.download.ranged": ranged
+			}
+		},
 		async (span) => {
 			let lastError;
 			for (let attempt = 0; attempt < YT_MAX_ATTEMPTS; attempt++) {
@@ -105,10 +120,25 @@ async function downloadWithRetry(
 					logger.info(
 						`[retry] Download com cliente '${clientName}' (tentativa ${attempt + 1}/${YT_MAX_ATTEMPTS})`
 					);
-					const output =
-						type === "audio"
-							? await downloader.downloadMusicWithCache(urlSafe, options)
-							: await downloader.downloadVideoWithCache(urlSafe, options);
+					let output;
+					if (ranged) {
+						const direct =
+							type === "audio"
+								? await downloader.downloadAudio(urlSafe, options)
+								: await downloader.downloadVideo(urlSafe, options);
+						output = {
+							lastDownloadLocation:
+								typeof direct === "string" && direct.trim()
+									? direct.trim().split("\n").pop()
+									: options.o,
+							fromCache: false
+						};
+					} else {
+						output =
+							type === "audio"
+								? await downloader.downloadMusicWithCache(urlSafe, options)
+								: await downloader.downloadVideoWithCache(urlSafe, options);
+					}
 					telemetry.setAttrs(
 						{
 							"ravena.youtube.download.attempts": attempt + 1,
@@ -141,6 +171,9 @@ async function downloadWithRetry(
 								await new Promise((resolve) => setTimeout(resolve, delayMs));
 							}
 						}
+					} else if (ranged && !isFallback) {
+						lastError = err;
+						break;
 					} else {
 						telemetry.setAttrs(
 							{
@@ -152,6 +185,18 @@ async function downloadWithRetry(
 						throw err;
 					}
 				}
+			}
+			if (ranged && !isFallback && lastError) {
+				const { downloadSections: _omit, ...plainOptions } = baseOptions;
+				const plain = await downloadWithRetry(
+					urlSafe,
+					plainOptions,
+					type,
+					downloader,
+					retryDelaysMs,
+					true
+				);
+				return { ...plain, fallbackFull: true };
 			}
 			telemetry.setAttrs(
 				{
@@ -431,7 +476,28 @@ async function processYoutubeReaction(bot, message, emoji) {
 	}
 }
 
-async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, callback) {
+// Fallback do recorte: quando --download-sections falha, baixa o arquivo
+// completo (sem cache) e corta com ffmpeg. Recodifica para precisão no corte.
+function cutMediaFile(inputPath, outputPath, resolved, kind) {
+	return new Promise((resolve, reject) => {
+		const cmd = ffmpeg(inputPath).setStartTime(resolved.start).setDuration(resolved.duration);
+		if (kind === "audio") {
+			cmd.audioCodec("libmp3lame").format("mp3").audioFrequency(44100).audioChannels(2).audioBitrate("128k");
+		} else {
+			cmd
+				.videoCodec("libx264")
+				.audioCodec("aac")
+				.format("mp4")
+				.outputOptions(["-movflags", "+faststart"]);
+		}
+		cmd
+			.on("end", () => resolve(outputPath))
+			.on("error", reject)
+			.save(outputPath);
+	});
+}
+
+async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, callback, range = null) {
 	try {
 		idVideo = idVideo.replace(/[^a-z0-9_-]/gi, "");
 		const urlSafe = `https://www.youtube.com/watch?v=${idVideo}`;
@@ -462,26 +528,37 @@ async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, cal
 						new Error(`Atualmente, só consigo baixar vídeos/músicas de até 60 minutos.`),
 						null
 					);
+				} else if (range && !resolveRangeAgainstDuration(range, videoInfo.duration)) {
+					callback(new Error("Esse intervalo está fora do vídeo. Tenta um início antes do fim do vídeo."), null);
 				} else {
 					const formatSelector = videoHD
 						? "(bv*[height>=1080][vcodec~='^(avc|h264)']+ba) / (bv*[height>=1080]+ba) / (bv*[height>=720][vcodec~='^(avc|h264)']+ba) / (bv*[height>=720]+ba) / (bv*+ba/b)"
 						: "(bv*[height>=720][vcodec~='^(avc|h264)']+ba) / (bv*[height>=720]+ba) / (bv*[vcodec~='^(avc|h264)']+ba) / (bv*+ba/b)";
 
+					const resolvedRange = range ? resolveRangeAgainstDuration(range, videoInfo.duration) : null;
 					downloadWithRetry(urlSafe, {
 						o: destinoVideo,
 						f: formatSelector,
 						remuxVideo: "mp4",
 						audioFormat: "aac",
 						ffmpegLocation: process.env.FFMPEG_PATH,
+						...(resolvedRange
+							? {
+									downloadSections: `*${formatTimeForSection(resolvedRange.start)}-${formatTimeForSection(resolvedRange.end)}`
+								}
+							: {}),
 						// Cookies via downloadWithRetry/cookiesOption() (info e mídia):
 						// sem cookie o IP toma bot-wall/429.
 						jsRuntimes: "node"
 					})
-						.then((output) => {
+						.then(async (output) => {
 							if (output.fromCache) {
 								logger.info(`[baixarVideoYoutube][${nomeVideoTemp}] Estava em cache!`);
 								destinoVideo = output.lastDownloadLocation;
-							} else {
+							} else if (output.fallbackFull && resolvedRange) {
+								const cutPath = path.join(process.env.DL_FOLDER, `${nomeVideoTemp}_cut.mp4`);
+								destinoVideo = await cutMediaFile(output.lastDownloadLocation || destinoVideo, cutPath, resolvedRange, "video");
+							} else if (!resolvedRange) {
 								logger.info(`[baixarVideoYoutube][${nomeVideoTemp}] Não tinha cache, setando...`);
 								videoCacheManager.setLastDownloadLocation(urlSafe, destinoVideo, "video");
 							}
@@ -518,7 +595,7 @@ async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, cal
 	}
 }
 
-async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
+async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback, range = null) {
 	const hash = crypto.randomBytes(2).toString("hex");
 	const nomeVideoTemp = `ytdlp-${hash}`;
 
@@ -548,6 +625,9 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 						null
 					);
 				}
+				if (range && !resolveRangeAgainstDuration(range, videoInfo.duration)) {
+					return callback(new Error("Esse intervalo está fora do vídeo. Tenta um início antes do fim do vídeo."), null);
+				}
 
 				const dlFolder = process.env.DL_FOLDER || path.join(__dirname, "..", "..", "downloads");
 				const outputDir = path.join(dlFolder, "audios");
@@ -556,12 +636,18 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 				const destinoMp3 = path.join(outputDir, outputFileName);
 
 				logger.info(`[baixarMusicaYoutube][${nomeVideoTemp}] Fazendo download do áudio...`);
+				const resolvedRange = range ? resolveRangeAgainstDuration(range, videoInfo.duration) : null;
 				const downloadOptions = {
 					o: destinoMp3,
 					f: "ba",
 					extractAudio: true,
 					audioFormat: "mp3",
 					ffmpegLocation: process.env.FFMPEG_PATH,
+					...(resolvedRange
+						? {
+								downloadSections: `*${formatTimeForSection(resolvedRange.start)}-${formatTimeForSection(resolvedRange.end)}`
+							}
+						: {}),
 					// Cookies via downloadWithRetry/cookiesOption() (info e mídia):
 					// sem cookie o IP toma bot-wall/429.
 					jsRuntimes: "node"
@@ -576,12 +662,17 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 								`[baixarMusicaYoutube][${nomeVideoTemp}] Áudio estava em cache: ${output.lastDownloadLocation}`
 							);
 							audioFilePath = output.lastDownloadLocation;
+						} else if (output.fallbackFull && resolvedRange) {
+							const cutPath = path.join(outputDir, `${crypto.randomUUID()}_cut.mp3`);
+							audioFilePath = await cutMediaFile(output.lastDownloadLocation || destinoMp3, cutPath, resolvedRange, "audio");
 						} else {
 							logger.info(
 								`[baixarMusicaYoutube][${nomeVideoTemp}] Áudio baixado e convertido para: ${destinoMp3}`
 							);
 							audioFilePath = destinoMp3;
-							await videoCacheManager.setLastDownloadLocation(urlSafe, audioFilePath, "audio");
+							if (!resolvedRange) {
+								await videoCacheManager.setLastDownloadLocation(urlSafe, audioFilePath, "audio");
+							}
 						}
 
 						const resultado = { legenda: `[${autorVideo}] ${tituloVideo}`, arquivo: audioFilePath };
@@ -634,14 +725,22 @@ async function ytCommand(bot, message, args, group) {
 	const chatId = message.group ?? message.author;
 	const returnMessages = [];
 
+	// Intervalo opcional no fim dos args: !yt <link|busca> 1:00 2:00
+	const trailing = extractTrailingTimeRange(args || []);
+	if (trailing.error) {
+		return new ReturnMessage({ chatId, content: trailing.error });
+	}
+	const timeRange = trailing.range;
+	const effectiveArgs = trailing.rest;
+
 	let input = undefined;
-	if (args.length === 0) {
+	if (effectiveArgs.length === 0) {
 		const quotedMsg = await message.origin.getQuotedMessage();
 		if (quotedMsg) {
 			input = quotedMsg.caption ?? quotedMsg.content ?? quotedMsg.body ?? undefined;
 		}
 	} else {
-		input = args.join(" ");
+		input = effectiveArgs.join(" ");
 	}
 
 	if (!input) {
@@ -806,7 +905,7 @@ async function ytCommand(bot, message, args, group) {
 				await bot.sendReturnMessages(errorMsg, group);
 				resolve(returnMessages);
 			}
-		});
+		}, timeRange);
 	});
 }
 
@@ -855,14 +954,22 @@ async function srCommand(bot, message, args, group) {
 	const chatId = message.group ?? message.author;
 	const returnMessages = [];
 
+	// Intervalo opcional no fim dos args: !sr <link|busca> 1:00 2:00
+	const trailing = extractTrailingTimeRange(args || []);
+	if (trailing.error) {
+		return new ReturnMessage({ chatId, content: trailing.error });
+	}
+	const timeRange = trailing.range;
+	const effectiveArgs = trailing.rest;
+
 	let input = undefined;
-	if (args.length === 0) {
+	if (effectiveArgs.length === 0) {
 		const quotedMsg = await message.origin.getQuotedMessage();
 		if (quotedMsg) {
 			input = quotedMsg.caption ?? quotedMsg.content ?? quotedMsg.body ?? undefined;
 		}
 	} else {
-		input = args.join(" ");
+		input = effectiveArgs.join(" ");
 	}
 
 	if (!input) {
@@ -977,7 +1084,7 @@ async function srCommand(bot, message, args, group) {
 				await bot.sendReturnMessages(errorMsg, group);
 				resolve(returnMessages);
 			}
-		});
+		}, timeRange);
 	});
 }
 
@@ -1122,13 +1229,22 @@ const helper = {
 		{
 			cmd: "!yt",
 			desc: "Baixa um vídeo do YouTube em formato MP4",
-			usage: ["!yt https://youtu.be/...", "!yt nome do video"],
+			usage: [
+				"!yt https://youtu.be/...",
+				"!yt nome do video",
+				"!yt https://youtu.be/... 1:00 2:00 (só o trecho de 1 a 2 min)",
+				"!yt nome do video 1:00 (do 1 min até o fim)"
+			],
 			category: "downloaders"
 		},
 		{
 			cmd: "!sr",
 			desc: "Baixa o áudio de um vídeo do YouTube em formato MP3",
-			usage: ["!sr https://youtu.be/...", "!sr nome da musica"],
+			usage: [
+				"!sr https://youtu.be/...",
+				"!sr nome da musica",
+				"!sr https://youtu.be/... 0:50 0:59 (só o trecho de 50s a 59s)"
+			],
 			category: "downloaders"
 		},
 		{
@@ -1155,6 +1271,7 @@ module.exports = {
 		isRetryableDownloadError,
 		isAgeGateError,
 		cookiesOption,
+		cutMediaFile,
 		YT_CLIENTS,
 		YT_MAX_ATTEMPTS,
 		YT_RETRY_DELAYS_MS,
