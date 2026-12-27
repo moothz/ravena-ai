@@ -1009,16 +1009,38 @@ function registerFeaturesRoutes(api) {
 		...marketGuards,
 		async (req, res) => {
 			try {
-				const { character, userName } = req.body || {};
+				const { character, userName, dateStr, force } = req.body || {};
 				if (!character || !character.name) {
 					return res
 						.status(400)
 						.json({ success: false, error: "Dados do personagem obrigatórios" });
 				}
+				const cleanDateStr =
+					typeof dateStr === "string" && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(dateStr.trim())
+						? dateStr.trim()
+						: null;
 
 				telemetry.setAttrs({
 					"waifu.character.id": character.id || "unknown"
 				});
+
+				// Reenvio manual: não duplicar envio já registrado na fila.
+				// `force: true` reenvia deliberadamente (ex.: mensagem perdida
+				// confirmada pelo autor), com a data real de consagração.
+				if (!force && character.id) {
+					try {
+						const queue = require("../../services/SoulmateNotificationQueueService").getInstance();
+						const existing = await queue.findEntry({
+							userName: userName || "Jogador",
+							characterId: character.id
+						});
+						if (existing && existing.status === "sent") {
+							return res.json({ success: true, notified: false, alreadySent: true });
+						}
+					} catch (_e) {
+						/* fila indisponível: segue para o envio imediato */
+					}
+				}
 
 				const targetBot =
 					getWhatsAppBroadcastBot(api.bots) ||
@@ -1029,7 +1051,11 @@ function registerFeaturesRoutes(api) {
 				const sent = await WaifuCommands.notifySoulmateAchievement(
 					targetBot,
 					character,
-					userName || "Jogador"
+					userName || "Jogador",
+					cleanDateStr,
+					null,
+					null,
+					{ force: Boolean(force) }
 				);
 
 				return res.json({ success: true, notified: sent });

@@ -12485,7 +12485,7 @@ async function notifySpecialMarriage(
  * @param {Object} [customMedia]
  * @returns {Promise<boolean>}
  */
-async function notifySoulmateAchievement(
+async function sendSoulmateAchievement(
 	bot,
 	character,
 	userName,
@@ -12693,6 +12693,90 @@ async function notifySoulmateAchievement(
 }
 
 /**
+ * Envia a notificação de soulmate com fila persistente (dedup + retry).
+ *
+ * Registra a intenção ANTES de enviar: se já houver envio bem-sucedido
+ * recente para (jogador, personagem) e `force` não vier, pula o envio e
+ * devolve true (sem duplicar). Falha deixa a entrada pendente com backoff
+ * para `retryPendingSoulmateNotifications` — nada se perde só no log.
+ *
+ * @param {Object} bot
+ * @param {Object} character
+ * @param {string} userName
+ * @param {string} [customDateStr]
+ * @param {string} [customChatId]
+ * @param {Object} [customMedia]
+ * @param {Object} [options] - { userKey, force }
+ * @returns {Promise<boolean>}
+ */
+async function notifySoulmateAchievement(
+	bot,
+	character,
+	userName,
+	customDateStr = null,
+	customChatId = null,
+	customMedia = null,
+	options = {}
+) {
+	let queue = null;
+	try {
+		queue = require("../services/SoulmateNotificationQueueService").getInstance();
+	} catch (_e) {
+		queue = null;
+	}
+	let key = null;
+	if (queue && character && character.id && !customChatId) {
+		try {
+			const { dedupKeyFor } = require("../services/SoulmateNotificationQueueService");
+			key = dedupKeyFor({ userKey: options.userKey, userName, characterId: character.id });
+			const enq = await queue.enqueue({
+				character,
+				userName,
+				userKey: options.userKey || null,
+				dateStr: customDateStr,
+				force: Boolean(options.force)
+			});
+			if (enq.deduped && enq.entry && enq.entry.status === "sent") {
+				return true;
+			}
+		} catch (eQ) {
+			logger.error("[notifySoulmateAchievement] Falha ao registrar na fila:", eQ);
+			key = null;
+		}
+	}
+	let ok = false;
+	try {
+		ok = await sendSoulmateAchievement(bot, character, userName, customDateStr, customChatId, customMedia);
+	} catch (err) {
+		logger.error("Erro ao notificar conquista de Soulmate:", err);
+		ok = false;
+	}
+	if (queue && key) {
+		try {
+			if (ok) {
+				await queue.recordSent(key);
+			} else {
+				await queue.recordFailure(key, null);
+			}
+		} catch (eQ) {
+			logger.error("[notifySoulmateAchievement] Falha ao atualizar fila:", eQ);
+		}
+	}
+	return ok;
+}
+
+/**
+ * Reprocessa pendências vencidas da fila de soulmate (retry persistente).
+ * Usado pelo agendador da SoulmateNotificationQueueService.
+ */
+async function retryPendingSoulmateNotifications(bot) {
+	const queue = require("../services/SoulmateNotificationQueueService").getInstance();
+	return queue.processDue(bot, (b, entry) =>
+		sendSoulmateAchievement(b, entry.character, entry.userName, entry.dateStr)
+	);
+}
+
+/**
  * Obtém estatísticas semanais de Waifus (Waifuletes)
  * @param {number} [sinceMs]
  * @param {Object} [bot=null]
@@ -12867,6 +12951,8 @@ module.exports = {
 	multiRollHistoryByMsgId,
 	notifySpecialMarriage,
 	notifySoulmateAchievement,
+	sendSoulmateAchievement,
+	retryPendingSoulmateNotifications,
 	downloadImageAsBase64,
 	handleApiError,
 	api,
