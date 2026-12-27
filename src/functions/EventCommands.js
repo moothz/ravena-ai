@@ -139,11 +139,13 @@ async function eventosCommand(bot, message) {
 
 	let text = "";
 
-	if (events.length === 0) {
+	if (events.length === 0 && activeScheduledEvents.length === 0) {
 		text +=
 			"🎉 *EVENTOS ESPECIAIS NA RAVENA* 🎉\n\n" +
 			"No momento não tem nenhum evento temporário rolando.\n" +
 			"Fica de olho nos avisos do grupo pros próximos eventos com bônus de Pesca, Waifus e Slots!";
+	} else if (events.length === 0) {
+		text += "🎉 *EVENTOS ESPECIAIS ATIVOS NA RAVENA* 🎉";
 	} else {
 		const eventsByGame = {
 			pesca: events.filter((e) => e.game === "pesca"),

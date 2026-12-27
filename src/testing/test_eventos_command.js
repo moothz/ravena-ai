@@ -176,6 +176,10 @@ async function runTests() {
 			comAtivo.includes("EVENTO ATIVO AGORA"),
 			"!eventos deve mostrar o evento programado ativo"
 		);
+		assert.ok(
+			!comAtivo.includes("não tem nenhum evento temporário rolando"),
+			"!eventos não deve dizer que não há evento rolando quando há evento programado ativo"
+		);
 		assert.ok(comAtivo.includes("Semana de Ouro"), "!eventos deve mostrar o nome do evento ativo");
 		assert.ok(
 			/\*Termina em:\* (?:\d+d )?(\d+h )?\d+m/.test(comAtivo),
