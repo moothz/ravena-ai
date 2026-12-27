@@ -9,6 +9,12 @@ const crypto = require("crypto");
 const Command = require("../models/Command");
 const ReturnMessage = require("../models/ReturnMessage");
 const { toMp3 } = require("../utils/Conversions");
+const ffmpeg = require("fluent-ffmpeg");
+const {
+	extractTrailingTimeRange,
+	formatTimeForSection,
+	resolveRangeAgainstDuration
+} = require("../utils/mediaTimeRange");
 const fs = require("fs").promises;
 const fsSync = require("fs");
 const storageService = require("../services/StorageService");
@@ -77,14 +83,23 @@ async function downloadWithRetry(
 	baseOptions,
 	type = "video",
 	downloader = videoCacheManager,
-	retryDelaysMs = YT_RETRY_DELAYS_MS
+	retryDelaysMs = YT_RETRY_DELAYS_MS,
+	isFallback = false
 ) {
+	// Recorte por intervalo não pode reutilizar nem sobrescrever o cache do
+	// arquivo completo (chaveado só pelo videoId): baixa direto, sem cache.
+	const ranged = Boolean(baseOptions.downloadSections);
 	// Só o client default: os fixos estão mortos pelo SABR-only/DRM.
 	// Erro recuperável (429, bot-wall, 403, formato) retenta o default com
 	// backoff crescente; índice local por download, sem estado global.
 	return telemetry.withSpan(
 		"youtube download",
-		{ attributes: { "ravena.youtube.download.type": type } },
+		{
+			attributes: {
+				"ravena.youtube.download.type": type,
+				"ravena.youtube.download.ranged": ranged
+			}
+		},
 		async (span) => {
 			let lastError;
 			for (let attempt = 0; attempt < YT_MAX_ATTEMPTS; attempt++) {
@@ -105,10 +120,25 @@ async function downloadWithRetry(
 					logger.info(
 						`[retry] Download com cliente '${clientName}' (tentativa ${attempt + 1}/${YT_MAX_ATTEMPTS})`
 					);
-					const output =
-						type === "audio"
-							? await downloader.downloadMusicWithCache(urlSafe, options)
-							: await downloader.downloadVideoWithCache(urlSafe, options);
+					let output;
+					if (ranged) {
+						const direct =
+							type === "audio"
+								? await downloader.downloadAudio(urlSafe, options)
+								: await downloader.downloadVideo(urlSafe, options);
+						output = {
+							lastDownloadLocation:
+								typeof direct === "string" && direct.trim()
+									? direct.trim().split("\n").pop()
+									: options.o,
+							fromCache: false
+						};
+					} else {
+						output =
+							type === "audio"
+								? await downloader.downloadMusicWithCache(urlSafe, options)
+								: await downloader.downloadVideoWithCache(urlSafe, options);
+					}
 					telemetry.setAttrs(
 						{
 							"ravena.youtube.download.attempts": attempt + 1,
@@ -141,6 +171,9 @@ async function downloadWithRetry(
 								await new Promise((resolve) => setTimeout(resolve, delayMs));
 							}
 						}
+					} else if (ranged && !isFallback) {
+						lastError = err;
+						break;
 					} else {
 						telemetry.setAttrs(
 							{
@@ -152,6 +185,18 @@ async function downloadWithRetry(
 						throw err;
 					}
 				}
+			}
+			if (ranged && !isFallback && lastError) {
+				const { downloadSections: _omit, ...plainOptions } = baseOptions;
+				const plain = await downloadWithRetry(
+					urlSafe,
+					plainOptions,
+					type,
+					downloader,
+					retryDelaysMs,
+					true
+				);
+				return { ...plain, fallbackFull: true };
 			}
 			telemetry.setAttrs(
 				{
@@ -431,7 +476,39 @@ async function processYoutubeReaction(bot, message, emoji) {
 	}
 }
 
-async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, callback) {
+// Fallback do recorte: quando --download-sections falha, baixa o arquivo
+// completo (sem cache) e corta com ffmpeg. Recodifica para precisão no corte.
+function cutMediaFile(inputPath, outputPath, resolved, kind) {
+	return new Promise((resolve, reject) => {
+		const cmd = ffmpeg(inputPath).setStartTime(resolved.start).setDuration(resolved.duration);
+		if (kind === "audio") {
+			cmd
+				.audioCodec("libmp3lame")
+				.format("mp3")
+				.audioFrequency(44100)
+				.audioChannels(2)
+				.audioBitrate("128k");
+		} else {
+			cmd
+				.videoCodec("libx264")
+				.audioCodec("aac")
+				.format("mp4")
+				.outputOptions(["-movflags", "+faststart"]);
+		}
+		cmd
+			.on("end", () => resolve(outputPath))
+			.on("error", reject)
+			.save(outputPath);
+	});
+}
+
+async function baixarVideoYoutube(
+	idVideo,
+	dadosSolicitante,
+	videoHD = true,
+	callback,
+	range = null
+) {
 	try {
 		idVideo = idVideo.replace(/[^a-z0-9_-]/gi, "");
 		const urlSafe = `https://www.youtube.com/watch?v=${idVideo}`;
@@ -457,9 +534,15 @@ async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, cal
 					`[baixarVideoYoutube][${nomeVideoTemp}] Info do video '${videoInfo.id}': ${tituloVideo}, ${autorVideo}, ${videoInfo.duration}s.\nFazendo download para ${destinoVideo}`
 				);
 
+				const resolvedRange = range ? resolveRangeAgainstDuration(range, videoInfo.duration) : null;
 				if (videoInfo.duration > 60 * 60) {
 					callback(
 						new Error(`Atualmente, só consigo baixar vídeos/músicas de até 60 minutos.`),
+						null
+					);
+				} else if (range && !resolvedRange) {
+					callback(
+						new Error("Esse intervalo está fora do vídeo. Tenta um início antes do fim do vídeo."),
 						null
 					);
 				} else {
@@ -473,15 +556,27 @@ async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, cal
 						remuxVideo: "mp4",
 						audioFormat: "aac",
 						ffmpegLocation: process.env.FFMPEG_PATH,
+						...(resolvedRange
+							? {
+									downloadSections: `*${formatTimeForSection(resolvedRange.start)}-${formatTimeForSection(resolvedRange.end)}`
+								}
+							: {}),
 						// Cookies via downloadWithRetry/cookiesOption() (info e mídia):
 						// sem cookie o IP toma bot-wall/429.
 						jsRuntimes: "node"
 					})
-						.then((output) => {
-							if (output.fromCache) {
+						.then(async (output) => {
+							if (output.fallbackFull && resolvedRange) {
+								const fullPath = output.lastDownloadLocation || destinoVideo;
+								if (!output.fromCache) {
+									videoCacheManager.setLastDownloadLocation(urlSafe, fullPath, "video");
+								}
+								const cutPath = path.join(path.dirname(destinoVideo), `${nomeVideoTemp}_cut.mp4`);
+								destinoVideo = await cutMediaFile(fullPath, cutPath, resolvedRange, "video");
+							} else if (output.fromCache) {
 								logger.info(`[baixarVideoYoutube][${nomeVideoTemp}] Estava em cache!`);
 								destinoVideo = output.lastDownloadLocation;
-							} else {
+							} else if (!resolvedRange) {
 								logger.info(`[baixarVideoYoutube][${nomeVideoTemp}] Não tinha cache, setando...`);
 								videoCacheManager.setLastDownloadLocation(urlSafe, destinoVideo, "video");
 							}
@@ -518,7 +613,7 @@ async function baixarVideoYoutube(idVideo, dadosSolicitante, videoHD = true, cal
 	}
 }
 
-async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
+async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback, range = null) {
 	const hash = crypto.randomBytes(2).toString("hex");
 	const nomeVideoTemp = `ytdlp-${hash}`;
 
@@ -548,6 +643,13 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 						null
 					);
 				}
+				const resolvedRange = range ? resolveRangeAgainstDuration(range, videoInfo.duration) : null;
+				if (range && !resolvedRange) {
+					return callback(
+						new Error("Esse intervalo está fora do vídeo. Tenta um início antes do fim do vídeo."),
+						null
+					);
+				}
 
 				const dlFolder = process.env.DL_FOLDER || path.join(__dirname, "..", "..", "downloads");
 				const outputDir = path.join(dlFolder, "audios");
@@ -562,6 +664,11 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 					extractAudio: true,
 					audioFormat: "mp3",
 					ffmpegLocation: process.env.FFMPEG_PATH,
+					...(resolvedRange
+						? {
+								downloadSections: `*${formatTimeForSection(resolvedRange.start)}-${formatTimeForSection(resolvedRange.end)}`
+							}
+						: {}),
 					// Cookies via downloadWithRetry/cookiesOption() (info e mídia):
 					// sem cookie o IP toma bot-wall/429.
 					jsRuntimes: "node"
@@ -571,7 +678,14 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 					.then(async (output) => {
 						let audioFilePath;
 
-						if (output.fromCache) {
+						if (output.fallbackFull && resolvedRange) {
+							const fullPath = output.lastDownloadLocation || destinoMp3;
+							if (!output.fromCache) {
+								await videoCacheManager.setLastDownloadLocation(urlSafe, fullPath, "audio");
+							}
+							const cutPath = path.join(outputDir, `${crypto.randomUUID()}_cut.mp3`);
+							audioFilePath = await cutMediaFile(fullPath, cutPath, resolvedRange, "audio");
+						} else if (output.fromCache) {
 							logger.info(
 								`[baixarMusicaYoutube][${nomeVideoTemp}] Áudio estava em cache: ${output.lastDownloadLocation}`
 							);
@@ -581,7 +695,9 @@ async function baixarMusicaYoutube(idVideo, dadosSolicitante, callback) {
 								`[baixarMusicaYoutube][${nomeVideoTemp}] Áudio baixado e convertido para: ${destinoMp3}`
 							);
 							audioFilePath = destinoMp3;
-							await videoCacheManager.setLastDownloadLocation(urlSafe, audioFilePath, "audio");
+							if (!resolvedRange) {
+								await videoCacheManager.setLastDownloadLocation(urlSafe, audioFilePath, "audio");
+							}
 						}
 
 						const resultado = { legenda: `[${autorVideo}] ${tituloVideo}`, arquivo: audioFilePath };
@@ -634,14 +750,22 @@ async function ytCommand(bot, message, args, group) {
 	const chatId = message.group ?? message.author;
 	const returnMessages = [];
 
+	// Intervalo opcional no fim dos args: !yt <link|busca> 1:00 2:00
+	const trailing = extractTrailingTimeRange(args || []);
+	if (trailing.error) {
+		return new ReturnMessage({ chatId, content: trailing.error });
+	}
+	const timeRange = trailing.range;
+	const effectiveArgs = trailing.rest;
+
 	let input = undefined;
-	if (args.length === 0) {
+	if (effectiveArgs.length === 0) {
 		const quotedMsg = await message.origin.getQuotedMessage();
 		if (quotedMsg) {
 			input = quotedMsg.caption ?? quotedMsg.content ?? quotedMsg.body ?? undefined;
 		}
 	} else {
-		input = args.join(" ");
+		input = effectiveArgs.join(" ");
 	}
 
 	if (!input) {
@@ -709,71 +833,31 @@ async function ytCommand(bot, message, args, group) {
 	// Retorna as mensagens de processamento e deixa que o callback do baixarVideoYoutube
 	// se encarregue de enviar o vídeo final ao usuário
 	return new Promise((resolve) => {
-		baixarVideoYoutube(videoId, message.author, true, async (error, result) => {
-			if (error) {
-				logger.error("Erro ao baixar vídeo:", error.message);
+		baixarVideoYoutube(
+			videoId,
+			message.author,
+			true,
+			async (error, result) => {
+				if (error) {
+					logger.error("Erro ao baixar vídeo:", error.message);
 
-				const errorMsg = new ReturnMessage({
-					chatId,
-					content: `❌ Não consegui baixar o vídeo: ${error.message}`,
-					options: {
-						quotedMessageId: message.origin.id._serialized,
-						goReply: message.origin
-					}
-				});
-
-				await bot.sendReturnMessages(errorMsg, group);
-				resolve(returnMessages);
-				return;
-			}
-
-			// Sempre disponibiliza o vídeo em alta qualidade no S3
-			let s3Url = null;
-			if (result?.arquivo && fsSync.existsSync(result.arquivo)) {
-				try {
-					const cleanFileName = path.basename(result.arquivo);
-					const s3Key = `yt/${cleanFileName}`;
-					await storageService.upload(fsSync.createReadStream(result.arquivo), s3Key, {
-						bucket: storageService.bucketDownloads,
-						mimetype: "video/mp4"
+					const errorMsg = new ReturnMessage({
+						chatId,
+						content: `❌ Não consegui baixar o vídeo: ${error.message}`,
+						options: {
+							quotedMessageId: message.origin.id._serialized,
+							goReply: message.origin
+						}
 					});
-					s3Url = await storageService.getPresignedUrl(s3Key, {
-						bucket: storageService.bucketDownloads,
-						shorten: true
-					});
-				} catch (s3Err) {
-					logger.warn("Falha ao subir vídeo para S3 no YoutubeDownloader:", s3Err.message);
+
+					await bot.sendReturnMessages(errorMsg, group);
+					resolve(returnMessages);
+					return;
 				}
-			}
 
-			try {
-				// Cria objeto de mídia
-				const media = await bot.createMedia(result.arquivo, "video/mp4");
-
-				// Envia vídeo
-				let caption = result.legenda;
-				if (s3Url) {
-					caption += `\n\n📥 *Vídeo em alta qualidade:* ${s3Url}`;
-				}
-				const dicaAudio = `\n\n> *Dica:* Se você quiser apenas o áudio deste vídeo, responda esta mensagem com \`${bot.prefix}extractaudio\` (MP3) ou \`${bot.prefix}extractvoice\``;
-				caption += dicaAudio;
-
-				const videoMsg = new ReturnMessage({
-					chatId,
-					content: media,
-					options: {
-						caption,
-						quotedMessageId: message.origin.id._serialized,
-						goReply: message.origin
-					}
-				});
-
-				await bot.sendReturnMessages(videoMsg, group);
-				resolve(returnMessages);
-			} catch (sendError) {
-				logger.error("Erro ao enviar vídeo diretamente:", sendError);
-
-				if (!s3Url && result?.arquivo && fsSync.existsSync(result.arquivo)) {
+				// Sempre disponibiliza o vídeo em alta qualidade no S3
+				let s3Url = null;
+				if (result?.arquivo && fsSync.existsSync(result.arquivo)) {
 					try {
 						const cleanFileName = path.basename(result.arquivo);
 						const s3Key = `yt/${cleanFileName}`;
@@ -786,27 +870,73 @@ async function ytCommand(bot, message, args, group) {
 							shorten: true
 						});
 					} catch (s3Err) {
-						logger.warn("Falha ao gerar link fallback no S3 para YouTube:", s3Err.message);
+						logger.warn("Falha ao subir vídeo para S3 no YoutubeDownloader:", s3Err.message);
 					}
 				}
 
-				const errorMsgContent = s3Url
-					? `⚠️ O vídeo excedeu o limite do WhatsApp para envio direto!\n\n> 📥 *Baixe em alta qualidade aqui (válido por 6h):*\n${s3Url}`
-					: "❌ Não consegui enviar o vídeo. Tenta de novo em instantes!";
+				try {
+					// Cria objeto de mídia
+					const media = await bot.createMedia(result.arquivo, "video/mp4");
 
-				const errorMsg = new ReturnMessage({
-					chatId,
-					content: errorMsgContent,
-					options: {
-						quotedMessageId: message.origin.id._serialized,
-						goReply: message.origin
+					// Envia vídeo
+					let caption = result.legenda;
+					if (s3Url) {
+						caption += `\n\n📥 *Vídeo em alta qualidade:* ${s3Url}`;
 					}
-				});
+					const dicaAudio = `\n\n> *Dica:* Se você quiser apenas o áudio deste vídeo, responda esta mensagem com \`${bot.prefix}extractaudio\` (MP3) ou \`${bot.prefix}extractvoice\``;
+					caption += dicaAudio;
 
-				await bot.sendReturnMessages(errorMsg, group);
-				resolve(returnMessages);
-			}
-		});
+					const videoMsg = new ReturnMessage({
+						chatId,
+						content: media,
+						options: {
+							caption,
+							quotedMessageId: message.origin.id._serialized,
+							goReply: message.origin
+						}
+					});
+
+					await bot.sendReturnMessages(videoMsg, group);
+					resolve(returnMessages);
+				} catch (sendError) {
+					logger.error("Erro ao enviar vídeo diretamente:", sendError);
+
+					if (!s3Url && result?.arquivo && fsSync.existsSync(result.arquivo)) {
+						try {
+							const cleanFileName = path.basename(result.arquivo);
+							const s3Key = `yt/${cleanFileName}`;
+							await storageService.upload(fsSync.createReadStream(result.arquivo), s3Key, {
+								bucket: storageService.bucketDownloads,
+								mimetype: "video/mp4"
+							});
+							s3Url = await storageService.getPresignedUrl(s3Key, {
+								bucket: storageService.bucketDownloads,
+								shorten: true
+							});
+						} catch (s3Err) {
+							logger.warn("Falha ao gerar link fallback no S3 para YouTube:", s3Err.message);
+						}
+					}
+
+					const errorMsgContent = s3Url
+						? `⚠️ O vídeo excedeu o limite do WhatsApp para envio direto!\n\n> 📥 *Baixe em alta qualidade aqui (válido por 6h):*\n${s3Url}`
+						: "❌ Não consegui enviar o vídeo. Tenta de novo em instantes!";
+
+					const errorMsg = new ReturnMessage({
+						chatId,
+						content: errorMsgContent,
+						options: {
+							quotedMessageId: message.origin.id._serialized,
+							goReply: message.origin
+						}
+					});
+
+					await bot.sendReturnMessages(errorMsg, group);
+					resolve(returnMessages);
+				}
+			},
+			timeRange
+		);
 	});
 }
 
@@ -855,14 +985,22 @@ async function srCommand(bot, message, args, group) {
 	const chatId = message.group ?? message.author;
 	const returnMessages = [];
 
+	// Intervalo opcional no fim dos args: !sr <link|busca> 1:00 2:00
+	const trailing = extractTrailingTimeRange(args || []);
+	if (trailing.error) {
+		return new ReturnMessage({ chatId, content: trailing.error });
+	}
+	const timeRange = trailing.range;
+	const effectiveArgs = trailing.rest;
+
 	let input = undefined;
-	if (args.length === 0) {
+	if (effectiveArgs.length === 0) {
 		const quotedMsg = await message.origin.getQuotedMessage();
 		if (quotedMsg) {
 			input = quotedMsg.caption ?? quotedMsg.content ?? quotedMsg.body ?? undefined;
 		}
 	} else {
-		input = args.join(" ");
+		input = effectiveArgs.join(" ");
 	}
 
 	if (!input) {
@@ -930,54 +1068,59 @@ async function srCommand(bot, message, args, group) {
 	// Retorna as mensagens de processamento e deixa que o callback do baixarMusicaYoutube
 	// se encarregue de enviar o áudio final ao usuário
 	return new Promise((resolve) => {
-		baixarMusicaYoutube(videoId, message.author, async (error, result) => {
-			if (error) {
-				logger.error("Erro ao baixar áudio:", error.message);
+		baixarMusicaYoutube(
+			videoId,
+			message.author,
+			async (error, result) => {
+				if (error) {
+					logger.error("Erro ao baixar áudio:", error.message);
 
-				const errorMsg = new ReturnMessage({
-					chatId,
-					content: `❌ Não consegui baixar o áudio: ${error.message}`,
-					options: {
-						quotedMessageId: message.origin.id._serialized,
-						goReply: message.origin
-					}
-				});
+					const errorMsg = new ReturnMessage({
+						chatId,
+						content: `❌ Não consegui baixar o áudio: ${error.message}`,
+						options: {
+							quotedMessageId: message.origin.id._serialized,
+							goReply: message.origin
+						}
+					});
 
-				await bot.sendReturnMessages(errorMsg, group);
-				resolve(returnMessages);
-				return;
-			}
+					await bot.sendReturnMessages(errorMsg, group);
+					resolve(returnMessages);
+					return;
+				}
 
-			try {
-				// Cria objeto de mídia
-				const media = await bot.createMedia(result.arquivo, "audio/mp3");
+				try {
+					// Cria objeto de mídia
+					const media = await bot.createMedia(result.arquivo, "audio/mp3");
 
-				// Envia áudio
-				const audioMsg = new ReturnMessage({
-					chatId,
-					content: media,
-					options: {
-						caption: result.legenda,
-						quotedMessageId: message.origin.id._serialized,
-						goReply: message.origin
-					}
-				});
+					// Envia áudio
+					const audioMsg = new ReturnMessage({
+						chatId,
+						content: media,
+						options: {
+							caption: result.legenda,
+							quotedMessageId: message.origin.id._serialized,
+							goReply: message.origin
+						}
+					});
 
-				await bot.sendReturnMessages(audioMsg, group);
+					await bot.sendReturnMessages(audioMsg, group);
 
-				resolve(returnMessages);
-			} catch (sendError) {
-				logger.error("Erro ao enviar áudio:", sendError);
+					resolve(returnMessages);
+				} catch (sendError) {
+					logger.error("Erro ao enviar áudio:", sendError);
 
-				const errorMsg = new ReturnMessage({
-					chatId,
-					content: "❌ Não consegui enviar o áudio. Tenta de novo em instantes!"
-				});
+					const errorMsg = new ReturnMessage({
+						chatId,
+						content: "❌ Não consegui enviar o áudio. Tenta de novo em instantes!"
+					});
 
-				await bot.sendReturnMessages(errorMsg, group);
-				resolve(returnMessages);
-			}
-		});
+					await bot.sendReturnMessages(errorMsg, group);
+					resolve(returnMessages);
+				}
+			},
+			timeRange
+		);
 	});
 }
 
@@ -1122,13 +1265,22 @@ const helper = {
 		{
 			cmd: "!yt",
 			desc: "Baixa um vídeo do YouTube em formato MP4",
-			usage: ["!yt https://youtu.be/...", "!yt nome do video"],
+			usage: [
+				"!yt https://youtu.be/...",
+				"!yt nome do video",
+				"!yt https://youtu.be/... 1:00 2:00 (só o trecho de 1 a 2 min)",
+				"!yt nome do video 1:00 (do 1 min até o fim)"
+			],
 			category: "downloaders"
 		},
 		{
 			cmd: "!sr",
 			desc: "Baixa o áudio de um vídeo do YouTube em formato MP3",
-			usage: ["!sr https://youtu.be/...", "!sr nome da musica"],
+			usage: [
+				"!sr https://youtu.be/...",
+				"!sr nome da musica",
+				"!sr https://youtu.be/... 0:50 0:59 (só o trecho de 50s a 59s)"
+			],
 			category: "downloaders"
 		},
 		{
@@ -1155,6 +1307,7 @@ module.exports = {
 		isRetryableDownloadError,
 		isAgeGateError,
 		cookiesOption,
+		cutMediaFile,
 		YT_CLIENTS,
 		YT_MAX_ATTEMPTS,
 		YT_RETRY_DELAYS_MS,

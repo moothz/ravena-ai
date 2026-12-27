@@ -46,7 +46,10 @@ async function toOpus(inputFile, opts = { b64: false, url: false, returnAsURL: f
 
 		//console.log(fileToConvert);
 		await new Promise((resolve, reject) => {
-			ffmpeg(fileToConvert)
+			const cmd = ffmpeg(fileToConvert);
+			if (Number.isFinite(opts.start)) cmd.setStartTime(opts.start);
+			if (Number.isFinite(opts.duration)) cmd.setDuration(opts.duration);
+			cmd
 				.audioCodec("libopus")
 				.format("ogg")
 				.audioBitrate("48k")
@@ -158,7 +161,10 @@ async function toMp3(inputFile, opts = { b64: false, url: false, returnAsURL: fa
 		}
 
 		await new Promise((resolve, reject) => {
-			ffmpeg(fileToConvert)
+			const cmd = ffmpeg(fileToConvert);
+			if (Number.isFinite(opts.start)) cmd.setStartTime(opts.start);
+			if (Number.isFinite(opts.duration)) cmd.setDuration(opts.duration);
+			cmd
 				.audioCodec("libmp3lame")
 				.format("mp3")
 				.audioFrequency(44100)
