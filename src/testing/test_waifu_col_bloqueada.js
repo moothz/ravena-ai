@@ -26,7 +26,8 @@ async function runTests() {
 
 	const mockCollections = [
 		{ id: "col-1", name: "Isekai", isLocked: false },
-		{ id: "col-2", name: "Shonen", isLocked: true }
+		{ id: "col-2", name: "Shonen", isLocked: true },
+		{ id: "col-3", name: "1ª Favoritas", isLocked: false }
 	];
 	const origGet = WaifuCommands.api.get;
 	const origPatch = WaifuCommands.api.patch;
@@ -66,6 +67,12 @@ async function runTests() {
 		res = await WaifuCommands.alternarBloqueioColecao(bot, msg, ["sho"]);
 		assert.ok(res.content.includes("DESBLOQUEADA"), "deve resolver por trecho: " + res.content);
 		assert.strictEqual(mockCollections[1].isLocked, false);
+
+		// Nome começando com dígito não deve ser confundido com índice 1
+		res = await WaifuCommands.alternarBloqueioColecao(bot, msg, ["1ª", "Favoritas"]);
+		assert.ok(res.content.includes("1ª Favoritas"), "deve casar pasta por nome: " + res.content);
+		assert.strictEqual(mockCollections[2].isLocked, true);
+		assert.strictEqual(mockCollections[0].isLocked, false);
 
 		// Sem args
 		res = await WaifuCommands.alternarBloqueioColecao(bot, msg, []);

@@ -6291,6 +6291,7 @@ async function alternarBloqueioColecao(bot, message, args) {
 	const query = (args || []).join(" ").trim();
 
 	if (!query) {
+		telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "missing_args" });
 		return new ReturnMessage({
 			chatId,
 			content:
@@ -6302,7 +6303,7 @@ async function alternarBloqueioColecao(bot, message, args) {
 		const { data } = await api.get(`/user/${userId}/collections`);
 		const collections = data.data || [];
 
-		const idx = parseInt(query, 10);
+		const idx = /^\d+$/.test(query) ? parseInt(query, 10) : NaN;
 		let target = null;
 		if (!isNaN(idx) && idx >= 1 && idx <= collections.length) {
 			target = collections[idx - 1];
@@ -6314,6 +6315,10 @@ async function alternarBloqueioColecao(bot, message, args) {
 		}
 
 		if (!target) {
+			telemetry.setAttrs({
+				"app.outcome": "rejected",
+				"app.reject.reason": "collection_not_found"
+			});
 			return new ReturnMessage({
 				chatId,
 				content: `❌ Coleção "${query}" não encontrada.\nUse \`!mu-colecoes\` para listar suas pastas.`
@@ -6324,7 +6329,8 @@ async function alternarBloqueioColecao(bot, message, args) {
 			`/user/${userId}/collections/${encodeURIComponent(target.id)}/lock`,
 			{}
 		);
-		const isNowLocked = res.data?.data?.isLocked;
+		const isNowLocked = Boolean(res.data?.data?.isLocked);
+		telemetry.setAttrs({ "ravena.waifu.collection.locked": isNowLocked });
 
 		if (isNowLocked) {
 			return new ReturnMessage({
