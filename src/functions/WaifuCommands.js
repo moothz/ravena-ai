@@ -3752,6 +3752,7 @@ async function casarWaifu(bot, message, args) {
 					name,
 					itemMatchedRoll
 				);
+				slot.claimed = true;
 				succeeded.push({ slot: slotNum, name: displayNameSlot });
 			} catch (err) {
 				const resData = err.response?.data;
@@ -3794,10 +3795,17 @@ async function casarWaifu(bot, message, args) {
 		for (const s of succeeded) summary += `✅ Slot ${s.slot}: *${s.name}*\n`;
 		for (const s of scheduled) summary += `⏱️ Slot ${s.slot}: *${s.name}* (casamento agendado)\n`;
 		for (const f of failures) summary += `❌ Slot ${f.slot}: ${f.reason}\n`;
-		if (dupSlots.length > 0) {
-			summary += dupSlots.map((n) => `⚠️ Slot ${n} duplicado, ignorado.`).join("\n");
+		const uniqueDupSlots = [...new Set(dupSlots)];
+		if (uniqueDupSlots.length > 0) {
+			summary += uniqueDupSlots.map((n) => `⚠️ Slot ${n} duplicado, ignorado.`).join("\n");
 			summary += "\n";
 		}
+		telemetry.setAttrs({
+			"ravena.waifu.marry.batch_size": slotNums.length,
+			"ravena.waifu.marry.batch_succeeded": succeeded.length,
+			"ravena.waifu.marry.batch_scheduled": scheduled.length,
+			"ravena.waifu.marry.batch_failed": failures.length
+		});
 		return new ReturnMessage({
 			chatId,
 			content: summary.trim(),
