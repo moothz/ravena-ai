@@ -207,6 +207,76 @@ async function describeCharacter(character, targetPhotoUrl = null) {
 }
 
 /**
+ * Teto da imagem de referência enviada pelo painel web (base64 decodificado).
+ * A rota web já otimiza para <1MB; este teto é a rede de segurança na borda interna.
+ */
+const MAX_REFERENCE_IMAGE_BYTES = 3500000;
+
+/**
+ * Normaliza uma imagem de referência enviada como data URL
+ * (`data:image/...;base64,...`) ou base64 puro para base64 puro.
+ * @param {*} value
+ * @returns {string|null} Base64 puro válido, ou `null` se ausente/inválido
+ */
+function normalizeReferenceImageBase64(value) {
+	if (typeof value !== "string") return null;
+	let base64 = value.trim();
+	if (base64.startsWith("data:")) {
+		const dataUrlMatch = /^data:image\/[a-zA-Z0-9.+-]+;base64,([\s\S]+)$/.exec(base64);
+		if (!dataUrlMatch) return null;
+		base64 = dataUrlMatch[1].trim();
+	}
+	if (!base64 || base64.length > Math.ceil((MAX_REFERENCE_IMAGE_BYTES * 4) / 3) + 4) return null;
+	if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return null;
+	try {
+		const decoded = Buffer.from(base64, "base64");
+		if (!decoded.length || decoded.length > MAX_REFERENCE_IMAGE_BYTES) return null;
+		// Buffer.from tolera caracteres inválidos; exige round-trip (ignorando padding) para rejeitar lixo
+		if (decoded.toString("base64").replace(/=+$/, "") !== base64.replace(/=+$/, "")) return null;
+		return base64;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Solicita à IA uma descrição física da pessoa na imagem de referência
+ * enviada pelo próprio usuário (painel web), sem depender de bot/ avatar.
+ * @param {string} imageBase64 - Base64 puro da imagem
+ * @returns {Promise<string|null>}
+ */
+async function describeUserFromImageBase64(imageBase64) {
+	const base64 = normalizeReferenceImageBase64(imageBase64);
+	if (!base64) return null;
+	try {
+		const llmService = LLMService.getInstance();
+		const response = await llmService.getCompletion({
+			prompt:
+				"Descreva de forma concisa e objetiva as características físicas e visuais da pessoa ou personagem nesta foto de referência (gênero aparente, traços faciais, estilo e cor do cabelo, tom de pele, roupas e acessórios) para ser usada em um prompt de geração de imagem. Seja breve e direto. Responda em inglês.",
+			systemContext:
+				"You are an assistant describing human reference photos for image generation prompts. Respond in English.",
+			image: base64,
+			maxTokens: 1024,
+			priority: 5,
+			timeout: 30000
+		});
+
+		if (
+			response &&
+			typeof response === "string" &&
+			response.trim().length > 0 &&
+			!response.includes("Não foi poss") &&
+			!response.includes("Ocorreu um erro")
+		) {
+			return response.trim();
+		}
+	} catch (err) {
+		logger.warn("Não foi possível obter descrição da foto de referência via LLM:", err.message);
+	}
+	return null;
+}
+
+/**
  * Solicita à IA uma descrição física da foto de perfil do autor
  * @param {Object} bot
  * @param {string} userId
@@ -257,27 +327,7 @@ async function describeUser(bot, userId, message) {
 		const profileMedia = await ProfilePictureHelper.fetchUserProfilePictureMedia(bot, targetJid);
 		if (!profileMedia || !profileMedia.data) return null;
 
-		const llmService = LLMService.getInstance();
-		const response = await llmService.getCompletion({
-			prompt:
-				"Descreva de forma concisa e objetiva as características físicas e visuais da pessoa ou personagem nesta foto de perfil (gênero aparente, traços faciais, estilo e cor do cabelo, tom de pele, roupas e acessórios) para ser usada em um prompt de geração de imagem. Seja breve e direto. Responda em inglês.",
-			systemContext:
-				"You are an assistant describing human avatars for image generation prompts. Respond in English.",
-			image: profileMedia.data,
-			maxTokens: 1024,
-			priority: 5,
-			timeout: 30000
-		});
-
-		if (
-			response &&
-			typeof response === "string" &&
-			response.trim().length > 0 &&
-			!response.includes("Não foi poss") &&
-			!response.includes("Ocorreu um erro")
-		) {
-			return response.trim();
-		}
+		return module.exports.describeUserFromImageBase64(profileMedia.data);
 	} catch (err) {
 		logger.warn("Não foi possível obter descrição da foto de perfil via LLM:", err.message);
 	}
@@ -366,6 +416,8 @@ async function compositeMarriageBorder(imageBuffer) {
  * @param {string} userId
  * @param {string} userName
  * @param {string|null} [targetPhotoUrl=null]
+ * @param {Object} [options={}]
+ * @param {string} [options.referenceImageBase64] - Foto de referência enviada pelo usuário (painel web); quando presente, descreve o parceiro a partir dela em vez do avatar do bot
  * @returns {Promise<{ success: boolean, media?: Object, fallback?: "text"|"original_image", originalBase64?: string, photoPath?: string }>}
  */
 async function generateAndSaveMarriageImage(
@@ -374,7 +426,8 @@ async function generateAndSaveMarriageImage(
 	character,
 	userId,
 	userName,
-	targetPhotoUrl = null
+	targetPhotoUrl = null,
+	options = {}
 ) {
 	try {
 		// 1. Obter descrição da personagem pela LLM (usa foto selecionada ou default)
@@ -387,8 +440,22 @@ async function generateAndSaveMarriageImage(
 			};
 		}
 
-		// 2. Obter descrição do autor pela LLM
-		const userDesc = await module.exports.describeUser(bot, userId, message);
+		// 2. Obter descrição do autor pela LLM: foto de referência enviada (web)
+		// tem prioridade; sem ela (ou se a descrição falhar), mantém o avatar do bot.
+		let userDesc = null;
+		const referenceImageBase64 =
+			typeof options?.referenceImageBase64 === "string" ? options.referenceImageBase64 : null;
+		if (referenceImageBase64) {
+			userDesc = await module.exports.describeUserFromImageBase64(referenceImageBase64);
+			if (!userDesc) {
+				logger.warn(
+					`[generateAndSaveMarriageImage] Descrição a partir da foto de referência falhou para ${character.id}; tentando avatar do bot.`
+				);
+			}
+		}
+		if (!userDesc) {
+			userDesc = await module.exports.describeUser(bot, userId, message);
+		}
 
 		// 3. Montar prompt com regras de raridade
 		const prompt = module.exports.buildMarriagePrompt(
@@ -686,6 +753,8 @@ module.exports = {
 	downloadCharacterImageBuffer,
 	describeCharacter,
 	describeUser,
+	describeUserFromImageBase64,
+	normalizeReferenceImageBase64,
 	buildMarriagePrompt,
 	compositeMarriageBorder,
 	generateAndSaveMarriageImage,

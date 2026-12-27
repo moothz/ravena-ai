@@ -14,7 +14,8 @@ const {
 	getMarriagePhoto,
 	generateAndSaveMarriageImage,
 	revertMarriagePhoto,
-	getMarriagesDir
+	getMarriagesDir,
+	normalizeReferenceImageBase64
 } = require("../../utils/WaifuMarriagePhotoHelper");
 const { getWhatsAppBroadcastBot } = require("../../utils/BroadcastHelper");
 
@@ -1209,6 +1210,24 @@ function registerFeaturesRoutes(api) {
 			const body = req.body && typeof req.body === "object" ? req.body : {};
 			const { userId, userName, character, photoIndex } = body;
 
+			// Foto de referência opcional enviada pelo painel web (data URL ou base64).
+			// Ausente = comportamento atual; presente mas inválida = 400 (nunca degrada em silêncio).
+			let referenceImageBase64 = null;
+			if (
+				body.referenceImage !== undefined &&
+				body.referenceImage !== null &&
+				body.referenceImage !== ""
+			) {
+				referenceImageBase64 = normalizeReferenceImageBase64(body.referenceImage);
+				if (!referenceImageBase64) {
+					telemetry.setAttrs({
+						"app.outcome": "rejected",
+						"app.reject.reason": "invalid_reference_image"
+					});
+					return res.status(400).json({ success: false, error: "Foto de referência inválida" });
+				}
+			}
+
 			if (!isValidMarketUserId(userId)) {
 				telemetry.setAttrs({ "app.outcome": "rejected", "app.reject.reason": "invalid_user" });
 				return res.status(400).json({ success: false, error: "userId inválido" });
@@ -1238,7 +1257,8 @@ function registerFeaturesRoutes(api) {
 
 			telemetry.setAttrs({
 				"ravena.user.id": telemetry.userIdAttr(userId),
-				"waifu.character.id": characterId
+				"waifu.character.id": characterId,
+				"waifu.photo.has_reference_image": Boolean(referenceImageBase64)
 			});
 
 			marriagePhotoInFlight.add(characterId);
@@ -1276,7 +1296,8 @@ function registerFeaturesRoutes(api) {
 						charForHelper,
 						userId,
 						typeof userName === "string" && userName.trim() ? userName.trim() : "Jogador",
-						targetPhotoUrl
+						targetPhotoUrl,
+						{ referenceImageBase64: referenceImageBase64 || undefined }
 					)
 				);
 
