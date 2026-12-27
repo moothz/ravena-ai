@@ -22,13 +22,23 @@ const origGenMarriage = WaifuMarriagePhotoHelper.generateAndSaveMarriageImage;
 const origRevertMarriage = WaifuMarriagePhotoHelper.revertMarriagePhoto;
 
 WaifuMarriagePhotoHelper.getMarriagesDir = () => tempMarriagesDir;
-WaifuMarriagePhotoHelper.generateAndSaveMarriageImage = async (_bot, _msg, character) => {
+WaifuMarriagePhotoHelper.generateAndSaveMarriageImage = async (
+	_bot,
+	_msg,
+	character,
+	_userId,
+	_userName,
+	_target,
+	options
+) => {
+	lastMarriageCall = { character, options };
 	const cur = path.join(tempMarriagesDir, `${character.id}.jpg`);
 	const prev = path.join(tempMarriagesDir, `${character.id}_prev.jpg`);
 	if (fs.existsSync(cur)) fs.copyFileSync(cur, prev);
 	fs.writeFileSync(cur, "new-jpg");
 	return { success: true, photoPath: cur };
 };
+let lastMarriageCall = null;
 WaifuMarriagePhotoHelper.revertMarriagePhoto = async (characterId) => {
 	const prev = path.join(tempMarriagesDir, `${characterId}_prev.jpg`);
 	if (!fs.existsSync(prev)) {
@@ -171,6 +181,46 @@ async function runTests() {
 			body: JSON.stringify({ userId: "5511999999999", character: { id: "../etc", name: "Rem" } })
 		});
 		assert.strictEqual(badTraversal.status, 400);
+
+		// Foto de referência inválida -> 400 e não entra em andamento
+		const badRefPhoto = await fetch(`${srv.baseUrl}/api/waifu/marriage-photo/generate`, {
+			method: "POST",
+			headers: { "X-Market-Secret": VALID_SECRET, "Content-Type": "application/json" },
+			body: JSON.stringify({
+				userId: "5511999999999",
+				character: { id: "rem-test", name: "Rem" },
+				referenceImage: "isso-nao-e-base64!!!"
+			})
+		});
+		assert.strictEqual(badRefPhoto.status, 400);
+		assert.strictEqual((await badRefPhoto.json()).success, false);
+
+		// Foto de referência válida (data URL) é repassada ao helper como base64 puro
+		const refBase64 = Buffer.from("fake-reference-image-bytes").toString("base64");
+		const genRef = await fetch(`${srv.baseUrl}/api/waifu/marriage-photo/generate`, {
+			method: "POST",
+			headers: { "X-Market-Secret": VALID_SECRET, "Content-Type": "application/json" },
+			body: JSON.stringify({
+				userId: "5511999999999",
+				userName: "Tester",
+				character: { id: "rem-ref-test", name: "Rem", imageUrl: "/media/characters/rem/1.jpg" },
+				referenceImage: `data:image/jpeg;base64,${refBase64}`
+			})
+		}).then((r) => r.json());
+		assert.strictEqual(genRef.success, true);
+		assert.strictEqual(lastMarriageCall.options.referenceImageBase64, refBase64);
+
+		// Sem referência, a opção chega vazia (comportamento atual preservado)
+		const genNoRef = await fetch(`${srv.baseUrl}/api/waifu/marriage-photo/generate`, {
+			method: "POST",
+			headers: { "X-Market-Secret": VALID_SECRET, "Content-Type": "application/json" },
+			body: JSON.stringify({
+				userId: "5511999999999",
+				character: { id: "rem-noref-test", name: "Rem" }
+			})
+		}).then((r) => r.json());
+		assert.strictEqual(genNoRef.success, true);
+		assert.strictEqual(lastMarriageCall.options.referenceImageBase64, undefined);
 
 		// Primeira geração: não havia foto antes (existedBefore = false, hasPrevious = false)
 		const gen1 = await fetch(`${srv.baseUrl}/api/waifu/marriage-photo/generate`, {
