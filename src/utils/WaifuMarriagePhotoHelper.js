@@ -221,9 +221,10 @@ const MAX_REFERENCE_IMAGE_BYTES = 3500000;
 function normalizeReferenceImageBase64(value) {
 	if (typeof value !== "string") return null;
 	let base64 = value.trim();
-	const commaIdx = base64.indexOf(",");
-	if (base64.startsWith("data:") && commaIdx > 0) {
-		base64 = base64.slice(commaIdx + 1).trim();
+	if (base64.startsWith("data:")) {
+		const dataUrlMatch = /^data:image\/[a-zA-Z0-9.+-]+;base64,([\s\S]+)$/.exec(base64);
+		if (!dataUrlMatch) return null;
+		base64 = dataUrlMatch[1].trim();
 	}
 	if (!base64 || base64.length > Math.ceil((MAX_REFERENCE_IMAGE_BYTES * 4) / 3) + 4) return null;
 	if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return null;

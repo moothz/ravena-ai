@@ -55,6 +55,10 @@ async function main() {
 			waifuHelper.normalizeReferenceImageBase64(`data:image/jpeg;base64,${dummyBase64}`),
 			dummyBase64
 		);
+		assert.strictEqual(
+			waifuHelper.normalizeReferenceImageBase64(`data:text/plain;base64,${dummyBase64}`),
+			null
+		);
 		assert.strictEqual(waifuHelper.normalizeReferenceImageBase64(dummyBase64), dummyBase64);
 		assert.strictEqual(waifuHelper.normalizeReferenceImageBase64("nao-e-base64!!!"), null);
 		assert.strictEqual(waifuHelper.normalizeReferenceImageBase64(""), null);
