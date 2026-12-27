@@ -504,7 +504,11 @@ const FFMPEG_VALUE_FLAGS = new Set([
 	"-start_number"
 ]);
 
-const FFMPEG_BOOL_FLAGS = new Set(["-an", "-vn", "-y", "-faststart", "-shortest", "-copyts"]);
+const FFMPEG_BOOL_FLAGS = new Set(["-an", "-vn", "-y", "-shortest", "-copyts"]);
+
+// Bloqueia filtros/expressões que podem ler arquivos locais ou acessar rede via -vf/-af.
+const FFMPEG_DANGEROUS_FILTER_RE =
+	/(?:\b(?:movie|amovie|subtitles|ass|sendcmd|asendcmd|zmq|azmq|lavfi|textfile|filename)\b|(?:https?|ftp|file|pipe|concat|data):|[\\/]|(?:\.\.))/i;
 
 const FFMPEG_OUTPUT_TYPES = {
 	mp4: { mimetype: "video/mp4", kind: "video" },
@@ -556,7 +560,14 @@ function parseFfmpegArgs(args) {
 			if (i + 1 >= args.length - 1 || value === undefined || String(value).startsWith("-")) {
 				return { ok: false, error: `❌ A flag ${token} precisa de um valor.` };
 			}
-			ffmpegArgs.push(token, String(value));
+			const strValue = String(value);
+			if ((token === "-vf" || token === "-af") && FFMPEG_DANGEROUS_FILTER_RE.test(strValue)) {
+				return {
+					ok: false,
+					error: `❌ Filtro não permitido em ${token}: evite referências a arquivos ou URLs.`
+				};
+			}
+			ffmpegArgs.push(token, strValue);
 			i++;
 			continue;
 		}
@@ -645,8 +656,20 @@ async function handleFfmpeg(bot, message, args, group) {
 			`${parsed.outputName.replace(/\.[^.]+$/, "")}-${Date.now()}.${parsed.ext}`
 		);
 		tempFiles.push(outputPath);
-		await runFfmpeg(inputPath, parsed.ffmpegArgs, outputPath);
-		telemetry.setAttrs({ "ravena.ffmpeg.output.kind": parsed.kind, "ravena.ffmpeg.output.ext": parsed.ext });
+		await telemetry.withSpan(
+			"ffmpeg exec",
+			{
+				attributes: {
+					"ravena.ffmpeg.output.kind": parsed.kind,
+					"ravena.ffmpeg.output.ext": parsed.ext
+				}
+			},
+			() => runFfmpeg(inputPath, parsed.ffmpegArgs, outputPath)
+		);
+		telemetry.setAttrs({
+			"ravena.ffmpeg.output.kind": parsed.kind,
+			"ravena.ffmpeg.output.ext": parsed.ext
+		});
 
 		const outputMedia = await createMediaFromFile(outputPath, parsed.mimetype);
 		outputMedia.filename = parsed.outputName;
@@ -675,7 +698,7 @@ async function handleFfmpeg(bot, message, args, group) {
 			content: outputMedia,
 			options: {
 				caption,
-				quotedMessageId: message.origin.id._serialized,
+				quotedMessageId: message.origin?.id?._serialized,
 				goReply: message.origin
 			}
 		});

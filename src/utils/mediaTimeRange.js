@@ -141,7 +141,13 @@ function formatTimeForSection(seconds) {
 function resolveRangeAgainstDuration(range, totalDuration) {
 	if (!range || !Number.isFinite(totalDuration) || totalDuration <= 0) return null;
 	if (range.start >= totalDuration) return null;
-	const end = range.end != null ? Math.min(range.end, totalDuration) : totalDuration;
+	let rawEnd = totalDuration;
+	if (range.end != null) {
+		rawEnd = range.end;
+	} else if (range.duration != null) {
+		rawEnd = range.start + range.duration;
+	}
+	const end = Math.min(rawEnd, totalDuration);
 	if (end <= range.start) return null;
 	return { start: range.start, duration: end - range.start, end };
 }

@@ -120,6 +120,13 @@ check("resolveRangeAgainstDuration completa fim ausente", () =>
 		}
 	)
 );
+check("resolveRangeAgainstDuration respeita duration sem end", () =>
+	assert.deepStrictEqual(resolveRangeAgainstDuration({ start: 30, duration: 10, end: null }, 180), {
+		start: 30,
+		duration: 10,
+		end: 40
+	})
+);
 check("resolveRangeAgainstDuration limita fim à duração", () =>
 	assert.deepStrictEqual(resolveRangeAgainstDuration({ start: 10, duration: 999, end: 999 }, 60), {
 		start: 10,

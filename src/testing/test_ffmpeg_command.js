@@ -42,6 +42,16 @@ async function checkAsync(name, fn) {
 		const r = parseFfmpegArgs(["-vf", "scale=320:-1", "clip.mp4"]);
 		assert.deepStrictEqual(r.ffmpegArgs, ["-vf", "scale=320:-1"]);
 	});
+	check("ffmpeg: -vf/-af com filtros de leitura de arquivo/rede rejeitados", () => {
+		assert.strictEqual(parseFfmpegArgs(["-vf", "movie=/etc/passwd", "clip.mp4"]).ok, false);
+		assert.strictEqual(parseFfmpegArgs(["-vf", "subtitles=/app/.env", "clip.mp4"]).ok, false);
+		assert.strictEqual(
+			parseFfmpegArgs(["-vf", "drawtext=textfile=/app/.env", "clip.mp4"]).ok,
+			false
+		);
+		assert.strictEqual(parseFfmpegArgs(["-af", "amovie=/app/bots.json", "audio.mp3"]).ok, false);
+		assert.strictEqual(parseFfmpegArgs(["-vf", "movie=http://127.0.0.1/x", "clip.mp4"]).ok, false);
+	});
 	check("ffmpeg: -vn força áudio mesmo em .mp4", () => {
 		const r = parseFfmpegArgs(["-vn", "som.mp4"]);
 		assert.strictEqual(r.kind, "audio");
