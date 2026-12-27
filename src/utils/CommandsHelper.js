@@ -611,7 +611,7 @@ ${activeBotsLines}
 - **Sistema**: \`{day}\`, \`{date}\`, \`{time}\`, \`{data-hora}\`, \`{data-dia}\`, \`{data-mes}\`, \`{data-ano}\`
 - **Aleatórios**: \`{randomPequeno}\` (1-10), \`{randomMedio}\` (1-100), \`{randomGrande}\` (1-1000), \`{rndDado-X}\`, \`{rndDadoRange-X-Y}\`
 - **Menções**: \`{pessoa}\`, \`{group}\`, \`{contador}\`, \`{mention}\`, \`{singleMention}\`, \`{mentionOuEu}\`, \`{mentionAll}\`, \`{membroRandom}\`
-- **Web/APIs**: \`{weather:cidade}\`, \`{reddit-subreddit}\`, \`{API#GET#TEXT#url}\`
+- **Web/APIs**: \`{weather:cidade}\`, \`{reddit-subreddit}\`, \`{API#GET|POST|FORM#TEXT|JSON|IMAGE#url}\`, \`\${IMG#dados.variavel}\` (dentro de template \`JSON\` da API para enviar a URL do campo como imagem), \`{img-https://...}\` (imagem direta por URL pública)
 - **Outros**: \`{file-nome}\`, \`{cmd-comando}\` (executa outro comando como alias)
 
 ---

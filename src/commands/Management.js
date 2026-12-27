@@ -7919,11 +7919,25 @@ ${folders.map((f) => `• ${f.name}`).join("\n")}`
 				{ name: "{API#GET#TEXT#url}", description: "Faz uma requisição GET e retorna o texto" },
 				{
 					name: "{API#GET#JSON#url\ntemplate}",
-					description: "Faz uma requisição GET e formata o JSON"
+					description:
+						"Faz uma requisição GET e formata o JSON com [campo.subcampo] e/ou ${IMG#dados.variavel} para enviar a URL de um campo como imagem"
 				},
 				{
 					name: "{API#POST#TEXT#url?param=valor}",
-					description: "Faz uma requisição POST com parâmetros"
+					description: "Faz uma requisição POST com parâmetros (também aceita JSON e FORM)"
+				},
+				{
+					name: "{API#GET#IMAGE#url}",
+					description:
+						"Baixa e envia uma imagem de uma URL (também aceita POST e FORM, headers #HEADER#Nome=valor, ou caminho JSON na linha seguinte; o texto ao redor vira legenda)"
+				},
+				{
+					name: "{API#POST#IMAGE#url?param=valor}",
+					description: "Faz uma requisição POST e envia a imagem retornada"
+				},
+				{
+					name: "{img-https://...}",
+					description: "Baixa e envia uma imagem diretamente a partir de uma URL pública"
 				}
 			];
 

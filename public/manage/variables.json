@@ -251,6 +251,22 @@
 			"pattern": "^\\{reddit-[A-Za-z0-9_]+\\}$"
 		},
 		{
+			"code": "{API#GET#IMAGE#https://exemplo.com/imagem.png}",
+			"category": "avancado",
+			"label": "Baixa e envia imagem de uma API (GET, POST ou FORM; em JSON use ${IMG#dados.variavel})",
+			"example": "",
+			"media": "image",
+			"pattern": "^\\{API#(GET|POST|FORM)#(TEXT|JSON|IMAGE)#[\\s\\S]+\\}$"
+		},
+		{
+			"code": "{img-https://exemplo.com/imagem.png}",
+			"category": "avancado",
+			"label": "Baixa e envia uma imagem diretamente por URL pública",
+			"example": "",
+			"media": "image",
+			"pattern": "^\\{img-[^{}\\r\\n]+\\}$"
+		},
+		{
 			"code": "{cmd-!ping}",
 			"category": "avancado",
 			"label": "Roda outro comando e usa a resposta",

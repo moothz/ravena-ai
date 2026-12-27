@@ -104,6 +104,14 @@ document.addEventListener("DOMContentLoaded", () => {
 		{ code: "{mentionOuEu}", desc: "Menciona usuário ou autor" },
 		{ code: "{mentionAll}", desc: "Marca todos silenciosamente (exceto ignorados)" },
 		{ code: "{reddit-memes}", desc: "Post aleatório do r/memes (exemplo)" },
+		{
+			code: "{API#GET#IMAGE#https://exemplo.com/imagem.png}",
+			desc: "Imagem por API (GET/POST/FORM; em JSON use ${IMG#dados.variavel})"
+		},
+		{
+			code: "{img-https://exemplo.com/imagem.png}",
+			desc: "Imagem direta por URL pública"
+		},
 		{ code: "{nomeCanal}", desc: "Stream: Nome do canal" },
 		{ code: "{titulo}", desc: "Stream: Título da live" },
 		{ code: "{jogo}", desc: "Stream: Jogo/Categoria" },

@@ -4,7 +4,7 @@ let catalog = null;
 
 export async function loadVariables() {
 	if (!catalog) {
-		const res = await fetch("/manage/variables.json?v=20261130-lives");
+		const res = await fetch("/manage/variables.json?v=20261227-api-img");
 		catalog = await res.json();
 		for (const v of catalog.variables) v.regex = v.pattern ? new RegExp(v.pattern) : null;
 	}

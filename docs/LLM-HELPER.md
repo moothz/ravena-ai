@@ -2809,7 +2809,10 @@ Use estas variáveis ao sugerir a criação de comandos com `!g-addCmd`.
 ### 🌐 APIs e Web
 - `{weather:cidade}`: Clima atual na cidade
 - `{reddit-subreddit}`: Mídia aleatória de um subreddit
-- `{API#GET#TEXT#url}`: Resultado de texto de uma API
+- `{API#GET#TEXT#url}`: Resultado de texto de uma API (também aceita `POST` e `FORM`)
+- `{API#GET#JSON#url\ntemplate}`: Consulta JSON de uma API e formata campos com `[caminho.campo]`; aceita `${IMG#dados.variavel}` no template para baixar a URL do campo e enviar como imagem (com o texto restante como legenda)
+- `{API#GET#IMAGE#url}` / `{API#POST#IMAGE#url?param=valor}` / `{API#FORM#IMAGE#url?param=valor}`: Baixa e envia uma imagem retornada pela API (suporta `arg1`.., `#HEADER#Nome=valor`, texto ao redor como legenda, ou caminho JSON na linha seguinte)
+- `{img-https://...}`: Baixa e envia uma imagem diretamente a partir de uma URL pública
 
 ### 📁 Outros
 - `{file-nome}`: Envia arquivo de 'data/media/'
