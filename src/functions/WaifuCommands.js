@@ -9193,6 +9193,11 @@ async function listarClassificadosCmd(bot, message, args) {
 			text += `*#${idx + 1}* ${emojiRarity} *${char.name}* — _${char.series || "Sem série"}_\n`;
 			text += `👤 *Vendedor:* ${seller}\n`;
 			text += `🔍 *Busca:* _${l.interest}_\n`;
+			const divorcePrice = Number(l.divorcePrice);
+			if (Number.isFinite(divorcePrice) && divorcePrice > 0) {
+				const keys = l.keys ?? char.keys ?? 1;
+				text += `💔 *Divórcio (referência 100%):* ${divorcePrice.toLocaleString("pt-BR")} Zinthos · 🔑 ${keys}\n`;
+			}
 			text += `🆔 ID do Anúncio: \`${l.id}\`\n\n`;
 		});
 
