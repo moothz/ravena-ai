@@ -348,6 +348,21 @@ async function main() {
 			legendaryDigestService.start();
 		}
 
+		// Inicializa fila persistente de notificações de soulmate (retry com backoff)
+		const SoulmateNotificationQueueService = require("./src/services/SoulmateNotificationQueueService");
+		const soulmateQueue = SoulmateNotificationQueueService.getInstance();
+		botInstances.forEach((b) => soulmateQueue.registerBot(b));
+		if (!disableActivity) {
+			soulmateQueue.start((bot, entry) =>
+				require("./src/functions/WaifuCommands").sendSoulmateAchievement(
+					bot,
+					entry.character,
+					entry.userName,
+					entry.dateStr
+				)
+			);
+		}
+
 		// Inicializa serviço de Eventos Programados
 		const ScheduledEventService = require("./src/services/ScheduledEventService");
 		const scheduledEventService = ScheduledEventService.getInstance();
@@ -449,6 +464,11 @@ async function main() {
 		// Para o agendador do resumo de casamentos lendários
 		try {
 			require("./src/services/LegendaryMarriageDigestService").getInstance().stop();
+		} catch (_e) {}
+
+		// Para a fila de notificações de soulmate
+		try {
+			require("./src/services/SoulmateNotificationQueueService").getInstance().stop();
 		} catch (_e) {}
 
 		// Para a carga do painel da economia

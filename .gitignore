@@ -159,6 +159,7 @@ data/textos/*.txt
 !data/textos/*.example.txt
 data/novidades.json
 data/legendary_marriages.json
+data/soulmate_notifications.json
 /src/scripts
 /old
 /.Trash-1000
