@@ -477,6 +477,16 @@ async function runTests() {
 			Buffer.from("fake-grid-leak-test").toString("base64"),
 			"A mensagem do multi-roll deve usar o grid mockado"
 		);
+		// Feedback #166: o lote deve exibir o gasto explícito (9 sorteados,
+		// 1 fazenda, 0 devolvidos = 8 gastos) e o restante, não só o restante.
+		assert.ok(
+			leakMain?.options?.caption?.includes("*8 roll(s) gasto(s) neste lote*"),
+			`Caption deve exibir o gasto do lote: ${leakMain?.options?.caption}`
+		);
+		assert.ok(
+			leakMain?.options?.caption?.includes("Rolls restantes: *1/9*"),
+			"Caption deve exibir o restante após o lote"
+		);
 		assert.strictEqual(capturedPayloads.length, 9, "Deve executar os 9 rolls solicitados");
 		assert.strictEqual(
 			capturedPayloads[0]?.bonuses?.isFreeRoll,

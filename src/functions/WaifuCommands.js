@@ -2314,6 +2314,32 @@ async function refundFailedRoll(meta, reason = "media_send_failed") {
 }
 
 /**
+ * Gasto líquido de um lote de rolls: sorteados menos devolvidos (mítico/casado,
+ * que o servidor devolve ao saldo) menos bônus gratuitos da fazenda. Sem isso o
+ * retorno só mostra o restante e o usuário não vê quanto o lote consumiu.
+ */
+function computeBatchRollSpend({ drawn, refunded, farmConsumed } = {}) {
+	const d = Number(drawn) || 0;
+	const r = Number(refunded) || 0;
+	const f = Number(farmConsumed) || 0;
+	return { drawn: d, refunded: r, farmConsumed: f, paid: Math.max(0, d - r - f) };
+}
+
+function formatBatchRollSpendLine({ drawn, refunded, farmConsumed, remaining, max }) {
+	const spend = computeBatchRollSpend({ drawn, refunded, farmConsumed });
+	const parts = [
+		`${spend.drawn} sorteado(s)`,
+		`${spend.refunded} devolvido(s)`,
+		`${spend.farmConsumed} bônus da fazenda`
+	];
+	const remainingPart =
+		typeof remaining === "number" && typeof max === "number"
+			? ` · Rolls restantes: *${remaining}/${max}*`
+			: "";
+	return `🎟️ *${spend.paid} roll(s) gasto(s) neste lote* (${parts.join(" · ")})${remainingPart}`;
+}
+
+/**
  * Cria função de roll com ou sem filtro de gênero
  * @param {"MALE" | "FEMALE" | undefined} genderFilter
  */
@@ -3145,7 +3171,38 @@ function makeRollHandler(genderFilter) {
 			if (soulmateBonusTotal > 0) {
 				text += `💖 *+${soulmateBonusTotal} Roll(s) Bônus de Soulmate!*\n`;
 			}
-			text += `🎟️ Rolls restantes: ${lastRemaining}/${lastMax}`;
+			const batchSpend = computeBatchRollSpend({
+				drawn: allRollResults.length,
+				refunded: mythicRefundCount + marriedRefundCount,
+				farmConsumed: totalFarmConsumedInBatch
+			});
+			text += formatBatchRollSpendLine({
+				...batchSpend,
+				remaining: lastRemaining,
+				max: lastMax
+			});
+			// Lote é o único caminho que consome vários rolls de uma vez: logar o
+			// gasto aqui torna divergências de saldo prováveis sem forense manual.
+			logger.info(
+				`[roll-lote] user=${userId} group=${groupId} requested=${requestedRolls} drawn=${batchSpend.drawn} paid=${batchSpend.paid} refunded=${batchSpend.refunded} farm=${batchSpend.farmConsumed} refundRerolls=${refundRerollsInBatch} remaining=${lastRemaining} max=${lastMax}`
+			);
+			if (telemetry && typeof telemetry.setAttrs === "function") {
+				telemetry.setAttrs({
+					"ravena.waifu.roll_batch.requested": requestedRolls,
+					"ravena.waifu.roll_batch.drawn": batchSpend.drawn,
+					"ravena.waifu.roll_batch.paid": batchSpend.paid,
+					"ravena.waifu.roll_batch.refunded": batchSpend.refunded,
+					"ravena.waifu.roll_batch.farm_consumed": batchSpend.farmConsumed,
+					"ravena.waifu.roll_batch.remaining": lastRemaining,
+					"ravena.waifu.roll_batch.max": lastMax,
+					"ravena.waifu.roll_batch.user.id": telemetry.userIdAttr
+						? telemetry.userIdAttr(userId)
+						: userId,
+					"ravena.waifu.roll_batch.chat.id": telemetry.chatIdAttr
+						? telemetry.chatIdAttr(groupId)
+						: groupId
+				});
+			}
 			if (totalFarmConsumedInBatch > 0) {
 				const finalFarm = await ShadowGardenBonusService.getWaifuBonus(userId);
 				text += `\n🌱 *Bônus da Fazenda Usado:* ${totalFarmConsumedInBatch} roll(s) gratuitos (Restantes: ${finalFarm.rolls} rolls, ${finalFarm.tickets} tickets)`;
@@ -12897,6 +12954,8 @@ module.exports = {
 	infoCriacaoMitico,
 	handleWaifuMenuCallback,
 	buildStepRollBonuses,
+	computeBatchRollSpend,
+	formatBatchRollSpendLine,
 	refundFailedRoll,
 	lojaWaifuCmd,
 	inventarioWaifuCmd,
