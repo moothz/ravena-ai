@@ -3588,6 +3588,231 @@ async function casarWaifu(bot, message, args) {
 		}
 	}
 
+	// 1b. Lote de slots: !mu-casar 1,2,3 (vírgula/espaço/;) citando o roll ou
+	// sem citação. Só numérico com ≥2 tokens; slug, número único, reação e
+	// citação sem args seguem pelos caminhos existentes abaixo.
+	const batchTokens = (args || [])
+		.join(" ")
+		.split(/[,;\s]+/)
+		.map((t) => t.trim().replace(/^["']|["']$/g, ""))
+		.filter(Boolean);
+	if (!isReactionCall && batchTokens.length >= 2 && batchTokens.every((t) => /^\d+$/.test(t))) {
+		const slotNums = [];
+		const dupSlots = [];
+		const seenSlots = new Set();
+		for (const t of batchTokens) {
+			const n = parseInt(t, 10);
+			if (seenSlots.has(n)) dupSlots.push(n);
+			else {
+				seenSlots.add(n);
+				slotNums.push(n);
+			}
+		}
+
+		let quotedMsg = null;
+		if (typeof message.origin?.getQuotedMessage === "function") {
+			quotedMsg = await message.origin.getQuotedMessage().catch(() => null);
+		}
+		let quotedSlots = null;
+		let quotedRoll = null;
+		if (quotedMsg) {
+			const qId = quotedMsg.id?._serialized || quotedMsg.id?.id || quotedMsg.id;
+			const rollData = getRollByMessageId(qId);
+			if (rollData?.slots || rollData?.characters) {
+				quotedSlots = rollData.slots || rollData.characters;
+				quotedRoll = rollData;
+			}
+			if (!quotedSlots) {
+				const quotedText =
+					quotedMsg.caption ||
+					(typeof quotedMsg.content === "string" ? quotedMsg.content : "") ||
+					quotedMsg.body ||
+					"";
+				quotedSlots = extractMultiRollSlotsFromText(quotedText);
+			}
+		}
+
+		const succeeded = [];
+		const scheduled = [];
+		const failures = [];
+
+		for (const slotNum of slotNums) {
+			let slot = null;
+			let parentRoll = null;
+			if (quotedSlots) {
+				slot = quotedSlots.find((s) => s.slot === slotNum) || null;
+				parentRoll = quotedRoll;
+				if (!slot) {
+					failures.push({ slot: slotNum, reason: "Slot não encontrado nesta rolagem!" });
+					continue;
+				}
+			} else {
+				const activeRolls = getActiveMultiRolls(groupId);
+				const isClaimableBy = (roll, s) =>
+					s.available !== false &&
+					!s.claimed &&
+					!(
+						s.exclusiveUntil &&
+						Date.now() < s.exclusiveUntil &&
+						roll.rollerUserId &&
+						normalizeUserId(roll.rollerUserId) !== userId
+					);
+				const candidate = [];
+				activeRolls.forEach((roll) => {
+					const s = (roll.slots || roll.characters || []).find((x) => x.slot === slotNum);
+					if (s && isClaimableBy(roll, s)) candidate.push({ roll, slot: s });
+				});
+				if (candidate.length >= 1) {
+					parentRoll = candidate[0].roll;
+					slot = candidate[0].slot;
+				} else {
+					const withSlot = activeRolls.find((r) =>
+						(r.slots || r.characters || []).some((x) => x.slot === slotNum)
+					);
+					if (withSlot) {
+						parentRoll = withSlot;
+						slot = (withSlot.slots || withSlot.characters || []).find((x) => x.slot === slotNum);
+					} else {
+						failures.push({
+							slot: slotNum,
+							reason: "Nenhuma rolagem com múltiplos personagens encontrada para o slot!"
+						});
+						continue;
+					}
+				}
+			}
+
+			const displayNameSlot = slot.characterName || slot.characterId;
+			if (slot.available === false) {
+				failures.push({ slot: slotNum, reason: `*${displayNameSlot}* já possui um dono!` });
+				continue;
+			}
+			if (slot.claimed) {
+				failures.push({
+					slot: slotNum,
+					reason: `*${displayNameSlot}* já foi casado por outro jogador!`
+				});
+				continue;
+			}
+
+			const itemCharacterId = slot.characterId || slot.characterName;
+			const itemMatchedRoll = {
+				...slot,
+				isMultiRoll: true,
+				rollerUserId: parentRoll?.rollerUserId || slot.rollerUserId,
+				rollerUserName: parentRoll?.rollerUserName || slot.rollerUserName,
+				expiresAt: parentRoll?.expiresAt || slot.expiresAt
+			};
+
+			if (
+				itemMatchedRoll.exclusiveUntil &&
+				Date.now() < itemMatchedRoll.exclusiveUntil &&
+				itemMatchedRoll.rollerUserId &&
+				normalizeUserId(itemMatchedRoll.rollerUserId) !== userId
+			) {
+				const remainingExclusiveMs = itemMatchedRoll.exclusiveUntil - Date.now() + 500;
+				const charExpiresAt = itemMatchedRoll.expiresAt || Date.now() + 300000;
+				if (remainingExclusiveMs < charExpiresAt - Date.now()) {
+					const remainingSecs = Math.ceil(remainingExclusiveMs / 1000);
+					const rollerMention = itemMatchedRoll.rollerUserId.includes("@")
+						? `@${itemMatchedRoll.rollerUserId.split("@")[0]}`
+						: `@${itemMatchedRoll.rollerUserId}`;
+					scheduleMarriageTimer({
+						bot,
+						message,
+						userId,
+						groupId,
+						characterId: itemCharacterId,
+						name,
+						matchedRoll: itemMatchedRoll,
+						waitMs: remainingExclusiveMs,
+						reasonText: `🔒 *Personagem exclusivo!* A exclusividade de ${rollerMention} expira em *${remainingSecs}s*.`
+					});
+					scheduled.push({ slot: slotNum, name: displayNameSlot });
+				} else {
+					const remainingSecs = Math.max(
+						1,
+						Math.ceil((itemMatchedRoll.exclusiveUntil - Date.now()) / 1000)
+					);
+					failures.push({
+						slot: slotNum,
+						reason: `*${displayNameSlot}* é exclusivo por mais *${remainingSecs}s*!`
+					});
+				}
+				continue;
+			}
+
+			try {
+				await executeMarriageCall(
+					bot,
+					message,
+					userId,
+					groupId,
+					itemCharacterId,
+					name,
+					itemMatchedRoll
+				);
+				slot.claimed = true;
+				succeeded.push({ slot: slotNum, name: displayNameSlot });
+			} catch (err) {
+				const resData = err.response?.data;
+				const apiErr =
+					typeof resData?.error === "object" && resData?.error !== null ? resData.error : null;
+				if (
+					apiErr?.code === "CLAIM_COOLDOWN_ACTIVE" &&
+					typeof apiErr.remainingSeconds === "number" &&
+					apiErr.remainingSeconds > 0
+				) {
+					const waitMs = apiErr.remainingSeconds * 1000 + 500;
+					const charExpiresAt = itemMatchedRoll.expiresAt || Date.now() + 300000;
+					if (waitMs < charExpiresAt - Date.now()) {
+						const normRarity = apiErr.rarity ? String(apiErr.rarity).toUpperCase() : "";
+						const label = RARITY_LABEL[normRarity] || apiErr.rarity;
+						scheduleMarriageTimer({
+							bot,
+							message,
+							userId,
+							groupId,
+							characterId: itemCharacterId,
+							name,
+							matchedRoll: itemMatchedRoll,
+							waitMs,
+							reasonText: `Seu cooldown para casar com *${label}* encerra em *${apiErr.remainingSeconds}s*.`
+						});
+						scheduled.push({ slot: slotNum, name: displayNameSlot });
+						continue;
+					}
+				}
+				failures.push({
+					slot: slotNum,
+					reason:
+						apiErr?.message || resData?.message || err.message || "Erro ao realizar casamento."
+				});
+			}
+		}
+
+		let summary = "💍 *Casamentos em lote:*\n";
+		for (const s of succeeded) summary += `✅ Slot ${s.slot}: *${s.name}*\n`;
+		for (const s of scheduled) summary += `⏱️ Slot ${s.slot}: *${s.name}* (casamento agendado)\n`;
+		for (const f of failures) summary += `❌ Slot ${f.slot}: ${f.reason}\n`;
+		const uniqueDupSlots = [...new Set(dupSlots)];
+		if (uniqueDupSlots.length > 0) {
+			summary += uniqueDupSlots.map((n) => `⚠️ Slot ${n} duplicado, ignorado.`).join("\n");
+			summary += "\n";
+		}
+		telemetry.setAttrs({
+			"ravena.waifu.marry.batch_size": slotNums.length,
+			"ravena.waifu.marry.batch_succeeded": succeeded.length,
+			"ravena.waifu.marry.batch_scheduled": scheduled.length,
+			"ravena.waifu.marry.batch_failed": failures.length
+		});
+		return new ReturnMessage({
+			chatId,
+			content: summary.trim(),
+			options: { quotedMessageId: message.origin?.id?._serialized, goReply: message.origin }
+		});
+	}
+
 	// 2. Se informou um ID/slug de personagem ou número de slot diretamente como argumento
 	if (!characterId && !isReactionCall && args && args.length > 0 && args[0]) {
 		const fullInput = args
@@ -8805,7 +9030,7 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-chances\` (aliases: \`!mu-taxas\`, \`!mu-prob\`) — Consulta as taxas de drop e probabilidade da sua wishlist.\n\n`;
 
 	text += `💍 *Casamento e Harém:*\n`;
-	text += `• \`!mu-casar\` (aliases: \`!mu-c\`, \`!mu-claim\`, \`!mu-marry\`) — Casa com o personagem rolado nos últimos 300s.\n`;
+	text += `• \`!mu-casar\` (aliases: \`!mu-c\`, \`!mu-claim\`, \`!mu-marry\`) — Casa com o personagem rolado nos últimos 300s. Para casar vários slots de um multi-roll de uma vez, cite o roll e use \`!mu-casar 1,2,3\`.\n`;
 	text += `• \`!mu-foto [nova] <nome> [idFoto]\` (aliases: \`!mu-photo\`, \`!mu-fotocasal\`) — Consulta ou gera a foto oficial de casamento do casal (permite escolher a foto base).\n`;
 	text += `• \`!mu-divorciar <id>\` (aliases: \`!mu-div\`, \`!mu-d\`) — Divorcia um personagem e resgata Zinthos (com soft limite diário por raridade; 4 cotas para Soulmates).\n`;
 	text += `• \`!mu-harem [@usuário | página]\` (alias: \`!mu-h\`) — Lista todas as waifus/husbandos que você ou outro usuário possui.\n`;
@@ -12419,7 +12644,7 @@ const helper = {
 		{
 			cmd: "!mu-casar",
 			desc: "Casa com o personagem recém-sorteado dentro da janela de 300 segundos",
-			usage: ["!mu-casar", "!mu-c", "!mu-casar rem-re-zero"],
+			usage: ["!mu-casar", "!mu-c", "!mu-casar rem-re-zero", "!mu-casar 1,2,3"],
 			category: "mudae"
 		},
 		{
