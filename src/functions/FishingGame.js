@@ -2380,12 +2380,20 @@ Dynamic, action-ready close-up composition, medium depth-of-field, hyper-detaile
 			{ skipNSFW: true, isProgrammatic: true }
 		);
 
-		if (!result || !result.content || !result.content.mimetype) return null;
+		// generateImage devolve ReturnMessage único ou array [mídia, texto]
+		// quando a legenda passa de 1000 chars (imageReturnMessages).
+		let mediaMsg = null;
+		if (Array.isArray(result)) {
+			mediaMsg = result.find((m) => m.content && m.content.mimetype) || null;
+		} else if (result && result.content && result.content.mimetype) {
+			mediaMsg = result;
+		}
+		if (!mediaMsg) return null;
 
-		let processedResultMedia = result.content;
+		let processedResultMedia = mediaMsg.content;
 		try {
 			processedResultMedia = await drawTextOnRareFishImage(
-				result.content,
+				mediaMsg.content,
 				fishName,
 				fishWeight,
 				dateString
