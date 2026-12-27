@@ -6686,18 +6686,32 @@ async function verRanking(bot, message, args, group) {
 
 	// Cenário B0: Acumulado de Zinthos ganhos (!mu-rank zinthos semanal|fortuna)
 	// Usa /leaderboard/zinthos-earned (ganhos elegíveis), não o saldo atual de /leaderboard/users.
-	const earnedPeriod =
-		["semanal", "semana", "weekly"].includes(arg1) || ["semanal", "semana", "weekly"].includes(subcmd)
+	const WEEKLY_TOKENS = ["semanal", "semana", "weekly"];
+	const FORTUNE_TOKENS = ["fortuna", "fortunas", "historico", "histórico"];
+	const ZINTHOS_SUBCMDS = ["zinthos", "z", "moeda", "saldo"];
+	const isDirectEarnedSubcmd = WEEKLY_TOKENS.includes(subcmd) || FORTUNE_TOKENS.includes(subcmd);
+	const isZinthosEarnedArg =
+		ZINTHOS_SUBCMDS.includes(subcmd) &&
+		(WEEKLY_TOKENS.includes(arg1) || FORTUNE_TOKENS.includes(arg1));
+	const earnedPeriod = isDirectEarnedSubcmd
+		? WEEKLY_TOKENS.includes(subcmd)
 			? "7d"
-			: ["fortuna", "fortunas", "historico", "histórico"].includes(arg1) ||
-				  ["fortuna", "fortunas", "historico", "histórico"].includes(subcmd)
-				? "all"
-				: null;
+			: "all"
+		: isZinthosEarnedArg
+			? WEEKLY_TOKENS.includes(arg1)
+				? "7d"
+				: "all"
+			: null;
 	if (earnedPeriod) {
 		try {
-			const earnedLimit = Math.min(parseInt(args[2], 10) || 10, 50);
+			const limitArg = isDirectEarnedSubcmd ? args[1] : args[2];
+			const parsedEarnedLimit = parseInt(limitArg, 10);
+			const earnedLimit =
+				Number.isFinite(parsedEarnedLimit) && parsedEarnedLimit > 0
+					? Math.min(parsedEarnedLimit, 50)
+					: 10;
 			const { data } = await api.get("/leaderboard/zinthos-earned", {
-				params: { period: earnedPeriod, limit: earnedLimit },
+				params: { period: earnedPeriod, limit: earnedLimit }
 			});
 			const rawTopEarned = data.data?.topEarned || [];
 			const topEarned = rawTopEarned.filter((u) => !isTestRankingUser(u));
@@ -6708,7 +6722,7 @@ async function verRanking(bot, message, args, group) {
 					content:
 						earnedPeriod === "7d"
 							? "🏆 Nenhum ganho de Zinthos registrado ainda nesta semana."
-							: "🏆 Nenhum ganho de Zinthos registrado ainda no histórico.",
+							: "🏆 Nenhum ganho de Zinthos registrado ainda no histórico."
 				});
 			}
 
@@ -6717,13 +6731,13 @@ async function verRanking(bot, message, args, group) {
 					const pos = medals[idx] || `${idx + 1}.`;
 					const displayName = await resolveDisplayName(currentGroup, u.id, u.name);
 					return `${pos} ${formatRankingPlayerName(displayName, u)} — 💜 *${u.totalEarned}* Zinthos ganhos\n${rankingHaremLinkLine(u)}`;
-				}),
+				})
 			);
 
 			telemetry.setAttrs({
 				"ravena.waifu.rank_scope": earnedPeriod === "7d" ? "zinthos_semanal" : "zinthos_fortuna",
 				"ravena.waifu.rank_all": false,
-				"ravena.waifu.rank_count": topEarned.length,
+				"ravena.waifu.rank_count": topEarned.length
 			});
 
 			const header =
@@ -12403,7 +12417,13 @@ const helper = {
 		{
 			cmd: "!mu-ranking",
 			desc: "Painel de líderes consolidado (Zinthos e Casamentos por raridade). Use 'all' para ver todos; 'zinthos semanal'/'zinthos fortuna' para o acumulado de ganhos.",
-			usage: ["!mu-ranking", "!mu-rank zinthos all", "!mu-rank zinthos semanal", "!mu-rank zinthos fortuna", "!mu-rank casamentos all"],
+			usage: [
+				"!mu-ranking",
+				"!mu-rank zinthos all",
+				"!mu-rank zinthos semanal",
+				"!mu-rank zinthos fortuna",
+				"!mu-rank casamentos all"
+			],
 			category: "mudae"
 		},
 		{
