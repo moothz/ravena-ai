@@ -3,6 +3,75 @@ const Logger = require("./Logger");
 const axios = require("axios").default;
 const { processFileVariable } = require("../functions/FileManager");
 const ProfilePictureHelper = require("./ProfilePictureHelper");
+const telemetry = require("../telemetry");
+const {
+	DEFAULT_TIMEOUT_MS,
+	MAX_API_BODY_BYTES,
+	MAX_IMAGE_BYTES,
+	SafeHttpError,
+	safeAxiosRequest,
+	fetchSafeImage
+} = require("./SafeHttpClient");
+
+const FORBIDDEN_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const IMG_UNAVAILABLE_TEXT = "[imagem indisponível]";
+
+/**
+ * Resolve um caminho pontilhado em um objeto JSON sem percorrer o prototype chain.
+ * @param {*} data
+ * @param {string} dottedPath
+ * @returns {*}
+ */
+function resolveJsonPath(data, dottedPath) {
+	if (data === null || data === undefined || typeof dottedPath !== "string") {
+		return undefined;
+	}
+	const trimmed = dottedPath.trim();
+	if (!trimmed) return undefined;
+
+	const parts = trimmed.split(".");
+	let current = data;
+	for (const part of parts) {
+		if (current === null || current === undefined || typeof current !== "object") {
+			return undefined;
+		}
+		if (FORBIDDEN_JSON_KEYS.has(part)) {
+			return undefined;
+		}
+		if (!Object.prototype.hasOwnProperty.call(current, part)) {
+			return undefined;
+		}
+		current = current[part];
+	}
+	return current;
+}
+
+/**
+ * Remove um token de placeholder preservando quebras de linha limpas ao redor.
+ * @param {string} sourceText
+ * @param {string} token
+ * @returns {string}
+ */
+function stripPlaceholderToken(sourceText, token) {
+	const idx = sourceText.indexOf(token);
+	if (idx === -1) return sourceText;
+	const before = sourceText.slice(0, idx);
+	const after = sourceText.slice(idx + token.length);
+	const beforeEndsLine = before.length === 0 || before.endsWith("\n");
+	const afterStartsLine = after.length === 0 || after.startsWith("\n");
+	if (beforeEndsLine && afterStartsLine) {
+		if (before.endsWith("\n") && after.startsWith("\n")) {
+			return before + after.slice(1);
+		}
+		if (before.endsWith("\n") && after.length === 0) {
+			return before.slice(0, -1);
+		}
+		if (before.length === 0 && after.startsWith("\n")) {
+			return after.slice(1);
+		}
+	}
+	return before + after;
+}
 
 /**
  * Processa variáveis personalizadas em respostas de comandos
@@ -175,8 +244,24 @@ class CustomVariableProcessor {
 				await this.loadCustomVariables();
 			}
 
-			// Processa variáveis de API
-			processedText = await this.processAPIRequest(processedText, context, messageVariables);
+			// Processa variáveis de API e imagem por URL ({API#...}, ${IMG#...}, {img-...})
+			const apiMediaSlot = { media: null };
+			const preApiText = processedText;
+			processedText = await this.processAPIRequest(
+				processedText,
+				context,
+				messageVariables,
+				apiMediaSlot
+			);
+			if (typeof processedText === "string" && processedText.includes("{img-")) {
+				processedText = await this.processImageUrlVariable(
+					processedText,
+					context,
+					messageVariables,
+					apiMediaSlot,
+					preApiText
+				);
+			}
 
 			// Processa variáveis de tempo e data
 			processedText = this.processSystemVariables(processedText);
@@ -254,6 +339,10 @@ class CustomVariableProcessor {
 					targetExtraCandidates
 				);
 				return mediaResult;
+			}
+
+			if (apiMediaSlot.media) {
+				return await this.finalizeApiImageResponse(processedText, apiMediaSlot.media, context);
 			}
 
 			return processedText;
@@ -1023,12 +1112,270 @@ class CustomVariableProcessor {
 		return values;
 	}
 
-	/** Processa {API#MÉTODO#TIPO_RESPOSTA#URL}, com headers opcionais. */
-	async processAPIRequest(text, context, messageVariables) {
+	/**
+	 * Constrói o objeto MessageMedia a partir de um payload de imagem validado.
+	 */
+	async buildImageMediaFromPayload(payload, context) {
+		if (typeof context?.bot?.createMediaFromBase64 === "function") {
+			return await context.bot.createMediaFromBase64(
+				payload.base64,
+				payload.mimetype,
+				payload.filename
+			);
+		}
+		return {
+			mimetype: payload.mimetype,
+			data: payload.base64,
+			filename: payload.filename,
+			source: "base64",
+			isMessageMedia: true,
+			size: payload.size
+		};
+	}
+
+	/**
+	 * Baixa uma imagem com guards de segurança e telemetria OpenTelemetry.
+	 * Em caso de recusa de segurança, timeout, content-type inválido ou erro, retorna null sem quebrar o comando.
+	 */
+	async fetchImageMediaWithTelemetry(
+		{
+			source,
+			method = "GET",
+			httpMethod,
+			url,
+			data,
+			headers = {},
+			allowPlainTextUrlRedirect = false,
+			timeout = DEFAULT_TIMEOUT_MS,
+			maxBytes = MAX_IMAGE_BYTES
+		},
+		context
+	) {
+		const transportMethod = httpMethod || (method === "FORM" ? "POST" : method);
+		return await telemetry.withSpan(
+			"custom_var api.image_fetch",
+			{
+				attributes: {
+					"ravena.custom_var.source": source,
+					"ravena.custom_var.method": method
+				}
+			},
+			async (span) => {
+				try {
+					const payload = await fetchSafeImage({
+						method: transportMethod,
+						url,
+						data,
+						headers,
+						timeout,
+						maxBytes,
+						allowPlainTextUrlRedirect
+					});
+					const media = await this.buildImageMediaFromPayload(payload, context);
+					telemetry.setAttrs(
+						{
+							"ravena.custom_var.image_mime": payload.mimetype,
+							"ravena.custom_var.image_bytes": payload.size,
+							"app.outcome": "ok"
+						},
+						span
+					);
+					return media;
+				} catch (err) {
+					if (err instanceof SafeHttpError) {
+						telemetry.setAttrs(
+							{
+								"app.outcome": "rejected",
+								"app.reject.reason": err.code.toLowerCase()
+							},
+							span
+						);
+						this.logger.warn(
+							`[CustomVariableProcessor] Imagem recusada (${source}/${method}): ${err.code}`
+						);
+						return null;
+					}
+					telemetry.recordError(span, err);
+					telemetry.setAttrs({ "app.outcome": "error" }, span);
+					this.logger.error(`[CustomVariableProcessor] Falha ao baixar imagem (${source})`);
+					return null;
+				}
+			}
+		);
+	}
+
+	/**
+	 * Finaliza o envio de mídia obtida por variável de imagem, anexando texto restante como legenda.
+	 */
+	async finalizeApiImageResponse(processedText, media, context) {
+		const captionText = typeof processedText === "string" ? processedText.trim() : "";
+
+		if (captionText.length <= 1000) {
+			if (captionText.length > 0 && context) {
+				if (!context.options) {
+					context.options = {};
+				}
+				context.options.caption = captionText;
+			}
+			return media;
+		}
+
+		if (context?.bot?.sendMessage && context?.message) {
+			const chatId = context.message.group ?? context.message.author;
+			await context.bot.sendMessage(chatId, media, {
+				goReply: context.message.origin
+			});
+			return captionText;
+		}
+
+		if (context) {
+			if (!context.options) {
+				context.options = {};
+			}
+			context.options.caption = captionText.slice(0, 1000);
+		}
+		return media;
+	}
+
+	/**
+	 * Resolve wrappers ${IMG#caminho.pontilhado} e placeholders [caminho.pontilhado] em um template JSON.
+	 */
+	async processJsonTemplate(template, jsonData, context, mediaSlot) {
+		let result = template;
+		const fallbackSentinels = [];
+
+		const imgRegex = /\$\{IMG#([^{}\r\n]+)\}/g;
+		const imgMatches = Array.from(result.matchAll(imgRegex));
+		for (const imgMatch of imgMatches) {
+			const [imgToken, rawPath] = imgMatch;
+			const resolved = resolveJsonPath(jsonData, rawPath);
+
+			if (typeof resolved !== "string" || !resolved.trim()) {
+				await telemetry.withSpan(
+					"custom_var api.image_fetch",
+					{
+						attributes: {
+							"ravena.custom_var.source": "json_img_wrapper",
+							"ravena.custom_var.method": "GET"
+						}
+					},
+					async (span) => {
+						telemetry.setAttrs(
+							{
+								"app.outcome": "rejected",
+								"app.reject.reason": "path_not_found"
+							},
+							span
+						);
+					}
+				);
+				const sentinel = `__CV_IMG_FALLBACK_${fallbackSentinels.length}__`;
+				fallbackSentinels.push(sentinel);
+				result = result.replace(imgToken, sentinel);
+				continue;
+			}
+
+			if (!mediaSlot.media) {
+				const media = await this.fetchImageMediaWithTelemetry(
+					{
+						source: "json_img_wrapper",
+						method: "GET",
+						url: resolved.trim()
+					},
+					context
+				);
+				if (media) {
+					mediaSlot.media = media;
+					result = stripPlaceholderToken(result, imgToken);
+				} else {
+					const sentinel = `__CV_IMG_FALLBACK_${fallbackSentinels.length}__`;
+					fallbackSentinels.push(sentinel);
+					result = result.replace(imgToken, sentinel);
+				}
+			} else {
+				result = stripPlaceholderToken(result, imgToken);
+			}
+		}
+
+		// Substitui [variavel.caminho] no template por valores da resposta JSON
+		result = result.replace(/\[([^\]]+)\]/g, (match, jsonPath) => {
+			const value = resolveJsonPath(jsonData, jsonPath);
+			return value !== undefined ? value : "[indefinido]";
+		});
+
+		for (const sentinel of fallbackSentinels) {
+			result = result.replace(sentinel, IMG_UNAVAILABLE_TEXT);
+		}
+
+		return result;
+	}
+
+	/**
+	 * Monta a configuração da requisição (método HTTP, URL, corpo e headers) para GET, POST e FORM.
+	 */
+	buildApiRequestParams(method, url, headers) {
+		if (method === "GET") {
+			return {
+				requestMethod: "GET",
+				requestUrl: url,
+				requestData: undefined,
+				requestHeaders: headers
+			};
+		}
+
+		const qIdx = url.indexOf("?");
+		const baseUrl = qIdx !== -1 ? url.slice(0, qIdx) : url;
+		const queryParams = qIdx !== -1 ? url.slice(qIdx + 1) : "";
+
+		if (method === "POST") {
+			const data = {};
+			if (queryParams) {
+				queryParams.split("&").forEach((param) => {
+					const eqIdx = param.indexOf("=");
+					const key = eqIdx !== -1 ? param.slice(0, eqIdx) : param;
+					const value = eqIdx !== -1 ? param.slice(eqIdx + 1) : "";
+					if (key && value) {
+						data[decodeURIComponent(key)] = decodeURIComponent(value);
+					}
+				});
+			}
+			return {
+				requestMethod: "POST",
+				requestUrl: baseUrl,
+				requestData: data,
+				requestHeaders: headers
+			};
+		}
+
+		// FORM
+		const formData = new URLSearchParams();
+		if (queryParams) {
+			queryParams.split("&").forEach((param) => {
+				const eqIdx = param.indexOf("=");
+				const key = eqIdx !== -1 ? param.slice(0, eqIdx) : param;
+				const value = eqIdx !== -1 ? param.slice(eqIdx + 1) : "";
+				if (key && value) {
+					formData.append(decodeURIComponent(key), decodeURIComponent(value));
+				}
+			});
+		}
+		return {
+			requestMethod: "POST",
+			requestUrl: baseUrl,
+			requestData: formData,
+			requestHeaders: {
+				"content-type": "application/x-www-form-urlencoded",
+				...headers
+			}
+		};
+	}
+
+	/** Processa {API#MÉTODO#TIPO_RESPOSTA#URL}, com headers opcionais, IMAGE e ${IMG#caminho}. */
+	async processAPIRequest(text, context, messageVariables, mediaSlot = { media: null }) {
 		try {
 			// Expressão regular para encontrar variáveis de solicitação de API
 			const apiRegex =
-				/{API#(GET|POST|FORM)#(TEXT|JSON)#((?:[^{}]|\{(?:mensagemCitada|autor|autorCitado|midiaCitada)\})+)}/gs;
+				/\{API#(GET|POST|FORM)#(TEXT|JSON|IMAGE)#((?:\$\{IMG#[^{}\r\n]+\}|\{(?:mensagemCitada|autor|autorCitado|midiaCitada)\}|[^{}])+)\}/gs;
 
 			// Encontra todas as variáveis de solicitação de API
 			const matches = Array.from(text.matchAll(apiRegex));
@@ -1037,39 +1384,39 @@ class CustomVariableProcessor {
 
 			this.logger.debug(`Encontradas ${matches.length} variáveis de API para processar`);
 
+			const substitute = (value) =>
+				value.replace(
+					/arg(\d+)|\{(mensagemCitada|autor|autorCitado|midiaCitada)\}/g,
+					(match, index, name) => {
+						if (name) return encodeURIComponent(messageVariables[name] ?? "");
+						if (!Array.isArray(context?.command?.args)) return match;
+						return encodeURIComponent(context.command.args[Number(index) - 1] ?? "");
+					}
+				);
+
 			// Processa cada correspondência
 			for (const match of matches) {
 				const [fullMatch, method, responseType, urlAndTemplate] = match;
 
 				try {
-					// Divide URL e template (para tipo de resposta JSON)
-					let url, template;
-					if (responseType === "JSON") {
-						// Encontra a primeira quebra de linha para separar URL do template
+					// Divide URL e template (para JSON ou IMAGE com template/caminho na linha seguinte)
+					let url;
+					let template = "";
+					if (responseType === "JSON" || responseType === "IMAGE") {
 						const firstLineBreak = urlAndTemplate.indexOf("\n");
 						if (firstLineBreak !== -1) {
 							url = urlAndTemplate.substring(0, firstLineBreak).trim();
 							template = urlAndTemplate.substring(firstLineBreak + 1).trim();
 						} else {
 							url = urlAndTemplate.trim();
-							template = "";
 						}
 					} else {
 						url = urlAndTemplate.trim();
 					}
 
 					// Headers: #HEADER#Nome=valor (valor percent-encoded, como na query).
-					const [requestUrl, ...headerParts] = url.split("#HEADER#");
-					const substitute = (value) =>
-						value.replace(
-							/arg(\d+)|\{(mensagemCitada|autor|autorCitado|midiaCitada)\}/g,
-							(match, index, name) => {
-								if (name) return encodeURIComponent(messageVariables[name] ?? "");
-								if (!Array.isArray(context?.command?.args)) return match;
-								return encodeURIComponent(context.command.args[Number(index) - 1] ?? "");
-							}
-						);
-					url = substitute(requestUrl);
+					const [requestUrlRaw, ...headerParts] = url.split("#HEADER#");
+					url = substitute(requestUrlRaw);
 					const headers = Object.create(null);
 					for (const part of headerParts) {
 						const separator = part.indexOf("=");
@@ -1082,79 +1429,148 @@ class CustomVariableProcessor {
 						if (value) headers[name.toLowerCase()] = value;
 					}
 
-					this.logger.debug(`Processando solicitação de API: ${method}`);
+					this.logger.debug(`Processando solicitação de API: ${method} (${responseType})`);
 
-					// Faz a solicitação de API real
-					let response;
-					if (method === "GET") {
-						response = await axios.get(url, { headers, timeout: 10000 });
-					} else if (method === "POST") {
-						// Analisa a URL para extrair dados
-						const [baseUrl, queryParams] = url.split("?");
-						const data = {};
+					const { requestMethod, requestUrl, requestData, requestHeaders } =
+						this.buildApiRequestParams(method, url, headers);
 
-						if (queryParams) {
-							queryParams.split("&").forEach((param) => {
-								const [key, value] = param.split("=");
-								if (key && value) {
-									data[decodeURIComponent(key)] = decodeURIComponent(value);
-								}
-							});
+					if (responseType === "IMAGE" && !template) {
+						// Endpoint retorna bytes de imagem diretamente (ou URL em text/plain)
+						if (!mediaSlot.media) {
+							const media = await this.fetchImageMediaWithTelemetry(
+								{
+									source: "api_image",
+									method,
+									httpMethod: requestMethod,
+									url: requestUrl,
+									data: requestData,
+									headers: requestHeaders,
+									allowPlainTextUrlRedirect: true
+								},
+								context
+							);
+							if (media) {
+								mediaSlot.media = media;
+								text = stripPlaceholderToken(text, fullMatch);
+							} else {
+								text = text.replace(fullMatch, IMG_UNAVAILABLE_TEXT);
+							}
+						} else {
+							text = stripPlaceholderToken(text, fullMatch);
 						}
-
-						response = await axios.post(baseUrl, data, { headers, timeout: 10000 });
-					} else if (method === "FORM") {
-						// Analisa a URL para extrair dados do formulário
-						const [baseUrl, queryParams] = url.split("?");
-						const formData = new URLSearchParams();
-
-						if (queryParams) {
-							queryParams.split("&").forEach((param) => {
-								const [key, value] = param.split("=");
-								if (key && value) {
-									formData.append(decodeURIComponent(key), decodeURIComponent(value));
-								}
-							});
-						}
-
-						response = await axios.post(baseUrl, formData, {
-							headers: {
-								"content-type": "application/x-www-form-urlencoded",
-								...headers
-							},
-							timeout: 10000
-						});
+						continue;
 					}
+
+					// Faz a solicitação de API real com proteção SSRF e limite de tamanho
+					const { response } = await safeAxiosRequest({
+						method: requestMethod,
+						url: requestUrl,
+						data: requestData,
+						headers: requestHeaders,
+						timeout: DEFAULT_TIMEOUT_MS,
+						maxContentLength: MAX_API_BODY_BYTES
+					});
 
 					// Processa a resposta com base no tipo de resposta
 					let result;
 					if (responseType === "TEXT") {
-						// Retorna a resposta de texto bruto
 						result =
 							typeof response.data === "string" ? response.data : JSON.stringify(response.data);
 					} else if (responseType === "JSON") {
-						// Processa o template JSON
-						const jsonData = response.data;
-
-						// Substitui [variavel.caminho] no template por valores da resposta JSON
-						result = template.replace(/\[([^\]]+)\]/g, (match, path) => {
-							// Navega no objeto JSON usando o caminho
-							const parts = path.split(".");
-							let value = jsonData;
-
-							for (const part of parts) {
-								if (value === undefined || value === null) {
-									return "[indefinido]";
+						let jsonData = response.data;
+						if (typeof jsonData === "string") {
+							try {
+								jsonData = JSON.parse(jsonData);
+							} catch {
+								// Mantém string se não for JSON válido
+							}
+						}
+						result = await this.processJsonTemplate(template, jsonData, context, mediaSlot);
+					} else if (responseType === "IMAGE") {
+						// {API#MÉTODO#IMAGE#url\n<template ou caminho>} -> resolve URL do JSON e baixa a imagem
+						let jsonData = response.data;
+						if (typeof jsonData === "string") {
+							try {
+								jsonData = JSON.parse(jsonData);
+							} catch {
+								jsonData = null;
+							}
+						}
+						if (/\$\{IMG#[^{}\r\n]+\}/.test(template)) {
+							result = await this.processJsonTemplate(template, jsonData, context, mediaSlot);
+						} else {
+							let imageUrl = "";
+							let remainingCaption = "";
+							if (/\[[^\]]+\]/.test(template)) {
+								const expanded = template.replace(/\[([^\]]+)\]/g, (m, jsonPath) => {
+									const val = resolveJsonPath(jsonData, jsonPath);
+									return val !== undefined && val !== null ? String(val) : "";
+								});
+								const lines = expanded.split("\n");
+								const urlLineIdx = lines.findIndex((line) => /^https?:\/\/\S+$/i.test(line.trim()));
+								if (urlLineIdx !== -1) {
+									imageUrl = lines[urlLineIdx].trim();
+									lines.splice(urlLineIdx, 1);
+									remainingCaption = lines.join("\n").trim();
+								} else {
+									imageUrl = expanded.trim();
 								}
-								value = value[part];
+							} else {
+								const val = resolveJsonPath(jsonData, template);
+								imageUrl = typeof val === "string" ? val.trim() : "";
 							}
 
-							return value !== undefined ? value : "[indefinido]";
-						});
+							if (!imageUrl) {
+								await telemetry.withSpan(
+									"custom_var api.image_fetch",
+									{
+										attributes: {
+											"ravena.custom_var.source": "api_image",
+											"ravena.custom_var.method": method
+										}
+									},
+									async (span) => {
+										telemetry.setAttrs(
+											{
+												"app.outcome": "rejected",
+												"app.reject.reason": "path_not_found"
+											},
+											span
+										);
+									}
+								);
+								result = remainingCaption
+									? `${remainingCaption}\n${IMG_UNAVAILABLE_TEXT}`
+									: IMG_UNAVAILABLE_TEXT;
+							} else if (!mediaSlot.media) {
+								const media = await this.fetchImageMediaWithTelemetry(
+									{
+										source: "api_image",
+										method: "GET",
+										url: imageUrl
+									},
+									context
+								);
+								if (media) {
+									mediaSlot.media = media;
+									result = remainingCaption;
+								} else {
+									result = remainingCaption
+										? `${remainingCaption}\n${IMG_UNAVAILABLE_TEXT}`
+										: IMG_UNAVAILABLE_TEXT;
+								}
+							} else {
+								result = remainingCaption;
+							}
+						}
 					}
 
 					// Substitui a variável de API pelo resultado
-					text = text.replace(fullMatch, () => result);
+					if (typeof result === "string" && result.trim() === "") {
+						text = stripPlaceholderToken(text, fullMatch);
+					} else {
+						text = text.replace(fullMatch, () => result);
+					}
 				} catch (apiError) {
 					// Erros do axios podem conter a configuração completa, incluindo credenciais.
 					this.logger.error("Erro na requisição API");
@@ -1165,6 +1581,65 @@ class CustomVariableProcessor {
 			return text;
 		} catch (error) {
 			this.logger.error("Erro ao processar solicitações de API:", error);
+			return text;
+		}
+	}
+
+	/**
+	 * Processa variáveis de imagem direta por URL no formato {img-https://...}
+	 */
+	async processImageUrlVariable(
+		text,
+		context,
+		messageVariables,
+		mediaSlot = { media: null },
+		preApiText = ""
+	) {
+		try {
+			const imgUrlRegex =
+				/\{img-((?:[^{}\r\n]|\{(?:mensagemCitada|autor|autorCitado|midiaCitada)\})+)\}/g;
+			const matches = Array.from(text.matchAll(imgUrlRegex));
+			if (matches.length === 0) return text;
+			messageVariables ??= await this.getMessageVariables(text, context);
+
+			const substitute = (value) =>
+				value.replace(
+					/arg(\d+)|\{(mensagemCitada|autor|autorCitado|midiaCitada)\}/g,
+					(match, index, name) => {
+						if (name) return encodeURIComponent(messageVariables[name] ?? "");
+						if (!Array.isArray(context?.command?.args)) return match;
+						return encodeURIComponent(context.command.args[Number(index) - 1] ?? "");
+					}
+				);
+
+			for (const match of matches) {
+				const [fullMatch, rawTarget] = match;
+				const existedBeforeApi = typeof preApiText === "string" && preApiText.includes(fullMatch);
+				const resolvedUrl = (existedBeforeApi ? substitute(rawTarget) : rawTarget).trim();
+
+				if (!mediaSlot.media) {
+					const media = await this.fetchImageMediaWithTelemetry(
+						{
+							source: "img_url",
+							method: "GET",
+							url: resolvedUrl
+						},
+						context
+					);
+					if (media) {
+						mediaSlot.media = media;
+						text = stripPlaceholderToken(text, fullMatch);
+					} else {
+						text = text.replace(fullMatch, IMG_UNAVAILABLE_TEXT);
+					}
+				} else {
+					text = stripPlaceholderToken(text, fullMatch);
+				}
+			}
+
+			return text;
+		} catch (error) {
+			this.logger.error("Erro ao processar variável {img-url}:", error);
 			return text;
 		}
 	}
