@@ -2,6 +2,7 @@ process.env.DISABLE_STICKER_SCRAPER_TIMER = "true";
 process.env.DISABLE_ACTIVITY = "true";
 
 const assert = require("assert");
+const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const express = require("express");
@@ -99,6 +100,9 @@ async function main() {
 	} finally {
 		WaifuCommands.notifySoulmateAchievement = origNotify;
 		await new Promise((resolve) => server.close(resolve));
+		try {
+			fs.unlinkSync(process.env.SOULMATE_NOTIFICATIONS_FILE);
+		} catch (_e) {}
 	}
 	process.exit(0);
 }

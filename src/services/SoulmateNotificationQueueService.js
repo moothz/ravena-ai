@@ -25,6 +25,7 @@ const fs = require("fs").promises;
 const path = require("path");
 const Logger = require("../utils/Logger");
 const telemetry = require("../telemetry");
+const { isMainBot } = require("../utils/mainBot");
 
 const logger = new Logger("soulmate-notification-queue");
 
@@ -75,7 +76,20 @@ class SoulmateNotificationQueueService {
 		this.isRunning = false;
 		this.isProcessing = false;
 		this.registeredBots = new Set();
+		this.inFlight = new Set();
 		this.writeLock = Promise.resolve();
+	}
+
+	isInFlight(key) {
+		return Boolean(key && this.inFlight.has(key));
+	}
+
+	markInFlight(key) {
+		if (key) this.inFlight.add(key);
+	}
+
+	clearInFlight(key) {
+		if (key) this.inFlight.delete(key);
 	}
 
 	static getInstance(options = {}) {
@@ -177,8 +191,8 @@ class SoulmateNotificationQueueService {
 						userName: String(userName || "Jogador"),
 						dateStr: dateStr ? String(dateStr) : null,
 						status: "pending",
-						attempts: existing && existing.status === "failed" && force ? existing.attempts : 0,
-						nextRetryAt: now,
+						attempts: 0,
+						nextRetryAt: now + RETRY_DELAYS_MS[0],
 						lastError: null,
 						createdAt: existing?.createdAt || now,
 						updatedAt: now,
@@ -250,7 +264,13 @@ class SoulmateNotificationQueueService {
 		const due = await this.listDue();
 		let sent = 0;
 		let failed = 0;
+		let skipped = 0;
 		for (const entry of due) {
+			if (this.inFlight.has(entry.key)) {
+				skipped += 1;
+				continue;
+			}
+			this.inFlight.add(entry.key);
 			try {
 				const ok = await sendFn(bot, entry);
 				if (ok) {
@@ -263,20 +283,41 @@ class SoulmateNotificationQueueService {
 			} catch (err) {
 				await this.recordFailure(entry.key, err);
 				failed += 1;
+			} finally {
+				this.inFlight.delete(entry.key);
 			}
 		}
-		return { sent, failed, skipped: 0 };
+		return { sent, failed, skipped };
+	}
+
+	resolveBot() {
+		const bots = [...this.registeredBots];
+		const canSend = (b) =>
+			typeof b.sendReturnMessages === "function" || typeof b.sendMessage === "function";
+		return (
+			bots.find(
+				(b) =>
+					canSend(b) &&
+					!b.useTelegram &&
+					!b.useDiscord &&
+					(isMainBot(b) || b.vip) &&
+					(b.isConnected || b.testMode)
+			) ||
+			bots.find(
+				(b) => canSend(b) && !b.useTelegram && !b.useDiscord && (b.isConnected || b.testMode)
+			) ||
+			bots.find(canSend) ||
+			null
+		);
 	}
 
 	async flushPending(sendFn) {
 		if (this.isProcessing) return { sent: 0, failed: 0, skipped: 0 };
-		const bot = [...this.registeredBots].find(
-			(b) => typeof b.sendReturnMessages === "function" || typeof b.sendMessage === "function"
-		);
+		const bot = this.resolveBot();
 		if (!bot) return { sent: 0, failed: 0, skipped: 0 };
 		this.isProcessing = true;
 		try {
-			return await telemetry.withSpan("waifu soulmate.queue.flush", {}, () =>
+			return await telemetry.withSpan("waifu soulmate.queue.flush", { root: true }, () =>
 				this.processDue(bot, sendFn)
 			);
 		} catch (err) {

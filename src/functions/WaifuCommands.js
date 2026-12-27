@@ -12739,17 +12739,30 @@ async function notifySoulmateAchievement(
 			if (enq.deduped && enq.entry && enq.entry.status === "sent") {
 				return true;
 			}
+			if (queue.isInFlight(key)) {
+				return false;
+			}
 		} catch (eQ) {
 			logger.error("[notifySoulmateAchievement] Falha ao registrar na fila:", eQ);
 			key = null;
 		}
 	}
+	if (queue && key) queue.markInFlight(key);
 	let ok = false;
 	try {
-		ok = await sendSoulmateAchievement(bot, character, userName, customDateStr, customChatId, customMedia);
+		ok = await sendSoulmateAchievement(
+			bot,
+			character,
+			userName,
+			customDateStr,
+			customChatId,
+			customMedia
+		);
 	} catch (err) {
 		logger.error("Erro ao notificar conquista de Soulmate:", err);
 		ok = false;
+	} finally {
+		if (queue && key) queue.clearInFlight(key);
 	}
 	if (queue && key) {
 		try {

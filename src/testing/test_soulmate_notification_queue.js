@@ -12,11 +12,15 @@ const Queue = require("../services/SoulmateNotificationQueueService");
 const FakeBot = require("./FakeBot");
 const WaifuCommands = require("../functions/WaifuCommands");
 
-const tmpFile = () =>
-	path.join(
+const tmpFiles = [];
+const tmpFile = () => {
+	const file = path.join(
 		os.tmpdir(),
 		`soulmate-queue-${process.pid}-${Math.random().toString(36).slice(2)}.json`
 	);
+	tmpFiles.push(file);
+	return file;
+};
 
 function freshQueue(file) {
 	process.env.SOULMATE_NOTIFICATIONS_FILE = file;
@@ -89,6 +93,41 @@ async function testQueueService() {
 	const final = await q.findEntry({ userName: "Jogador Teste", characterId: "tatsumaki" });
 	assert.strictEqual(final.status, "failed", "tentativas esgotadas viram failed");
 	assert.strictEqual(final.attempts, Queue.MAX_ATTEMPTS, "contador acumula até o teto");
+
+	// force em entrada failed zera tentativas para permitir novo ciclo de retries
+	const reforced = await q.enqueue({
+		character: { ...char, id: "tatsumaki", name: "Tatsumaki" },
+		userName: "Jogador Teste",
+		force: true
+	});
+	assert.strictEqual(reforced.deduped, false, "force em failed reabre");
+	assert.strictEqual(reforced.entry.attempts, 0, "force em failed zera contador de tentativas");
+
+	// processDue pula entradas já em voo (evita duplicata com envio inicial)
+	const qInFlight = freshQueue(tmpFile());
+	const enqFlight = await qInFlight.enqueue({ character: char, userName: "Em Voo" });
+	const storeFlight = await qInFlight.readStore();
+	storeFlight[enqFlight.entry.key].nextRetryAt = Date.now() - 1000;
+	await qInFlight.writeStore(storeFlight);
+	qInFlight.markInFlight(enqFlight.entry.key);
+	let flightCalls = 0;
+	const resFlight = await qInFlight.processDue(null, async () => {
+		flightCalls += 1;
+		return true;
+	});
+	qInFlight.clearInFlight(enqFlight.entry.key);
+	assert.strictEqual(flightCalls, 0, "entrada em voo não deve ser duplicada por processDue");
+	assert.strictEqual(resFlight.skipped, 1);
+
+	// resolveBot prefere bot WhatsApp conectado sobre Telegram/desconectado
+	const qBot = freshQueue(tmpFile());
+	const tgBot = { id: "tg", useTelegram: true, isConnected: true, sendReturnMessages: () => {} };
+	const waOffline = { id: "wa-off", isConnected: false, sendReturnMessages: () => {} };
+	const waOnline = { id: "wa-on", isConnected: true, vip: true, sendReturnMessages: () => {} };
+	qBot.registerBot(tgBot);
+	qBot.registerBot(waOffline);
+	qBot.registerBot(waOnline);
+	assert.strictEqual(qBot.resolveBot().id, "wa-on", "resolveBot deve preferir WhatsApp conectado");
 
 	// Sender que lança erro é capturado como falha, sem propagar
 	const q2 = freshQueue(tmpFile());
@@ -168,9 +207,17 @@ async function testNotifyWrapper() {
 }
 
 async function main() {
-	await testQueueService();
-	await testNotifyWrapper();
-	console.log("--- All Soulmate Queue Tests Passed! ---");
+	try {
+		await testQueueService();
+		await testNotifyWrapper();
+		console.log("--- All Soulmate Queue Tests Passed! ---");
+	} finally {
+		for (const f of tmpFiles) {
+			try {
+				fs.unlinkSync(f);
+			} catch (_e) {}
+		}
+	}
 	process.exit(0);
 }
 
