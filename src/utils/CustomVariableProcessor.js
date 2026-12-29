@@ -10,11 +10,17 @@ const {
 	MAX_IMAGE_BYTES,
 	SafeHttpError,
 	safeAxiosRequest,
-	fetchSafeImage
+	fetchSafeMedia
 } = require("./SafeHttpClient");
 
 const FORBIDDEN_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const IMG_UNAVAILABLE_TEXT = "[imagem indisponível]";
+const MEDIA_UNAVAILABLE_TEXTS = {
+	image: "[imagem indisponível]",
+	video: "[vídeo indisponível]",
+	audio: "[áudio indisponível]"
+};
+const API_MEDIA_KIND = { IMAGE: "image", VIDEO: "video", AUDIO: "audio" };
 
 /**
  * Resolve um caminho pontilhado em um objeto JSON sem percorrer o prototype chain.
@@ -260,6 +266,28 @@ class CustomVariableProcessor {
 					messageVariables,
 					apiMediaSlot,
 					preApiText
+				);
+			}
+			if (typeof processedText === "string" && processedText.includes("{vid-")) {
+				processedText = await this.processMediaUrlVariable(
+					processedText,
+					context,
+					messageVariables,
+					apiMediaSlot,
+					preApiText,
+					"vid",
+					"video"
+				);
+			}
+			if (typeof processedText === "string" && processedText.includes("{aud-")) {
+				processedText = await this.processMediaUrlVariable(
+					processedText,
+					context,
+					messageVariables,
+					apiMediaSlot,
+					preApiText,
+					"aud",
+					"audio"
 				);
 			}
 
@@ -1113,9 +1141,9 @@ class CustomVariableProcessor {
 	}
 
 	/**
-	 * Constrói o objeto MessageMedia a partir de um payload de imagem validado.
+	 * Constrói o objeto MessageMedia a partir de um payload de mídia validado.
 	 */
-	async buildImageMediaFromPayload(payload, context) {
+	async buildMediaFromPayload(payload, context) {
 		if (typeof context?.bot?.createMediaFromBase64 === "function") {
 			return await context.bot.createMediaFromBase64(
 				payload.base64,
@@ -1134,12 +1162,13 @@ class CustomVariableProcessor {
 	}
 
 	/**
-	 * Baixa uma imagem com guards de segurança e telemetria OpenTelemetry.
+	 * Baixa uma mídia com guards de segurança e telemetria OpenTelemetry.
 	 * Em caso de recusa de segurança, timeout, content-type inválido ou erro, retorna null sem quebrar o comando.
 	 */
-	async fetchImageMediaWithTelemetry(
+	async fetchMediaWithTelemetry(
 		{
 			source,
+			kind = "image",
 			method = "GET",
 			httpMethod,
 			url,
@@ -1153,7 +1182,7 @@ class CustomVariableProcessor {
 	) {
 		const transportMethod = httpMethod || (method === "FORM" ? "POST" : method);
 		return await telemetry.withSpan(
-			"custom_var api.image_fetch",
+			`custom_var api.${kind}_fetch`,
 			{
 				attributes: {
 					"ravena.custom_var.source": source,
@@ -1162,16 +1191,17 @@ class CustomVariableProcessor {
 			},
 			async (span) => {
 				try {
-					const payload = await fetchSafeImage({
+					const payload = await fetchSafeMedia({
 						method: transportMethod,
 						url,
 						data,
 						headers,
 						timeout,
 						maxBytes,
-						allowPlainTextUrlRedirect
+						allowPlainTextUrlRedirect,
+						kind
 					});
-					const media = await this.buildImageMediaFromPayload(payload, context);
+					const media = await this.buildMediaFromPayload(payload, context);
 					telemetry.setAttrs(
 						{
 							"ravena.custom_var.image_mime": payload.mimetype,
@@ -1191,17 +1221,21 @@ class CustomVariableProcessor {
 							span
 						);
 						this.logger.warn(
-							`[CustomVariableProcessor] Imagem recusada (${source}/${method}): ${err.code}`
+							`[CustomVariableProcessor] Mídia recusada (${source}/${method}): ${err.code}`
 						);
 						return null;
 					}
 					telemetry.recordError(span, err);
 					telemetry.setAttrs({ "app.outcome": "error" }, span);
-					this.logger.error(`[CustomVariableProcessor] Falha ao baixar imagem (${source})`);
+					this.logger.error(`[CustomVariableProcessor] Falha ao baixar mídia (${source})`);
 					return null;
 				}
 			}
 		);
+	}
+
+	async fetchImageMediaWithTelemetry(options, context) {
+		return this.fetchMediaWithTelemetry({ ...options, kind: "image" }, context);
 	}
 
 	/**
@@ -1243,19 +1277,23 @@ class CustomVariableProcessor {
 	async processJsonTemplate(template, jsonData, context, mediaSlot) {
 		let result = template;
 		const fallbackSentinels = [];
+		const fallbackUnavailable = new Map();
 
-		const imgRegex = /\$\{IMG#([^{}\r\n]+)\}/g;
+		const imgRegex = /\$\{(IMG|VID|AUD)#([^{}\r\n]+)\}/g;
+		const WRAPPER_KIND = { IMG: "image", VID: "video", AUD: "audio" };
 		const imgMatches = Array.from(result.matchAll(imgRegex));
 		for (const imgMatch of imgMatches) {
-			const [imgToken, rawPath] = imgMatch;
+			const [imgToken, wrapper, rawPath] = imgMatch;
+			const kind = WRAPPER_KIND[wrapper] || "image";
+			const unavailableText = MEDIA_UNAVAILABLE_TEXTS[kind] || IMG_UNAVAILABLE_TEXT;
 			const resolved = resolveJsonPath(jsonData, rawPath);
 
 			if (typeof resolved !== "string" || !resolved.trim()) {
 				await telemetry.withSpan(
-					"custom_var api.image_fetch",
+					`custom_var api.${kind}_fetch`,
 					{
 						attributes: {
-							"ravena.custom_var.source": "json_img_wrapper",
+							"ravena.custom_var.source": "json_media_wrapper",
 							"ravena.custom_var.method": "GET"
 						}
 					},
@@ -1271,14 +1309,16 @@ class CustomVariableProcessor {
 				);
 				const sentinel = `__CV_IMG_FALLBACK_${fallbackSentinels.length}__`;
 				fallbackSentinels.push(sentinel);
+				fallbackUnavailable.set(sentinel, unavailableText);
 				result = result.replace(imgToken, sentinel);
 				continue;
 			}
 
 			if (!mediaSlot.media) {
-				const media = await this.fetchImageMediaWithTelemetry(
+				const media = await this.fetchMediaWithTelemetry(
 					{
-						source: "json_img_wrapper",
+						source: "json_media_wrapper",
+						kind,
 						method: "GET",
 						url: resolved.trim()
 					},
@@ -1290,6 +1330,7 @@ class CustomVariableProcessor {
 				} else {
 					const sentinel = `__CV_IMG_FALLBACK_${fallbackSentinels.length}__`;
 					fallbackSentinels.push(sentinel);
+					fallbackUnavailable.set(sentinel, unavailableText);
 					result = result.replace(imgToken, sentinel);
 				}
 			} else {
@@ -1304,7 +1345,7 @@ class CustomVariableProcessor {
 		});
 
 		for (const sentinel of fallbackSentinels) {
-			result = result.replace(sentinel, IMG_UNAVAILABLE_TEXT);
+			result = result.replace(sentinel, fallbackUnavailable.get(sentinel) || IMG_UNAVAILABLE_TEXT);
 		}
 
 		return result;
@@ -1375,7 +1416,7 @@ class CustomVariableProcessor {
 		try {
 			// Expressão regular para encontrar variáveis de solicitação de API
 			const apiRegex =
-				/\{API#(GET|POST|FORM)#(TEXT|JSON|IMAGE)#((?:\$\{IMG#[^{}\r\n]+\}|\{(?:mensagemCitada|autor|autorCitado|midiaCitada)\}|[^{}])+)\}/gs;
+				/\{API#(GET|POST|FORM)#(TEXT|JSON|IMAGE|VIDEO|AUDIO)#((?:\$\{(?:IMG|VID|AUD)#[^{}\r\n]+\}|\{(?:mensagemCitada|autor|autorCitado|midiaCitada)\}|[^{}])+)\}/gs;
 
 			// Encontra todas as variáveis de solicitação de API
 			const matches = Array.from(text.matchAll(apiRegex));
@@ -1402,7 +1443,7 @@ class CustomVariableProcessor {
 					// Divide URL e template (para JSON ou IMAGE com template/caminho na linha seguinte)
 					let url;
 					let template = "";
-					if (responseType === "JSON" || responseType === "IMAGE") {
+					if (responseType === "JSON" || API_MEDIA_KIND[responseType]) {
 						const firstLineBreak = urlAndTemplate.indexOf("\n");
 						if (firstLineBreak !== -1) {
 							url = urlAndTemplate.substring(0, firstLineBreak).trim();
@@ -1434,12 +1475,13 @@ class CustomVariableProcessor {
 					const { requestMethod, requestUrl, requestData, requestHeaders } =
 						this.buildApiRequestParams(method, url, headers);
 
-					if (responseType === "IMAGE" && !template) {
-						// Endpoint retorna bytes de imagem diretamente (ou URL em text/plain)
+					if (API_MEDIA_KIND[responseType] && !template) {
+						// Endpoint retorna bytes de mídia diretamente (ou URL em text/plain)
 						if (!mediaSlot.media) {
-							const media = await this.fetchImageMediaWithTelemetry(
+							const media = await this.fetchMediaWithTelemetry(
 								{
-									source: "api_image",
+									source: `api_${API_MEDIA_KIND[responseType]}`,
+									kind: API_MEDIA_KIND[responseType],
 									method,
 									httpMethod: requestMethod,
 									url: requestUrl,
@@ -1453,7 +1495,10 @@ class CustomVariableProcessor {
 								mediaSlot.media = media;
 								text = stripPlaceholderToken(text, fullMatch);
 							} else {
-								text = text.replace(fullMatch, IMG_UNAVAILABLE_TEXT);
+								text = text.replace(
+									fullMatch,
+									MEDIA_UNAVAILABLE_TEXTS[API_MEDIA_KIND[responseType]] || IMG_UNAVAILABLE_TEXT
+								);
 							}
 						} else {
 							text = stripPlaceholderToken(text, fullMatch);
@@ -1486,8 +1531,10 @@ class CustomVariableProcessor {
 							}
 						}
 						result = await this.processJsonTemplate(template, jsonData, context, mediaSlot);
-					} else if (responseType === "IMAGE") {
-						// {API#MÉTODO#IMAGE#url\n<template ou caminho>} -> resolve URL do JSON e baixa a imagem
+					} else if (API_MEDIA_KIND[responseType]) {
+						// {API#MÉTODO#IMAGE|VIDEO|AUDIO#url\n<template ou caminho>} -> resolve URL do JSON e baixa a mídia
+						const mediaKind = API_MEDIA_KIND[responseType];
+						const mediaUnavailable = MEDIA_UNAVAILABLE_TEXTS[mediaKind] || IMG_UNAVAILABLE_TEXT;
 						let jsonData = response.data;
 						if (typeof jsonData === "string") {
 							try {
@@ -1496,7 +1543,7 @@ class CustomVariableProcessor {
 								jsonData = null;
 							}
 						}
-						if (/\$\{IMG#[^{}\r\n]+\}/.test(template)) {
+						if (/\$\{(?:IMG|VID|AUD)#[^{}\r\n]+\}/.test(template)) {
 							result = await this.processJsonTemplate(template, jsonData, context, mediaSlot);
 						} else {
 							let imageUrl = "";
@@ -1522,10 +1569,10 @@ class CustomVariableProcessor {
 
 							if (!imageUrl) {
 								await telemetry.withSpan(
-									"custom_var api.image_fetch",
+									`custom_var api.${mediaKind}_fetch`,
 									{
 										attributes: {
-											"ravena.custom_var.source": "api_image",
+											"ravena.custom_var.source": `api_${mediaKind}`,
 											"ravena.custom_var.method": method
 										}
 									},
@@ -1540,12 +1587,13 @@ class CustomVariableProcessor {
 									}
 								);
 								result = remainingCaption
-									? `${remainingCaption}\n${IMG_UNAVAILABLE_TEXT}`
-									: IMG_UNAVAILABLE_TEXT;
+									? `${remainingCaption}\n${mediaUnavailable}`
+									: mediaUnavailable;
 							} else if (!mediaSlot.media) {
-								const media = await this.fetchImageMediaWithTelemetry(
+								const media = await this.fetchMediaWithTelemetry(
 									{
-										source: "api_image",
+										source: `api_${mediaKind}`,
+										kind: mediaKind,
 										method: "GET",
 										url: imageUrl
 									},
@@ -1556,8 +1604,8 @@ class CustomVariableProcessor {
 									result = remainingCaption;
 								} else {
 									result = remainingCaption
-										? `${remainingCaption}\n${IMG_UNAVAILABLE_TEXT}`
-										: IMG_UNAVAILABLE_TEXT;
+										? `${remainingCaption}\n${mediaUnavailable}`
+										: mediaUnavailable;
 								}
 							} else {
 								result = remainingCaption;
@@ -1586,7 +1634,7 @@ class CustomVariableProcessor {
 	}
 
 	/**
-	 * Processa variáveis de imagem direta por URL no formato {img-https://...}
+	 * Processa variáveis de mídia direta por URL no formato {img-https://...}, {vid-...} ou {aud-...}
 	 */
 	async processImageUrlVariable(
 		text,
@@ -1595,10 +1643,32 @@ class CustomVariableProcessor {
 		mediaSlot = { media: null },
 		preApiText = ""
 	) {
+		return this.processMediaUrlVariable(
+			text,
+			context,
+			messageVariables,
+			mediaSlot,
+			preApiText,
+			"img",
+			"image"
+		);
+	}
+
+	async processMediaUrlVariable(
+		text,
+		context,
+		messageVariables,
+		mediaSlot = { media: null },
+		preApiText = "",
+		prefix = "img",
+		kind = "image"
+	) {
 		try {
-			const imgUrlRegex =
-				/\{img-((?:[^{}\r\n]|\{(?:mensagemCitada|autor|autorCitado|midiaCitada)\})+)\}/g;
-			const matches = Array.from(text.matchAll(imgUrlRegex));
+			const mediaUrlRegex = new RegExp(
+				`\\{${prefix}-((?:[^{}\\r\\n]|\\{(?:mensagemCitada|autor|autorCitado|midiaCitada)\\})+)\\}`,
+				"g"
+			);
+			const matches = Array.from(text.matchAll(mediaUrlRegex));
 			if (matches.length === 0) return text;
 			messageVariables ??= await this.getMessageVariables(text, context);
 
@@ -1618,9 +1688,10 @@ class CustomVariableProcessor {
 				const resolvedUrl = (existedBeforeApi ? substitute(rawTarget) : rawTarget).trim();
 
 				if (!mediaSlot.media) {
-					const media = await this.fetchImageMediaWithTelemetry(
+					const media = await this.fetchMediaWithTelemetry(
 						{
-							source: "img_url",
+							source: `${prefix}_url`,
+							kind,
 							method: "GET",
 							url: resolvedUrl
 						},
@@ -1630,7 +1701,7 @@ class CustomVariableProcessor {
 						mediaSlot.media = media;
 						text = stripPlaceholderToken(text, fullMatch);
 					} else {
-						text = text.replace(fullMatch, IMG_UNAVAILABLE_TEXT);
+						text = text.replace(fullMatch, MEDIA_UNAVAILABLE_TEXTS[kind] || IMG_UNAVAILABLE_TEXT);
 					}
 				} else {
 					text = stripPlaceholderToken(text, fullMatch);
@@ -1639,7 +1710,7 @@ class CustomVariableProcessor {
 
 			return text;
 		} catch (error) {
-			this.logger.error("Erro ao processar variável {img-url}:", error);
+			this.logger.error(`Erro ao processar variável {${prefix}-url}:`, error);
 			return text;
 		}
 	}

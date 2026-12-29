@@ -7929,15 +7929,17 @@ ${folders.map((f) => `• ${f.name}`).join("\n")}`
 				{
 					name: "{API#GET#IMAGE#url}",
 					description:
-						"Baixa e envia uma imagem de uma URL (também aceita POST e FORM, headers #HEADER#Nome=valor, ou caminho JSON na linha seguinte; o texto ao redor vira legenda)"
+						"Baixa e envia uma imagem de uma URL (também aceita POST e FORM, headers #HEADER#Nome=valor, ou caminho JSON na linha seguinte; o texto ao redor vira legenda). GIF animado e WebP animado são convertidos para MP4 com gifPlayback (animam no celular); imagem parada vai como imagem"
 				},
 				{
-					name: "{API#POST#IMAGE#url?param=valor}",
-					description: "Faz uma requisição POST e envia a imagem retornada"
+					name: "{API#GET#VIDEO#url} / {API#GET#AUDIO#url}",
+					description:
+						"Baixa e envia um vídeo (MP4/WebM) ou um áudio (MP3/Ogg/WAV) de uma URL — mesma sintaxe de {API#...#IMAGE#url}, incluindo template JSON com ${VID#caminho}/${AUD#caminho}"
 				},
 				{
-					name: "{img-https://...}",
-					description: "Baixa e envia uma imagem diretamente a partir de uma URL pública"
+					name: "{img-https://...} / {vid-https://...} / {aud-https://...}",
+					description:
+						"Baixa e envia imagem, vídeo ou áudio diretamente a partir de uma URL pública"
 				}
 			];
 

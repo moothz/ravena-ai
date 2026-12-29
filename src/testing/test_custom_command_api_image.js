@@ -20,6 +20,11 @@ const SAMPLE_PNG = Buffer.from(
 );
 const SAMPLE_JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
 const SAMPLE_WEBP = Buffer.from("52494646100000005745425056503820", "hex");
+const SAMPLE_GIF = Buffer.from("4749463839610100010080000000ff", "hex");
+const SAMPLE_MP4 = Buffer.from([
+	0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d
+]);
+const SAMPLE_MP3 = Buffer.from("49443304000000000021654e", "hex");
 
 async function runTests() {
 	console.log("--- Iniciando testes de variáveis de imagem por URL e API ---");
@@ -176,6 +181,33 @@ async function runTests() {
 			};
 		}
 
+		// Endpoint GET direto de GIF animado
+		if (method === "GET" && url === "https://media.example.com/anim.gif") {
+			return {
+				status: 200,
+				headers: { "content-type": "image/gif" },
+				data: SAMPLE_GIF
+			};
+		}
+
+		// Endpoint GET direto de vídeo MP4
+		if (method === "GET" && url === "https://media.example.com/clip.mp4") {
+			return {
+				status: 200,
+				headers: { "content-type": "video/mp4" },
+				data: SAMPLE_MP4
+			};
+		}
+
+		// Endpoint GET direto de áudio MP3
+		if (method === "GET" && url === "https://media.example.com/sound.mp3") {
+			return {
+				status: 200,
+				headers: { "content-type": "audio/mpeg" },
+				data: SAMPLE_MP3
+			};
+		}
+
 		// Endpoint JSON (GET ou POST) para ${IMG#...} e {API#...#IMAGE#url\n...}
 		if (url.startsWith("https://api.example.com/rank")) {
 			return {
@@ -191,7 +223,9 @@ async function runTests() {
 						numero: 123,
 						vazio: "   ",
 						ssrfUrl: "http://127.0.0.1/segredo.png",
-						urlInvalida: "nao-eh-uma-url"
+						urlInvalida: "nao-eh-uma-url",
+						videoUrl: "https://media.example.com/clip.mp4",
+						audioUrl: "https://media.example.com/sound.mp3"
 					},
 					resultados: [{ imagem: "https://cards.example.com/profile?idx=0" }]
 				}
@@ -480,6 +514,52 @@ async function runTests() {
 			assert.strictEqual(res.content, "[imagem indisponível]", `Devia rejeitar: ${badEndpoint}`);
 		}
 		console.log("OK: redirects, content-type, SVG, tamanho máximo e timeout validados");
+
+		// 2.13 GIF animado via {API#GET#IMAGE} + VIDEO/AUDIO diretos e wrappers ${VID#}/${AUD#}
+		const gifRes = await run("{API#GET#IMAGE#https://media.example.com/anim.gif}");
+		assert.strictEqual(gifRes.content.isMessageMedia, true);
+		assert.strictEqual(gifRes.content.mimetype, "image/gif");
+		assert.strictEqual(gifRes.content.data, SAMPLE_GIF.toString("base64"));
+
+		const videoRes = await run("{API#GET#VIDEO#https://media.example.com/clip.mp4}");
+		assert.strictEqual(videoRes.content.isMessageMedia, true);
+		assert.strictEqual(videoRes.content.mimetype, "video/mp4");
+		assert.strictEqual(videoRes.content.data, SAMPLE_MP4.toString("base64"));
+
+		const audioRes = await run("{API#GET#AUDIO#https://media.example.com/sound.mp3}");
+		assert.strictEqual(audioRes.content.isMessageMedia, true);
+		assert.strictEqual(audioRes.content.mimetype, "audio/mpeg");
+		assert.strictEqual(audioRes.content.data, SAMPLE_MP3.toString("base64"));
+
+		const jsonVideoRes = await run(
+			"{API#GET#JSON#https://api.example.com/rank?nick=arg1\nVídeo de [dados.jogador]\n${VID#dados.videoUrl}}"
+		);
+		assert.strictEqual(jsonVideoRes.content.isMessageMedia, true);
+		assert.strictEqual(jsonVideoRes.content.mimetype, "video/mp4");
+		assert.strictEqual(jsonVideoRes.options.caption, "Vídeo de JogadorTeste");
+
+		const jsonAudioRes = await run(
+			"{API#GET#JSON#https://api.example.com/rank?nick=arg1\n${AUD#dados.audioUrl}}"
+		);
+		assert.strictEqual(jsonAudioRes.content.isMessageMedia, true);
+		assert.strictEqual(jsonAudioRes.content.mimetype, "audio/mpeg");
+
+		const directVideoRes = await run("Olha o clipe:\n{vid-https://media.example.com/clip.mp4}");
+		assert.strictEqual(directVideoRes.content.isMessageMedia, true);
+		assert.strictEqual(directVideoRes.content.mimetype, "video/mp4");
+		assert.strictEqual(directVideoRes.options.caption, "Olha o clipe:");
+
+		const directAudioRes = await run("{aud-https://media.example.com/sound.mp3}");
+		assert.strictEqual(directAudioRes.content.isMessageMedia, true);
+		assert.strictEqual(directAudioRes.content.mimetype, "audio/mpeg");
+
+		const badVideoRes = await run("{API#GET#VIDEO#https://bad.example.com/html}");
+		assert.strictEqual(badVideoRes.content, "[vídeo indisponível]");
+		const badAudioRes = await run("{aud-https://bad.example.com/html}");
+		assert.strictEqual(badAudioRes.content, "[áudio indisponível]");
+		console.log(
+			"OK: GIF animado, {API#GET#VIDEO|AUDIO}, ${VID#}/${AUD#} e {vid-}/{aud-} com indisponível por kind"
+		);
 
 		// 2.12 Ponta a ponta via executeCustomCommand + FakeBot (cenário !rankwr)
 		bot.resetCapture();
