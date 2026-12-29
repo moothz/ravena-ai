@@ -5,6 +5,7 @@ const FishingGame = require("../functions/FishingGame");
 const RoletaRussaCommands = require("../functions/RoletaRussaCommands");
 const AnagramGame = require("../functions/AnagramGame");
 const StopGame = require("../functions/StopGame");
+const BandeiraGame = require("../functions/BandeiraGame");
 const PintoGame = require("../functions/PintoGame");
 const FazendaCommands = require("../functions/FazendaCommands");
 const WaifuCommands = require("../functions/WaifuCommands");
@@ -20,6 +21,7 @@ async function runTests() {
 	const origRoleta = RoletaRussaCommands.getWeeklyRoletaStats;
 	const origAnagram = AnagramGame.getWeeklyAnagramStats;
 	const origStop = StopGame.getWeeklyStopStats;
+	const origBandeira = BandeiraGame.getWeeklyBandeiraStats;
 	const origPinto = PintoGame.getWeeklyPintoStats;
 	const origFazenda = FazendaCommands.getWeeklyFazendaStats;
 	const origWaifu = WaifuCommands.getWeeklyWaifuStats;
@@ -89,6 +91,9 @@ async function runTests() {
 		StopGame.getWeeklyStopStats = async () => [
 			{ user_id: "user_stop1", user_name: "ReiDoStop", points: 100, wins: 1 }
 		];
+		BandeiraGame.getWeeklyBandeiraStats = async () => [
+			{ user_id: "user_bandeira1", user_name: "MestreDasBandeiras", points: 250, hits: 4 }
+		];
 		PintoGame.getWeeklyPintoStats = async () => {
 			const res = [{ user_id: "user_pinto1", user_name: "Gigante", erect: 25, score: 250 }];
 			res.smallest = {
@@ -143,6 +148,9 @@ async function runTests() {
 		assert.ok(digestText.includes("ROLETA RUSSA"), "Must include ROLETA RUSSA section");
 		assert.ok(digestText.includes("ANAGRAMA"), "Must include ANAGRAMA section");
 		assert.ok(digestText.includes("ADEDONHA"), "Must include ADEDONHA section");
+		assert.ok(digestText.includes("BANDEIRA"), "Must include BANDEIRA section");
+		assert.ok(digestText.includes("MestreDasBandeiras"), "Must include top bandeira player");
+		assert.ok(digestText.includes("250 pontos (4 acertos)"), "Must include bandeira points/hits");
 		assert.ok(digestText.includes("PINTO GAME"), "Must include PINTO GAME section");
 
 		// Verify Waifus section
@@ -264,6 +272,7 @@ async function runTests() {
 		RoletaRussaCommands.getWeeklyRoletaStats = origRoleta;
 		AnagramGame.getWeeklyAnagramStats = origAnagram;
 		StopGame.getWeeklyStopStats = origStop;
+		BandeiraGame.getWeeklyBandeiraStats = origBandeira;
 		PintoGame.getWeeklyPintoStats = origPinto;
 		FazendaCommands.getWeeklyFazendaStats = origFazenda;
 		WaifuCommands.getWeeklyWaifuStats = origWaifu;

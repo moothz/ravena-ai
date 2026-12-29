@@ -4,6 +4,7 @@ const FishingGame = require("../functions/FishingGame");
 const RoletaRussaCommands = require("../functions/RoletaRussaCommands");
 const AnagramGame = require("../functions/AnagramGame");
 const StopGame = require("../functions/StopGame");
+const BandeiraGame = require("../functions/BandeiraGame");
 const PintoGame = require("../functions/PintoGame");
 const FazendaCommands = require("../functions/FazendaCommands");
 const WaifuCommands = require("../functions/WaifuCommands");
@@ -62,6 +63,7 @@ class WeeklyGameDigestService {
 			roletaStats,
 			anagramStats,
 			stopStats,
+			bandeiraStats,
 			pintoStats,
 			fazendaStats,
 			waifuStats,
@@ -73,6 +75,7 @@ class WeeklyGameDigestService {
 			RoletaRussaCommands.getWeeklyRoletaStats(startOfWeek).catch(() => []),
 			AnagramGame.getWeeklyAnagramStats(startOfWeek).catch(() => []),
 			StopGame.getWeeklyStopStats(startOfWeek).catch(() => []),
+			BandeiraGame.getWeeklyBandeiraStats(startOfWeek).catch(() => []),
 			PintoGame.getWeeklyPintoStats(startOfWeek).catch(() => []),
 			FazendaCommands.getWeeklyFazendaStats(startOfWeek, saveSnapshot, defaultBot).catch(
 				() => null
@@ -279,6 +282,16 @@ class WeeklyGameDigestService {
 				const medal = medals[idx] || `${idx + 1}º`;
 				const winText = p.wins > 0 ? ` (${p.wins} vitórias)` : "";
 				sec += `${medal} *${p.user_name}* — ${p.points} pontos${winText}\n`;
+			});
+			sections.push(sec.trim());
+		}
+
+		// 8b. Bandeira
+		if (bandeiraStats && bandeiraStats.length > 0) {
+			let sec = `🌍 *BANDEIRA - MESTRES DA GEOGRAFIA*\n`;
+			bandeiraStats.forEach((p, idx) => {
+				const medal = medals[idx] || `${idx + 1}º`;
+				sec += `${medal} *${p.user_name}* — ${p.points} pontos (${p.hits} acertos)\n`;
 			});
 			sections.push(sec.trim());
 		}
