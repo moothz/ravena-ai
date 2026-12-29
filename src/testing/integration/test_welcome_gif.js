@@ -180,6 +180,36 @@ async function main() {
 			"✓ Test 3b passed: WhatsAppBotGo converte GIF e define payload.type = 'gif' automaticamente"
 		);
 
+		// 3c2. GIF com url+data (caminho de createMediaFromBase64): payload.url deve ser o MP4, não o GIF original
+		capturedPayload = null;
+		createdMediaArgs = null;
+		await botGo.sendMessage(
+			"123456@g.us",
+			{
+				mimetype: "image/gif",
+				data: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+				filename: "yone.gif",
+				url: "http://example.com/attachments/yone.gif",
+				isMessageMedia: true
+			},
+			{}
+		);
+		assert.strictEqual(capturedEndpoint, "/send/media");
+		assert.strictEqual(
+			capturedPayload.type,
+			"gif",
+			`Esperava payload.type = 'gif' para GIF com url+data, recebeu '${capturedPayload.type}'`
+		);
+		assert.strictEqual(
+			capturedPayload.url,
+			"http://example.com/yone.mp4",
+			`payload.url deve apontar para o MP4 convertido, não o GIF original (recebeu '${capturedPayload.url}')`
+		);
+		assert.strictEqual(createdMediaArgs.mimeType, "video/mp4");
+		console.log(
+			"✓ Test 3c2 passed: GIF com url+data envia payload.url do MP4 convertido (regressão #328)"
+		);
+
 		// 3c. URL string ending in .gif (fallback se URL não existir na rede)
 		capturedPayload = null;
 		await botGo.sendMessage("123456@g.us", "http://example.com/attachments/test.gif", {});

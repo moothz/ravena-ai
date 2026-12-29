@@ -18,6 +18,10 @@ const ALLOWED_IMAGE_MIMES = new Set([
 	"image/avif"
 ]);
 
+const ALLOWED_VIDEO_MIMES = new Set(["video/mp4", "video/webm"]);
+
+const ALLOWED_AUDIO_MIMES = new Set(["audio/mpeg", "audio/ogg", "audio/opus", "audio/wav"]);
+
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const SENSITIVE_REDIRECT_HEADERS = new Set([
 	"authorization",
@@ -283,12 +287,30 @@ const defaultSafeDnsLookup = createSafeDnsLookup();
  * @returns {string|null}
  */
 function normalizeImageMime(contentTypeHeader) {
+	return normalizeMediaMime(contentTypeHeader, "image");
+}
+
+/**
+ * Normaliza e valida um Content-Type de mídia raster/vídeo/áudio suportado.
+ * @param {string} contentTypeHeader
+ * @param {"image"|"video"|"audio"} [kind]
+ * @returns {string|null}
+ */
+function normalizeMediaMime(contentTypeHeader, kind = "image") {
 	if (typeof contentTypeHeader !== "string" || !contentTypeHeader.trim()) {
 		return null;
 	}
 	let raw = contentTypeHeader.split(";")[0].trim().toLowerCase();
 	if (raw === "image/jpg") raw = "image/jpeg";
-	return ALLOWED_IMAGE_MIMES.has(raw) ? raw : null;
+	if (raw === "audio/mp3" || raw === "audio/x-mpeg") raw = "audio/mpeg";
+	if (raw === "audio/x-wav") raw = "audio/wav";
+	const allowed =
+		kind === "video"
+			? ALLOWED_VIDEO_MIMES
+			: kind === "audio"
+				? ALLOWED_AUDIO_MIMES
+				: ALLOWED_IMAGE_MIMES;
+	return allowed.has(raw) ? raw : null;
 }
 
 /**
@@ -487,40 +509,74 @@ function hasValidImageMagicBytes(buffer, mimetype) {
 			return buffer[0] === 0x42 && buffer[1] === 0x4d;
 		case "image/avif":
 			return buffer.length >= 12 && buffer.subarray(4, 8).toString("ascii") === "ftyp";
+		case "video/mp4":
+			return buffer.length >= 12 && buffer.subarray(4, 8).toString("ascii") === "ftyp";
+		case "video/webm":
+			return (
+				buffer.length >= 4 &&
+				buffer[0] === 0x1a &&
+				buffer[1] === 0x45 &&
+				buffer[2] === 0xdf &&
+				buffer[3] === 0xa3
+			);
+		case "audio/mpeg":
+			return (
+				(buffer.length >= 3 && buffer.subarray(0, 3).toString("ascii") === "ID3") ||
+				(buffer.length >= 2 && buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0)
+			);
+		case "audio/ogg":
+		case "audio/opus":
+			return buffer.length >= 4 && buffer.subarray(0, 4).toString("ascii") === "OggS";
+		case "audio/wav":
+			return (
+				buffer.length >= 12 &&
+				buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+				buffer.subarray(8, 12).toString("ascii") === "WAVE"
+			);
 		default:
 			return false;
 	}
 }
 
 /**
- * Valida Content-Type de imagem, tamanho, assinatura de bytes e converte resposta para payload base64.
+ * Valida Content-Type, tamanho, assinatura de bytes e converte resposta para payload base64.
  */
-function validateAndBuildImagePayload(response, urlString, maxBytes = MAX_IMAGE_BYTES) {
+function validateAndBuildMediaPayload(
+	response,
+	urlString,
+	maxBytes = MAX_IMAGE_BYTES,
+	kind = "image"
+) {
 	const contentType = getHeaderCaseInsensitive(response?.headers, "content-type");
-	const mimetype = normalizeImageMime(contentType);
+	const mimetype = normalizeMediaMime(contentType, kind);
 	if (!mimetype) {
-		throw new SafeHttpError("INVALID_CONTENT_TYPE", "Resposta não é uma imagem suportada");
+		throw new SafeHttpError(
+			"INVALID_CONTENT_TYPE",
+			kind === "image"
+				? "Resposta não é uma imagem suportada"
+				: `Resposta não é uma mídia ${kind} suportada`
+		);
 	}
 
 	const rawLength = getHeaderCaseInsensitive(response?.headers, "content-length");
 	if (rawLength !== undefined) {
 		const declaredBytes = Number(rawLength);
 		if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
-			throw new SafeHttpError("IMAGE_TOO_LARGE", "Imagem excede o tamanho máximo permitido");
+			throw new SafeHttpError("IMAGE_TOO_LARGE", "Mídia excede o tamanho máximo permitido");
 		}
 	}
 
 	const buffer = toBuffer(response?.data);
 	if (!buffer || buffer.length === 0) {
-		throw new SafeHttpError("EMPTY_IMAGE", "Resposta de imagem vazia");
+		throw new SafeHttpError("EMPTY_IMAGE", "Resposta de mídia vazia");
 	}
 	if (buffer.length > maxBytes) {
-		throw new SafeHttpError("IMAGE_TOO_LARGE", "Imagem excede o tamanho máximo permitido");
+		throw new SafeHttpError("IMAGE_TOO_LARGE", "Mídia excede o tamanho máximo permitido");
 	}
 	if (!hasValidImageMagicBytes(buffer, mimetype)) {
 		throw new SafeHttpError(
 			"INVALID_CONTENT_TYPE",
-			"Conteúdo binário não corresponde a uma imagem válida"
+			"Conteúdo binário não corresponde a uma mídia válida"
 		);
 	}
 
@@ -533,11 +589,15 @@ function validateAndBuildImagePayload(response, urlString, maxBytes = MAX_IMAGE_
 	};
 }
 
+function validateAndBuildImagePayload(response, urlString, maxBytes = MAX_IMAGE_BYTES) {
+	return validateAndBuildMediaPayload(response, urlString, maxBytes, "image");
+}
+
 /**
- * Baixa e valida uma imagem a partir de uma URL (GET ou POST/FORM), com proteção SSRF,
- * validação de Content-Type, limite de tamanho, timeout e controle de redirects.
+ * Baixa e valida uma mídia (imagem, vídeo ou áudio) a partir de uma URL (GET ou POST/FORM),
+ * com proteção SSRF, validação de Content-Type, limite de tamanho, timeout e controle de redirects.
  */
-async function fetchSafeImage({
+async function fetchSafeMedia({
 	method = "GET",
 	url,
 	data,
@@ -546,7 +606,8 @@ async function fetchSafeImage({
 	maxBytes = MAX_IMAGE_BYTES,
 	maxRedirects = MAX_REDIRECTS,
 	lookup = defaultSafeDnsLookup,
-	allowPlainTextUrlRedirect = false
+	allowPlainTextUrlRedirect = false,
+	kind = "image"
 }) {
 	const { response, finalUrl } = await safeAxiosRequest({
 		method,
@@ -570,7 +631,7 @@ async function fetchSafeImage({
 			if (buf && buf.length > 0 && buf.length <= 2048) {
 				const candidate = buf.toString("utf8").trim();
 				if (/^https?:\/\/\S+$/i.test(candidate)) {
-					return fetchSafeImage({
+					return fetchSafeMedia({
 						method: "GET",
 						url: candidate,
 						headers: {},
@@ -578,14 +639,19 @@ async function fetchSafeImage({
 						maxBytes,
 						maxRedirects,
 						lookup,
-						allowPlainTextUrlRedirect: false
+						allowPlainTextUrlRedirect: false,
+						kind
 					});
 				}
 			}
 		}
 	}
 
-	return validateAndBuildImagePayload(response, finalUrl, maxBytes);
+	return validateAndBuildMediaPayload(response, finalUrl, maxBytes, kind);
+}
+
+async function fetchSafeImage(options) {
+	return fetchSafeMedia({ ...options, kind: "image" });
 }
 
 module.exports = {
@@ -594,6 +660,8 @@ module.exports = {
 	MAX_API_BODY_BYTES,
 	MAX_IMAGE_BYTES,
 	ALLOWED_IMAGE_MIMES,
+	ALLOWED_VIDEO_MIMES,
+	ALLOWED_AUDIO_MIMES,
 	SafeHttpError,
 	isPrivateOrReservedIpv4,
 	isPrivateOrReservedIpv6,
@@ -601,8 +669,11 @@ module.exports = {
 	validatePublicUrl,
 	createSafeDnsLookup,
 	normalizeImageMime,
+	normalizeMediaMime,
 	extractSafeFilename,
 	validateAndBuildImagePayload,
+	validateAndBuildMediaPayload,
 	safeAxiosRequest,
-	fetchSafeImage
+	fetchSafeImage,
+	fetchSafeMedia
 };

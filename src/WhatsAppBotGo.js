@@ -128,6 +128,25 @@ function withStickerSignature(name) {
 	return base.endsWith(host) ? base : `${base}\n\n${host}`;
 }
 
+/**
+ * Detecta WebP animado (chunk ANIM) a partir de base64 (com ou sem prefixo data:).
+ * WebP animado enviado como imagem fica parado no celular; precisa virar MP4 gifPlayback.
+ * @param {string} base64Data
+ * @returns {boolean}
+ */
+function isAnimatedWebpBase64(base64Data) {
+	if (typeof base64Data !== "string" || !base64Data) return false;
+	try {
+		const clean = base64Data.replace(/^data:[^;]+;base64,/i, "");
+		const head = Buffer.from(clean.slice(0, 87380), "base64");
+		if (head.length < 12 || head.subarray(0, 4).toString("ascii") !== "RIFF") return false;
+		if (head.subarray(8, 12).toString("ascii") !== "WEBP") return false;
+		return head.indexOf(Buffer.from("ANIM")) !== -1;
+	} catch {
+		return false;
+	}
+}
+
 class WhatsAppBotGo {
 	constructor(options) {
 		this.id = options.id;
@@ -4351,36 +4370,52 @@ class WhatsAppBotGo {
 						(typeof content.filename === "string" &&
 							content.filename.toLowerCase().endsWith(".gif")) ||
 						(typeof content.data === "string" && content.data.startsWith("R0lGOD"));
+					const isAnimatedWebp =
+						rawMime === "image/webp" &&
+						typeof content.data === "string" &&
+						isAnimatedWebpBase64(content.data);
+					const isAnimatedImage = isGifFile || isAnimatedWebp;
+					let animatedConverted = false;
+					let animatedConversionFailed = false;
 
-					// WhatsApp exige que GIFs sejam transmitidos como MP4 (H.264 / yuv420p) com GifPlayback=true.
+					// WhatsApp exige que GIFs/WebP animados sejam transmitidos como MP4 (H.264 / yuv420p) com GifPlayback=true.
 					// Arquivos GIF89a puros enviados como VideoMessage causam placeholder cinza vazio que não carrega no app.
-					if (isGifFile && content.data) {
+					if (isAnimatedImage && content.data) {
 						try {
 							const mp4Buffer = await this.convertGifToMp4(content.data);
 							content.data = mp4Buffer.toString("base64");
 							content.mimetype = "video/mp4";
 							content.filename = content.filename
-								? content.filename.replace(/\.gif$/i, ".mp4")
+								? content.filename.replace(/\.(gif|webp)$/i, ".mp4")
 								: "animation.mp4";
+							// A URL antiga aponta para os bytes originais (GIF/WebP): sem invalidar,
+							// payload.url continuaria servindo o formato que o celular não anima.
+							content.url = undefined;
+							animatedConverted = true;
 						} catch (convErr) {
+							animatedConversionFailed = true;
 							this.logger.error(
-								`[sendMessage] Falha ao converter GIF para MP4: ${convErr.message}`
+								`[sendMessage] Falha ao converter imagem animada para MP4: ${convErr.message}`
 							);
 						}
-					} else if (isGifFile && content.url) {
+					} else if (isAnimatedImage && content.url) {
 						try {
 							const mp4Buffer = await this.convertGifToMp4(content.url);
 							const media = await this.createMediaFromBase64(
 								mp4Buffer.toString("base64"),
 								"video/mp4",
-								content.filename ? content.filename.replace(/\.gif$/i, ".mp4") : "animation.mp4"
+								content.filename
+									? content.filename.replace(/\.(gif|webp)$/i, ".mp4")
+									: "animation.mp4"
 							);
 							content.url = media.url;
 							content.mimetype = "video/mp4";
 							content.filename = media.filename;
+							animatedConverted = true;
 						} catch (convErr) {
+							animatedConversionFailed = true;
 							this.logger.error(
-								`[sendMessage] Falha ao converter GIF URL para MP4: ${convErr.message}`
+								`[sendMessage] Falha ao converter imagem animada (URL) para MP4: ${convErr.message}`
 							);
 						}
 					}
@@ -4402,10 +4437,12 @@ class WhatsAppBotGo {
 						typeof content.mimetype === "string" ? content.mimetype : "image/jpeg";
 					let mediaType = currentMime ? currentMime.split("/")[0] : "image";
 
-					// Se for GIF ou sendVideoAsGif estiver ativo, use "gif" para que a API Go
-					// envie com GifPlayback=true (reprodução automática sem controles de vídeo)
-					if (isGifFile || options.sendVideoAsGif) {
+					// Se for GIF/WebP animado convertido (ou sendVideoAsGif), use "gif" para que a API Go
+					// envie com GifPlayback=true. Conversão falha degrada para imagem (frame) em vez de vídeo quebrado.
+					if ((isAnimatedImage && animatedConverted) || options.sendVideoAsGif) {
 						mediaType = "gif";
+					} else if (isAnimatedImage && animatedConversionFailed) {
+						mediaType = "image";
 					}
 
 					const cttSize = content.size ?? (await this.getFileSizeByURL(content.url)) ?? 0;
@@ -6165,5 +6202,6 @@ class WhatsAppBotGo {
 }
 
 WhatsAppBotGo.withStickerSignature = withStickerSignature;
+WhatsAppBotGo.isAnimatedWebpBase64 = isAnimatedWebpBase64;
 
 module.exports = WhatsAppBotGo;
