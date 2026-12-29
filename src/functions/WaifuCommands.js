@@ -10317,9 +10317,10 @@ async function resgatarCotasCmd(bot, message, args) {
 		const { data } = await api.get("/market/investments", { params: { userId } });
 		const investments = data?.data || [];
 		const query = charQuery.toLowerCase();
-		const inv = investments.find(
-			(i) => i.character.id === charQuery || i.character.name.toLowerCase() === query
-		);
+		const inv =
+			investments.find(
+				(i) => i.character.id.toLowerCase() === query || i.character.name.toLowerCase() === query
+			) || investments.find((i) => i.character.name.toLowerCase().includes(query));
 		if (!inv) {
 			return new ReturnMessage({
 				chatId,
