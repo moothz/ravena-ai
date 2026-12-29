@@ -58,8 +58,17 @@ const COUNTRIES = [
 	["EC", "Equador", "Ecuador"],
 	["GY", "Guiana", "Guyana"],
 	["SR", "Suriname", "Suriname"],
-	["GF", "Guiana Francesa", "French Guiana"],
-	["US", "Estados Unidos", "United States", "EUA", "USA", "América", "America"],
+	[
+		"US",
+		"Estados Unidos",
+		"United States",
+		"EUA",
+		"USA",
+		"Estados Unidos da América",
+		"United States of America",
+		"América",
+		"America"
+	],
 	["CA", "Canadá", "Canada"],
 	["MX", "México", "Mexico"],
 	["CU", "Cuba", "Cuba"],
@@ -74,13 +83,22 @@ const COUNTRIES = [
 	["SV", "El Salvador", "El Salvador"],
 	["GT", "Guatemala", "Guatemala"],
 	["BZ", "Belize", "Belize"],
-	["GB", "Reino Unido", "United Kingdom", "Inglaterra", "England", "Grã-Bretanha", "Great Britain"],
+	[
+		"GB",
+		"Reino Unido",
+		"United Kingdom",
+		"UK",
+		"Inglaterra",
+		"England",
+		"Grã-Bretanha",
+		"Great Britain"
+	],
 	["IE", "Irlanda", "Ireland"],
 	["ES", "Espanha", "Spain"],
 	["FR", "França", "France"],
 	["DE", "Alemanha", "Germany"],
 	["IT", "Itália", "Italy"],
-	["NL", "Holanda", "Netherlands", "Países Baixos"],
+	["NL", "Holanda", "Netherlands", "Países Baixos", "Holland"],
 	["BE", "Bélgica", "Belgium"],
 	["CH", "Suíça", "Switzerland"],
 	["AT", "Áustria", "Austria"],
@@ -91,10 +109,10 @@ const COUNTRIES = [
 	["FI", "Finlândia", "Finland"],
 	["IS", "Islândia", "Iceland"],
 	["GR", "Grécia", "Greece"],
-	["TR", "Turquia", "Turkey", "Turquía"],
+	["TR", "Turquia", "Turkey", "Türkiye"],
 	["IL", "Israel", "Israel"],
 	["SA", "Arábia Saudita", "Saudi Arabia"],
-	["AE", "Emirados Árabes Unidos", "United Arab Emirates"],
+	["AE", "Emirados Árabes Unidos", "United Arab Emirates", "Emirados Árabes", "EAU", "UAE"],
 	["QA", "Catar", "Qatar"],
 	["KW", "Kuwait", "Kuwait"],
 	["IR", "Irã", "Iran"],
@@ -110,7 +128,7 @@ const COUNTRIES = [
 	["VN", "Vietnã", "Vietnam"],
 	["ID", "Indonésia", "Indonesia"],
 	["MY", "Malásia", "Malaysia"],
-	["SG", "Singapura", "Singapore"],
+	["SG", "Singapura", "Singapore", "Cingapura"],
 	["PH", "Filipinas", "Philippines"],
 	["AU", "Austrália", "Australia"],
 	["NZ", "Nova Zelândia", "New Zealand"],
@@ -127,7 +145,7 @@ const COUNTRIES = [
 	["MZ", "Moçambique", "Mozambique"],
 	["RU", "Rússia", "Russia"],
 	["UA", "Ucrânia", "Ukraine"],
-	["CZ", "República Tcheca", "Czech Republic", "Tchéquia", "Czechia"],
+	["CZ", "República Tcheca", "Czech Republic", "Tchéquia", "Czechia", "República Checa", "Chéquia"],
 	["HU", "Hungria", "Hungary"],
 	["RO", "Romênia", "Romania"],
 	["HR", "Croácia", "Croatia"],
@@ -154,7 +172,7 @@ function normalizeAnswer(text) {
 	if (!text || typeof text !== "string") return "";
 	return text
 		.normalize("NFD")
-		.replace(/[̀-ͯ]/g, "")
+		.replace(/[\u0300-\u036f]/g, "")
 		.toLowerCase()
 		.replace(/[^a-z0-9\s]/g, " ")
 		.replace(/\s+/g, " ")
@@ -229,10 +247,13 @@ async function startFlagGame(bot, message, args, group) {
 		const chatId = message.group || message.author;
 
 		if (activeGames[chatId]) {
-			const timeRemaining = Math.ceil((activeGames[chatId].endTime - Date.now()) / 1000);
+			const timeRemaining = Math.max(
+				1,
+				Math.ceil((activeGames[chatId].endTime - Date.now()) / 1000)
+			);
 			return new ReturnMessage({
 				chatId,
-				content: `🌍 Já tem uma rodada de Bandeira rolando! Adivinha com *!bandeira <país>*.\n\n• 🕐 Tempo restante: ${timeRemaining}s`
+				content: `🌍 Já tem uma rodada rolando (faltam ${timeRemaining}s). Manda o nome do país no chat ou *!bandeira <país>*.`
 			});
 		}
 
@@ -250,10 +271,10 @@ async function startFlagGame(bot, message, args, group) {
 		activeGames[chatId].timer.unref?.();
 
 		const msg =
-			`🌍 **BANDEIRA**\n\n` +
+			`🌍 *BANDEIRA*\n\n` +
 			`De que país é essa bandeira?\n\n` +
 			`${country.flag}\n\n` +
-			`⏱️ ${GAME_DURATION / 1000} segundos! Responda com o nome do país — texto livre ou *!bandeira <país>* (aceita português ou inglês).`;
+			`⏱️ ${GAME_DURATION / 1000}s pra responder no chat ou com *!bandeira <país>* (português ou inglês).`;
 
 		return new ReturnMessage({
 			chatId,
@@ -267,7 +288,7 @@ async function startFlagGame(bot, message, args, group) {
 		logger.warn("Erro ao iniciar jogo de Bandeira:", error);
 		return new ReturnMessage({
 			chatId: message.group || message.author,
-			content: "❌ Deu ruim ao abrir a rodada de Bandeira. Tenta de novo em instantes!"
+			content: "❌ Não consegui abrir a rodada agora. Tenta de novo daqui a pouco."
 		});
 	}
 }
@@ -329,13 +350,13 @@ async function handleFlagGuess(bot, message, args, group) {
 		if (!game) {
 			return new ReturnMessage({
 				chatId,
-				content: "⚠️ Nenhuma rodada de Bandeira ativa agora. Manda *!bandeira* pra começar!"
+				content: "⚠️ Nenhuma rodada ativa agora. Usa *!bandeira* pra abrir uma."
 			});
 		}
 		if (Date.now() > game.endTime) {
 			return new ReturnMessage({
 				chatId,
-				content: "⏱️ Tempo esgotado! Essa rodada já encerrou."
+				content: "⏱️ O tempo acabou, essa rodada já fechou."
 			});
 		}
 
@@ -362,15 +383,20 @@ async function endFlagGame(bot, chatId) {
 	if (game.timer) clearTimeout(game.timer);
 
 	try {
-		let text = `🏁 *Fim da rodada de Bandeira!*\n\n`;
-		text += `A bandeira era ${game.country.flag} — *${game.country.pt}* (${game.country.en}).\n\n`;
+		const sameName = game.country.pt.toLowerCase() === game.country.en.toLowerCase();
+		const countryLabel = sameName
+			? `*${game.country.pt}*`
+			: `*${game.country.pt}* (${game.country.en})`;
+
+		let text = `🏁 *Fim da rodada*\n\n`;
+		text += `Era ${game.country.flag} ${countryLabel}.\n\n`;
 
 		if (game.winners.length > 0) {
-			const sorted = [...game.winners].sort((a, b) => b.score - a.score);
+			const sorted = [...game.winners].sort((a, b) => b.score - a.score || a.position - b.position);
 			text += `🏆 *Acertos:*\n`;
 			for (const [idx, winner] of sorted.entries()) {
 				const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : "🔹";
-				text += `${medal} *${winner.name}* (+${winner.score} pts) em ${(winner.elapsedMs / 1000).toFixed(1)}s\n`;
+				text += `${medal} *${winner.name}* (+${winner.score} pts, ${(winner.elapsedMs / 1000).toFixed(1)}s)\n`;
 				await updateScore(
 					chatId,
 					winner.id,
@@ -380,19 +406,16 @@ async function endFlagGame(bot, chatId) {
 					winner.elapsedMs
 				);
 			}
-			text += `\n📊 Ranking: *!bandeira-ranking*`;
+			text += `\n📊 *!bandeira-ranking*`;
 		} else {
-			text += `🐢 Ninguém acertou a tempo! Manda *!bandeira* pra tentar de novo.`;
+			text += `Ninguém acertou a tempo.`;
 		}
 
 		await bot.sendMessage(chatId, text);
 	} catch (error) {
 		logger.warn("Erro ao finalizar jogo de Bandeira:", error);
 		try {
-			await bot.sendMessage(
-				chatId,
-				"❌ Ocorreu um erro ao finalizar a rodada. Por favor, tente novamente."
-			);
+			await bot.sendMessage(chatId, "❌ Deu erro ao fechar a rodada.");
 		} catch (sendError) {
 			logger.warn("Erro ao enviar mensagem de fim de Bandeira:", sendError);
 		}
@@ -444,15 +467,15 @@ async function showRanking(bot, message, args, group) {
 		if (!rows || rows.length === 0) {
 			return new ReturnMessage({
 				chatId,
-				content:
-					"📉 Ninguém pontuou no jogo de Bandeira por aqui ainda. Manda *!bandeira* pra estrear!"
+				content: "📉 Ninguém pontuou no Bandeira por aqui ainda. Usa *!bandeira* pra começar."
 			});
 		}
 
-		let text = `📊 *Ranking de Bandeira* 📊\n\n`;
+		let text = `📊 *Ranking de Bandeira*\n\n`;
 		rows.forEach((row, i) => {
 			const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `${i + 1}.`;
-			text += `${medal} *${row.user_name}*\n   └ ${row.total_score} pts (${row.hits} acertos)\n`;
+			const label = row.hits === 1 ? "acerto" : "acertos";
+			text += `${medal} *${row.user_name}*\n   └ ${row.total_score} pts (${row.hits} ${label})\n`;
 		});
 
 		return new ReturnMessage({ chatId, content: text });
@@ -460,7 +483,7 @@ async function showRanking(bot, message, args, group) {
 		logger.error("Erro ao mostrar ranking de Bandeira:", error);
 		return new ReturnMessage({
 			chatId: message.group || message.author,
-			content: "❌ Falha ao carregar o ranking de Bandeira. Tenta de novo mais tarde!"
+			content: "❌ Não consegui carregar o ranking agora. Tenta de novo mais tarde."
 		});
 	}
 }

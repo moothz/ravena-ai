@@ -95,13 +95,24 @@ async function main() {
 	assert.ok(matchCountry("south korea", korea));
 	assert.ok(!matchCountry("Coreia do Norte", korea));
 
-	// Lista sem duplicatas de ISO
+	// Lista sem duplicatas de ISO, bandeira ou nome normalizado entre países distintos
 	const isos = COUNTRY_ENTRIES.map((c) => c.iso);
 	assert.strictEqual(new Set(isos).size, isos.length, "ISOs duplicados na lista");
+	const flags = COUNTRY_ENTRIES.map((c) => c.flag);
+	assert.strictEqual(new Set(flags).size, flags.length, "bandeiras duplicadas na lista");
 	assert.ok(isos.length >= 80, `lista curta demais: ${isos.length}`);
+	const seenNames = new Map();
 	for (const entry of COUNTRY_ENTRIES) {
+		assert.match(entry.iso, /^[A-Z]{2}$/, `ISO inválido: ${entry.iso}`);
 		assert.ok(entry.pt && entry.en && entry.names.length >= 2, `entrada incompleta: ${entry.iso}`);
 		assert.strictEqual(entry.flag, flagEmoji(entry.iso));
+		for (const n of entry.names) {
+			const norm = normalizeAnswer(n);
+			if (seenNames.has(norm) && seenNames.get(norm) !== entry.iso) {
+				assert.fail(`nome "${n}" duplicado entre ${seenNames.get(norm)} e ${entry.iso}`);
+			}
+			seenNames.set(norm, entry.iso);
+		}
 	}
 
 	// --- calculateFlagScore ---
@@ -125,9 +136,9 @@ async function main() {
 		const { message } = makeMessage();
 		const res = await startFlagGame(fakeBot, message, [], null);
 		assert.ok(res, "start deve devolver ReturnMessage");
-		assert.ok(res.content.includes("🌍 **BANDEIRA**"), "cabeçalho");
+		assert.ok(res.content.includes("🌍 *BANDEIRA*"), "cabeçalho");
 		assert.ok(res.content.includes("De que país é essa bandeira?"));
-		assert.ok(res.content.includes("30 segundos"));
+		assert.ok(res.content.includes("30s"));
 		assert.ok(activeGames[GROUP], "jogo deve ficar ativo");
 		const flagInMsg = res.content.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);
 		assert.ok(flagInMsg, "mensagem deve mostrar a bandeira");
