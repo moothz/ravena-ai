@@ -13,6 +13,8 @@ const STORES = [
 	["anagrama", "anagram_scores", "user_id", MOVE],
 	["anagrama", "anagram_history", "user_id", MOVE],
 	["anon_msgs", "anon_msgs", "sender_id", ERASE],
+	["bandeira_game", "bandeira_scores", "user_id", MOVE],
+	["bandeira_game", "bandeira_history", "user_id", MOVE],
 	["bank", "bank_accounts", "user_id", MOVE],
 	["bank", "bank_transactions", "user_id", MOVE],
 	["bank", "bank_daily_quotas", "user_id", MOVE],
