@@ -43,6 +43,7 @@ const MuNewsCommands = require("./functions/MuNewsCommands");
 const HoroscopoCommands = require("./functions/HoroscopoCommands");
 const CanaisCommands = require("./functions/CanaisCommands");
 const RoletaRussaCommands = require("./functions/RoletaRussaCommands");
+const BandeiraGame = require("./functions/BandeiraGame");
 // const Copa2026 = require("./functions/Copa2026");
 const RankingMessages = require("./functions/RankingMessages");
 const fs = require("fs").promises;
@@ -918,6 +919,14 @@ class EventHandler extends EventEmitter {
 	 * @param {string} textContent - O texto da mensagem (opcional, já limpo)
 	 */
 	async processNonCommandMessage(bot, message, group, textContent = null) {
+		// Palpite livre de Bandeira: só reage ✅ se acertar; sem jogo ativo ou
+		// texto que não é o país, não faz nada e o fluxo segue normal.
+		try {
+			BandeiraGame.checkPlainGuess(bot, message, textContent ?? message.content);
+		} catch (error) {
+			this.logger.debug("[processNonCommandMessage] checkPlainGuess falhou:", error);
+		}
+
 		// Verifica se é uma mensagem de voz para processamento automático de STT
 		const processed = await SpeechCommands.processAutoSTT(bot, message, group, {
 			returnResult: true

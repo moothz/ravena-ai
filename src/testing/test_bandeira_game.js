@@ -21,6 +21,7 @@ const {
 	calculateFlagScore,
 	startFlagGame,
 	handleFlagGuess,
+	checkPlainGuess,
 	endFlagGame,
 	showRanking,
 	activeGames
@@ -142,33 +143,37 @@ async function main() {
 		delete activeGames[GROUP];
 	}
 
-	// --- fluxo de palpites ---
+	// --- fluxo de palpites (silencioso: só \u2705 no acerto) ---
 	{
 		seedGame(uruguay, 2000); // 2s decorridos
 		const { message, reactions } = makeMessage();
-		// Errado: só reação ❌, sem vencedor
+		// Errado: nenhuma reação, nenhuma resposta, sem vencedor
 		const wrong = await handleFlagGuess(fakeBot, message, ["argentina"], null);
 		assert.strictEqual(wrong, null);
-		assert.deepStrictEqual(reactions, ["❌"]);
+		assert.deepStrictEqual(reactions, []);
 		assert.strictEqual(activeGames[GROUP].winners.length, 0);
 
-		// Certo (EN, maiúsculo): 1º em ~2s = 100
+		// Certo (EN, maiúsculo): 1º em ~2s = 100, só \u2705
 		const right = await handleFlagGuess(fakeBot, message, ["URUGUAY"], null);
-		assert.ok(right.content.includes("+100 pts"), `esperava +100, veio: ${right.content}`);
+		assert.strictEqual(right, null, "acerto explícito não manda mensagem extra");
+		assert.deepStrictEqual(reactions, ["\u2705"]);
 		assert.strictEqual(activeGames[GROUP].winners.length, 1);
 		assert.strictEqual(activeGames[GROUP].winners[0].position, 1);
+		assert.strictEqual(activeGames[GROUP].winners[0].score, 100);
 
-		// Repetição do mesmo jogador: 👀, sem segundo crédito
+		// Repetição do mesmo jogador: silencioso, sem segundo crédito
 		const dup = await handleFlagGuess(fakeBot, message, ["uruguai"], null);
 		assert.strictEqual(dup, null);
-		assert.strictEqual(reactions[reactions.length - 1], "👀");
+		assert.deepStrictEqual(reactions, ["\u2705"]);
 		assert.strictEqual(activeGames[GROUP].winners.length, 1);
 
 		// Segundo jogador em ~2s: 80 pts
 		const msg2 = makeMessage({ author: USER2, authorName: "Jogador Dois" });
 		const second = await handleFlagGuess(fakeBot, msg2.message, ["Uruguai"], null);
-		assert.ok(second.content.includes("+80 pts"), `esperava +80, veio: ${second.content}`);
+		assert.strictEqual(second, null);
+		assert.deepStrictEqual(msg2.reactions, ["\u2705"]);
 		assert.strictEqual(activeGames[GROUP].winners.length, 2);
+		assert.strictEqual(activeGames[GROUP].winners[1].score, 80);
 
 		// Fim da rodada: anuncia resposta e classifica
 		await endFlagGame(fakeBot, GROUP);
@@ -182,6 +187,42 @@ async function main() {
 			finalMsg.text.indexOf("Jogador Um") < finalMsg.text.indexOf("Jogador Dois"),
 			"1º colocado antes"
 		);
+	}
+
+	// --- palpite em texto livre (checkPlainGuess) ---
+	{
+		seedGame(uruguay, 1000);
+		// Sem grupo (PV): ignora
+		assert.strictEqual(
+			checkPlainGuess(fakeBot, { ...makeMessage().message, group: null }, "Uruguai"),
+			false
+		);
+		// Chat falando assunto: sem reação, sem resposta, sem vencedor
+		const chat = makeMessage();
+		assert.strictEqual(
+			checkPlainGuess(fakeBot, chat.message, "boa noite pessoal, almoço bom?"),
+			false
+		);
+		assert.deepStrictEqual(chat.reactions, []);
+		// Palpite errado em texto livre: silencioso
+		const wrongChat = makeMessage({ author: USER2, authorName: "Jogador Dois" });
+		assert.strictEqual(checkPlainGuess(fakeBot, wrongChat.message, "Argentina"), false);
+		assert.deepStrictEqual(wrongChat.reactions, []);
+		assert.strictEqual(activeGames[GROUP].winners.length, 0);
+		// Acerto em texto livre (acentuado, maiúsculo): só \u2705, registra 1º
+		const hit = makeMessage();
+		assert.strictEqual(checkPlainGuess(fakeBot, hit.message, "URUGUAÍ"), true);
+		assert.deepStrictEqual(hit.reactions, ["\u2705"]);
+		assert.strictEqual(activeGames[GROUP].winners.length, 1);
+		// Quem já acertou, repetindo em texto livre: nada
+		assert.strictEqual(checkPlainGuess(fakeBot, hit.message, "Uruguai"), false);
+		assert.deepStrictEqual(hit.reactions, ["\u2705"]);
+		// Jogo expirado: nem acerto vale
+		activeGames[GROUP].endTime = Date.now() - 1;
+		const late = makeMessage({ author: USER2, authorName: "Jogador Dois" });
+		assert.strictEqual(checkPlainGuess(fakeBot, late.message, "Uruguai"), false);
+		assert.deepStrictEqual(late.reactions, []);
+		delete activeGames[GROUP];
 	}
 
 	// Palpite sem rodada ativa

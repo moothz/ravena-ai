@@ -253,7 +253,7 @@ async function startFlagGame(bot, message, args, group) {
 			`🌍 **BANDEIRA**\n\n` +
 			`De que país é essa bandeira?\n\n` +
 			`${country.flag}\n\n` +
-			`⏱️ ${GAME_DURATION / 1000} segundos! Responda com *!bandeira <país>* (aceita português ou inglês).`;
+			`⏱️ ${GAME_DURATION / 1000} segundos! Responda com o nome do país — texto livre ou *!bandeira <país>* (aceita português ou inglês).`;
 
 		return new ReturnMessage({
 			chatId,
@@ -269,6 +269,50 @@ async function startFlagGame(bot, message, args, group) {
 			chatId: message.group || message.author,
 			content: "❌ Deu ruim ao abrir a rodada de Bandeira. Tenta de novo em instantes!"
 		});
+	}
+}
+
+/**
+ * Registra um acerto na rodada ativa, se o palpite estiver certo.
+ * Retorna o vencedor gravado ou null (palpite errado, repetido ou sem jogo).
+ */
+function recordWinner(game, userId, userName, guessText) {
+	if (!game || game.answeredIds.has(userId)) return null;
+	if (!matchCountry(guessText, game.country)) return null;
+	const elapsedMs = Date.now() - game.startTime;
+	const position = game.winners.length + 1;
+	const winner = {
+		id: userId,
+		name: userName,
+		score: calculateFlagScore(position, elapsedMs),
+		position,
+		elapsedMs
+	};
+	game.winners.push(winner);
+	game.answeredIds.add(userId);
+	return winner;
+}
+
+/**
+ * Detecta um palpite em mensagem de texto livre (sem prefixo/comando),
+ * durante uma rodada ativa no grupo. Silencioso: só reage com ✅ quando
+ * acerta — mensagens que não são palpites não geram reação nem resposta.
+ * @returns {boolean} true se a mensagem foi um acerto registrado
+ */
+function checkPlainGuess(bot, message, textContent) {
+	try {
+		const chatId = message.group;
+		const game = chatId && activeGames[chatId];
+		if (!game || Date.now() > game.endTime || !textContent || typeof textContent !== "string")
+			return false;
+		if (game.answeredIds.has(message.author)) return false;
+		const winner = recordWinner(game, message.author, message.authorName || "Jogador", textContent);
+		if (!winner) return false;
+		message.origin?.react?.("✅");
+		return true;
+	} catch (error) {
+		logger.warn("Erro ao detectar palpite livre de Bandeira:", error);
+		return false;
 	}
 }
 
@@ -298,27 +342,12 @@ async function handleFlagGuess(bot, message, args, group) {
 		const userId = message.author;
 		const userName = message.authorName || "Jogador";
 
-		if (game.answeredIds.has(userId)) {
-			message.origin?.react?.("👀");
-			return null;
+		// Silencioso como o palpite livre: só reage ✅ no acerto.
+		// A única mensagem extra da rodada é a do fim do tempo (endFlagGame).
+		if (recordWinner(game, userId, userName, args.join(" "))) {
+			message.origin?.react?.("✅");
 		}
-
-		if (!matchCountry(args.join(" "), game.country)) {
-			message.origin?.react?.("❌");
-			return null;
-		}
-
-		const elapsedMs = Date.now() - game.startTime;
-		const position = game.winners.length + 1;
-		const score = calculateFlagScore(position, elapsedMs);
-		game.winners.push({ id: userId, name: userName, score, position, elapsedMs });
-		game.answeredIds.add(userId);
-		message.origin?.react?.("✅");
-
-		return new ReturnMessage({
-			chatId,
-			content: `✅ *${userName}* acertou (${game.country.pt}) — +${score} pts!`
-		});
+		return null;
 	} catch (error) {
 		logger.warn("Erro ao processar palpite de Bandeira:", error);
 		return null;
@@ -535,6 +564,8 @@ module.exports = {
 	calculateFlagScore,
 	startFlagGame,
 	handleFlagGuess,
+	checkPlainGuess,
+	recordWinner,
 	endFlagGame,
 	showRanking,
 	getWeeklyBandeiraStats
