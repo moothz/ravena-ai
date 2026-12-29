@@ -9134,6 +9134,7 @@ async function ajudaWaifus(bot, message) {
 	text += `📈 *Investimentos & Mercado de Waifus:*\n`;
 	text += `• \`!mu-investir <id/nome> [cotas]\` (aliases: \`!mu-lance\`, \`!mu-cota\`) — Adquire cotas de 25% de uma waifu livre. Cada cota dá super bônus no roll (+300%, 10x, 25x) e *casamento instantâneo sem cooldown*! Com 4 cotas (100%), adquire a waifu na hora!\n`;
 	text += `• \`!mu-investimentos\` (aliases: \`!mu-cotas\`, \`!mu-meus-investimentos\`) — Lista suas waifus investidas, porcentagem acumulada e bônus ativos.\n`;
+	text += `• \`!mu-resgatar <personagem> [cotas] [confirmar]\` (alias: \`!mu-retirar\`) — Retira cotas investidas: 50% do valor investido proporcional volta (sem \`confirmar\`, só mostra a prévia).\n`;
 	text += `• \`!mu-cotacao <id/nome>\` (aliases: \`!mu-preco\`, \`!mu-valor\`) — Consulta o valor de compra integral e da cota de 25%, detalhando inflação e escassez.\n`;
 	text += `• \`!mu-mercado\` (alias: \`!mu-economia\`) — Panorama macroeconômico do servidor, tabela de preços por raridade e negociações dos últimos 30 dias.\n\n`;
 
@@ -10226,7 +10227,8 @@ async function listarInvestimentosCmd(bot, message) {
 		});
 
 		text += `💰 *Total investido em carteira:* ${totalZinthosInvestedAll.toLocaleString("pt-BR")} Zinthos\n`;
-		text += `💡 _Use \`!mu-investir <nome>\` para adquirir a próxima cota de qualquer uma delas!_`;
+		text += `💡 _Use \`!mu-investir <nome>\` para adquirir a próxima cota de qualquer uma delas!_\n`;
+		text += `↩️ _Você pode retirar cotas com \`!mu-resgatar <nome> [cotas]\` — 50% do investido proporcional volta (mesma taxa do reembolso quando outro jogador casa)._`;
 
 		return new ReturnMessage({
 			chatId,
@@ -10238,6 +10240,128 @@ async function listarInvestimentosCmd(bot, message) {
 		});
 	} catch (err) {
 		return handleApiError(err, chatId, "Erro ao listar investimentos.", {
+			quotedMessageId: message.origin?.id?._serialized,
+			goReply: message.origin
+		});
+	}
+}
+
+/**
+ * Resgata cotas investidas de um personagem (50% do valor investido proporcional volta)
+ * !mu-resgatar <personagem> [quantidade_cotas (1 a 4, padrão 1)] [confirmar]
+ * Sem `confirmar`, só mostra a prévia (cotas, investido, taxa e líquido) sem alterar nada.
+ */
+async function resgatarCotasCmd(bot, message, args) {
+	const chatId = message.group ?? message.author;
+	const userId = getUserId(message);
+
+	if (!args || args.length === 0) {
+		return new ReturnMessage({
+			chatId,
+			content:
+				"❌ Uso: `!mu-resgatar <nome/id da waifu> [quantidade de cotas (1 a 4)] [confirmar]`\nExemplos:\n• `!mu-resgatar makima` (prévia de resgatar 1 cota)\n• `!mu-resgatar makima 2 confirmar` (resgata 2 cotas)\nTaxa: 50% do valor investido proporcional volta (mesma do reembolso quando outro jogador casa). Aliases: `!mu-retirar`",
+			options: {
+				quotedMessageId: message.origin?.id?._serialized,
+				goReply: message.origin
+			}
+		});
+	}
+
+	const tokens = args.map((a) => a.trim()).filter(Boolean);
+	const confirm = tokens.length > 0 && tokens[tokens.length - 1].toLowerCase() === "confirmar";
+	if (confirm) tokens.pop();
+
+	let shares = 1;
+	if (tokens.length > 1 && /^[1-4]$/.test(tokens[tokens.length - 1])) {
+		shares = parseInt(tokens.pop(), 10);
+	}
+	const charQuery = tokens.join(" ").trim();
+	if (!charQuery) {
+		return new ReturnMessage({
+			chatId,
+			content: "❌ Informe o personagem: `!mu-resgatar <nome/id da waifu> [cotas] [confirmar]`",
+			options: {
+				quotedMessageId: message.origin?.id?._serialized,
+				goReply: message.origin
+			}
+		});
+	}
+
+	try {
+		if (confirm) {
+			const { data } = await api.post("/market/withdraw", {
+				userId,
+				characterId: charQuery,
+				shares
+			});
+			const res = data.data;
+			const character = res.character;
+			let text = `↩️ *RESGATE DE COTAS CONFIRMADO!* ↩️\n\n`;
+			text += `👤 *${character.name}* — _${character.series}_\n`;
+			text += `🎫 Cotas resgatadas: *${res.sharesWithdrawn}*\n`;
+			text += `💎 Valor investido removido: *${res.investedRemoved.toLocaleString("pt-BR")} Zinthos*\n`;
+			text += `💰 Reembolso (50% do investido): *+${res.refundAmount.toLocaleString("pt-BR")} Zinthos*\n`;
+			text += `📊 Cotas restantes: *${res.totalShares}/4*\n`;
+			text += `💜 Saldo atual: *${res.newBalance.toLocaleString("pt-BR")} Zinthos*`;
+
+			return new ReturnMessage({
+				chatId,
+				content: text,
+				options: {
+					quotedMessageId: message.origin?.id?._serialized,
+					goReply: message.origin
+				}
+			});
+		}
+
+		const { data } = await api.get("/market/investments", { params: { userId } });
+		const investments = data?.data || [];
+		const query = charQuery.toLowerCase();
+		const inv = investments.find(
+			(i) => i.character.id === charQuery || i.character.name.toLowerCase() === query
+		);
+		if (!inv) {
+			return new ReturnMessage({
+				chatId,
+				content: `❌ Você não possui cotas investidas em *${charQuery}*.\n💡 Use \`!mu-investimentos\` para ver suas cotas ativas.`,
+				options: {
+					quotedMessageId: message.origin?.id?._serialized,
+					goReply: message.origin
+				}
+			});
+		}
+		if (shares > inv.shares) {
+			return new ReturnMessage({
+				chatId,
+				content: `❌ Você possui apenas *${inv.shares} cota(s)* de *${inv.character.name}*. Máximo a resgatar: ${inv.shares}.`,
+				options: {
+					quotedMessageId: message.origin?.id?._serialized,
+					goReply: message.origin
+				}
+			});
+		}
+
+		const investedRemoved = Math.floor((inv.totalZinthosInvested * shares) / inv.shares);
+		const refundAmount = Math.floor(investedRemoved * 0.5);
+		let text = `↩️ *PRÉVIA DE RESGATE DE COTAS* ↩️\n\n`;
+		text += `👤 *${inv.character.name}* — _${inv.character.series}_\n`;
+		text += `📊 Suas cotas: *${inv.shares}/4* (${inv.percent}%)\n`;
+		text += `🎫 A resgatar: *${shares} cota(s)*\n`;
+		text += `💎 Investido nas cotas resgatadas: *${investedRemoved.toLocaleString("pt-BR")} Zinthos*\n`;
+		text += `💰 Reembolso (50% do investido): *+${refundAmount.toLocaleString("pt-BR")} Zinthos*\n`;
+		text += `📊 Cotas restantes após o resgate: *${inv.shares - shares}/4*\n\n`;
+		text += `⚠️ Nada foi alterado ainda. Para confirmar, envie:\n\`!mu-resgatar ${inv.character.id} ${shares} confirmar\``;
+
+		return new ReturnMessage({
+			chatId,
+			content: text,
+			options: {
+				quotedMessageId: message.origin?.id?._serialized,
+				goReply: message.origin
+			}
+		});
+	} catch (err) {
+		return handleApiError(err, chatId, "Erro ao resgatar cotas.", {
 			quotedMessageId: message.origin?.id?._serialized,
 			goReply: message.origin
 		});
@@ -10314,7 +10438,7 @@ async function cotarWaifuCmd(bot, message, args) {
 			quote.investments.forEach((inv) => {
 				text += `• *${inv.userName}:* ${inv.shares}/4 cotas (${inv.percent}%)\n`;
 			});
-			text += `\n`;
+			text += `\n↩️ _Quem tem cotas neste personagem pode retirar com !mu-resgatar ${char.id} [cotas] — 50% do investido proporcional volta._\n\n`;
 		}
 
 		if (char.isSoulmate) {
@@ -12590,6 +12714,18 @@ const commands = [
 		method: listarInvestimentosCmd
 	}),
 	new Command({
+		name: "mu-resgatar",
+		cooldown: 20,
+		description: "Resgata cotas investidas (50% do valor investido proporcional volta)",
+		category: "mudae",
+		group: "muwaifu-investment",
+		needsArgs: true,
+		aliases: ["mu-retirar", "muresgatar", "muretirar"],
+		reactions: { before: "↩️", after: "✅", error: "❌" },
+		reply: true,
+		method: resgatarCotasCmd
+	}),
+	new Command({
 		name: "mu-cotacao",
 		cooldown: 20,
 		description: "Consulta cotação dinâmica de compra e cotas (25%) de um personagem",
@@ -13435,6 +13571,7 @@ module.exports = {
 	parseOfferIds,
 	investirWaifuCmd,
 	listarInvestimentosCmd,
+	resgatarCotasCmd,
 	cotarWaifuCmd,
 	mercadoInfoCmd,
 	toggleRollMarcar,
