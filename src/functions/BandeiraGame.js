@@ -274,7 +274,7 @@ async function startFlagGame(bot, message, args, group) {
 			`🌍 *BANDEIRA*\n\n` +
 			`De que país é essa bandeira?\n\n` +
 			`${country.flag}\n\n` +
-			`⏱️ ${GAME_DURATION / 1000}s pra responder no chat ou com *!bandeira <país>* (português ou inglês).`;
+			`⏱️ ${GAME_DURATION / 1000}s pra responder! Envie o nome do país no chat!`;
 
 		return new ReturnMessage({
 			chatId,
@@ -529,7 +529,7 @@ const commands = [
 		name: "bandeira",
 		description: "Inicia uma rodada de Bandeira ou envia um palpite (!bandeira <país>)",
 		category: "jogos",
-		cooldown: 20,
+		cooldown: 5,
 		reactions: { before: "🌍" },
 		method: handleFlagGuess
 	}),
