@@ -3592,6 +3592,56 @@ function scheduleMarriageTimer({
 	});
 }
 
+/**
+ * Resolve o personagem alvo quando a chamada de casamento vem de reação (💍).
+ * Retorna `{ characterId, matchedRoll }` apenas para rolls individuais válidos;
+ * retorna `null` para multi-roll, texto comum ou fallback sem texto.
+ */
+function resolveMarryReactionTarget(message, groupId = null) {
+	if (!message) return null;
+	const targetMsgId =
+		message.id || message.originReaction?.msgId?._serialized || message.originReaction?.msgId;
+	const rollData = getRollByMessageId(targetMsgId);
+	if (rollData) {
+		// Se for multi-roll e a reação for 💍, ignorar conforme solicitado pelo usuário
+		if (rollData.isMultiRoll) {
+			return null;
+		}
+		return { characterId: rollData.characterId, matchedRoll: rollData };
+	}
+
+	const text =
+		message.caption ||
+		(typeof message.content === "string" ? message.content : "") ||
+		message.body ||
+		"";
+	// Se o texto indicar multi-roll e a reação for 💍, ignorar!
+	const textSlots = extractMultiRollSlotsFromText(text);
+	if (
+		textSlots.length > 1 ||
+		/🎲\s*Waifuletes!\s*\*?\d+\*?\s*rolls:/i.test(text) ||
+		(text.match(/!mu-casar\s+([a-zA-Z0-9_-]+)/gi) || []).length > 1
+	) {
+		return null;
+	}
+	const extractedChar = extractCharacterFromRollText(text);
+	if (!extractedChar) return null;
+
+	const resolvedGroupId = groupId ?? getGroupId(message);
+	const extractedClaim = findActiveClaim(resolvedGroupId, extractedChar);
+	const characterId = extractedClaim?.characterId || extractedChar;
+	const matchedRoll =
+		extractedClaim ||
+		(pendingClaims.get(resolvedGroupId)?.characterId === characterId
+			? pendingClaims.get(resolvedGroupId)
+			: null);
+	return { characterId, matchedRoll };
+}
+
+function canMarryReactionTrigger(message) {
+	return Boolean(resolveMarryReactionTarget(message));
+}
+
 async function casarWaifu(bot, message, args) {
 	const chatId = message.group ?? message.author;
 	const groupId = getGroupId(message);
@@ -3607,49 +3657,12 @@ async function casarWaifu(bot, message, args) {
 
 	// 1. Se a chamada foi disparada por uma reação (💍) ou originReaction na mensagem de roll
 	if (isReactionCall) {
-		const targetMsgId =
-			message.id || message.originReaction?.msgId?._serialized || message.originReaction?.msgId;
-		const rollData = getRollByMessageId(targetMsgId);
-		if (rollData) {
-			// Se for multi-roll e a reação for 💍, ignorar conforme solicitado pelo usuário
-			if (rollData.isMultiRoll) {
-				return false;
-			}
-			characterId = rollData.characterId;
-			matchedRoll = rollData;
-		} else {
-			const text =
-				message.caption ||
-				(typeof message.content === "string" ? message.content : "") ||
-				message.body ||
-				"";
-			// Se o texto indicar multi-roll e a reação for 💍, ignorar!
-			const textSlots = extractMultiRollSlotsFromText(text);
-			if (
-				textSlots.length > 1 ||
-				/🎲\s*Waifuletes!\s*\*?\d+\*?\s*rolls:/i.test(text) ||
-				(text.match(/!mu-casar\s+([a-zA-Z0-9_-]+)/gi) || []).length > 1
-			) {
-				return false;
-			}
-			const extractedChar = extractCharacterFromRollText(text);
-			if (extractedChar) {
-				const extractedClaim = findActiveClaim(groupId, extractedChar);
-				characterId = extractedClaim?.characterId || extractedChar;
-				matchedRoll =
-					extractedClaim ||
-					(pendingClaims.get(groupId)?.characterId === characterId
-						? pendingClaims.get(groupId)
-						: null);
-			}
+		const reactionTarget = resolveMarryReactionTarget(message, groupId);
+		if (!reactionTarget) {
+			return false;
 		}
-	}
-
-	// Reação (💍) em mensagem que não é roll (texto comum ou fallback sem
-	// texto): ignora silenciosamente — sem mensagem de erro e sem casar o
-	// claim pendente de outra rolagem.
-	if (isReactionCall && !characterId) {
-		return false;
+		characterId = reactionTarget.characterId;
+		matchedRoll = reactionTarget.matchedRoll;
 	}
 
 	// 1b. Lote de slots: !mu-casar 1,2,3 (vírgula/espaço/;) citando o roll ou
@@ -11375,7 +11388,13 @@ const commands = [
 		description: "Casa com o personagem sorteado recentemente (janela 300s)",
 		category: "mudae",
 		group: "muwaifu-casar",
-		reactions: { trigger: "💍", before: "💍", after: "💍", error: "❌" },
+		reactions: {
+			trigger: "💍",
+			before: "💍",
+			after: "💍",
+			error: "❌",
+			shouldTrigger: canMarryReactionTrigger
+		},
 		reply: true,
 		method: casarWaifu
 	}),
@@ -11385,7 +11404,13 @@ const commands = [
 		description: "Alias de !mu-casar",
 		category: "mudae",
 		group: "muwaifu-casar",
-		reactions: { trigger: "💍", before: "💍", after: "💍", error: "❌" },
+		reactions: {
+			trigger: "💍",
+			before: "💍",
+			after: "💍",
+			error: "❌",
+			shouldTrigger: canMarryReactionTrigger
+		},
 		reply: true,
 		method: casarWaifu
 	}),
@@ -11395,7 +11420,13 @@ const commands = [
 		description: "Alias curto de !mu-casar",
 		category: "mudae",
 		group: "muwaifu-casar",
-		reactions: { trigger: "💍", before: "💍", after: "💍", error: "❌" },
+		reactions: {
+			trigger: "💍",
+			before: "💍",
+			after: "💍",
+			error: "❌",
+			shouldTrigger: canMarryReactionTrigger
+		},
 		reply: true,
 		method: casarWaifu
 	}),
@@ -11405,7 +11436,13 @@ const commands = [
 		description: "Alias em inglês de !mu-casar",
 		category: "mudae",
 		group: "muwaifu-casar",
-		reactions: { trigger: "💍", before: "💍", after: "💍", error: "❌" },
+		reactions: {
+			trigger: "💍",
+			before: "💍",
+			after: "💍",
+			error: "❌",
+			shouldTrigger: canMarryReactionTrigger
+		},
 		reply: true,
 		method: casarWaifu
 	}),

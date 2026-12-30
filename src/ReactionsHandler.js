@@ -185,6 +185,15 @@ class ReactionsHandler {
 					continue;
 				}
 
+				// Permite que comandos com reação restrita (ex.: 💍 apenas em rolls de waifu)
+				// filtrem silenciosamente antes de disparar reação `before`, cooldown e logs.
+				if (
+					typeof command.reactions?.shouldTrigger === "function" &&
+					!command.reactions.shouldTrigger(formattedMessage, args)
+				) {
+					continue;
+				}
+
 				// Comando/categoria silenciados no grupo são ignorados pelo executeFixedCommand
 				// (retorna null sem reagir em reações), seguindo para o próximo comando do emoji.
 				this.logger.info(`Executando comando ${commandName} via reação ${reaction.reaction}`);
