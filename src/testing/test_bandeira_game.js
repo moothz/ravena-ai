@@ -24,7 +24,8 @@ const {
 	checkPlainGuess,
 	endFlagGame,
 	showRanking,
-	activeGames
+	activeGames,
+	commands
 } = require("../functions/BandeiraGame");
 
 const GROUP = "120363000000000099@g.us";
@@ -139,6 +140,14 @@ async function main() {
 		assert.ok(res.content.includes("🌍 *BANDEIRA*"), "cabeçalho");
 		assert.ok(res.content.includes("De que país é essa bandeira?"));
 		assert.ok(res.content.includes("30s"));
+		assert.ok(
+			res.content.includes("30s pra responder! Envie o nome do país no chat!"),
+			"mensagem de início deve convidar palpite em texto livre, sem exigir !bandeira"
+		);
+		assert.ok(
+			!res.content.includes("!bandeira <país>"),
+			"mensagem de início não deve mencionar !bandeira <país>"
+		);
 		assert.ok(activeGames[GROUP], "jogo deve ficar ativo");
 		const flagInMsg = res.content.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);
 		assert.ok(flagInMsg, "mensagem deve mostrar a bandeira");
@@ -252,6 +261,21 @@ async function main() {
 			`ranking vazio inesperado: ${res.content}`
 		);
 		assert.ok(res.content.includes("Jogador Um"));
+	}
+
+	// --- cooldowns dos comandos ---
+	{
+		const byName = Object.fromEntries(commands.map((c) => [c.name, c]));
+		assert.strictEqual(
+			byName["bandeira"].cooldown,
+			5,
+			"!bandeira deve ter cooldown de 5s (feedback #194)"
+		);
+		assert.strictEqual(
+			byName["bandeira-ranking"].cooldown,
+			20,
+			"!bandeira-ranking mantém cooldown de 20s"
+		);
 	}
 
 	console.log("✓ Todos os testes de BandeiraGame passaram.");
