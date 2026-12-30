@@ -1083,8 +1083,20 @@ class Management {
 			deleted: false
 		};
 
-		// Salva o comando personalizado
-		await this.database.saveCustomCommand(group.id, customCommand);
+		// Não anuncie a criação nem invalide o cache sem uma confirmação da persistência.
+		let saved = false;
+		try {
+			saved = await this.database.saveCustomCommand(group.id, customCommand);
+		} catch {
+			this.logger.error("[addCmd] Falha ao confirmar a gravação do comando.");
+		}
+		if (saved !== true) {
+			return new ReturnMessage({
+				chatId: group.id,
+				content:
+					"Não foi possível confirmar o cadastro do comando. Confira a lista de comandos do grupo."
+			});
+		}
 
 		// Limpa cache de comandos para garantir que o novo comando seja carregado
 		this.database.clearCache(`commands:${group.id}`);

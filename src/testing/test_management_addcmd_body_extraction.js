@@ -29,7 +29,10 @@ async function runTests() {
 	const updatedCommands = [];
 	let existingCommands = [];
 	mgmt.database.getCustomCommands = async () => existingCommands;
-	mgmt.database.saveCustomCommand = async (groupId, cmd) => savedCommands.push({ groupId, cmd });
+	mgmt.database.saveCustomCommand = async (groupId, cmd) => {
+		savedCommands.push({ groupId, cmd });
+		return true;
+	};
 	mgmt.database.updateCustomCommand = async (groupId, cmd) =>
 		updatedCommands.push({ groupId, cmd });
 	mgmt.database.clearCache = () => {};
