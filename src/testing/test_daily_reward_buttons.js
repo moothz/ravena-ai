@@ -72,11 +72,19 @@ function buildReactionBot(id, commandMap) {
 }
 
 async function testReactionTriggersRegistered() {
-	console.log("\n[1] Registro de gatilhos de reação (💜 e 🎁) e aliases de !faz-diario...");
+	console.log(
+		"\n[1] Registro de gatilhos de reação (🎁) e aliases de !faz-diario (💜 desativado)..."
+	);
 
 	const muDiario = WaifuCommands.commands.find((c) => c.name === "mu-diario");
 	assert.ok(muDiario, "Comando !mu-diario deve existir");
-	assert.strictEqual(muDiario.reactions?.trigger, "💜", "!mu-diario deve ter trigger 💜");
+	assert.strictEqual(
+		muDiario.reactions?.trigger,
+		undefined,
+		"!mu-diario não deve ter trigger de reação (💜 desativado)"
+	);
+	assert.strictEqual(muDiario.reactions?.before, "💜", "!mu-diario mantém feedback before 💜");
+	assert.strictEqual(muDiario.reactions?.after, "💜", "!mu-diario mantém feedback after 💜");
 
 	const fazDiario = FazendaCommands.commands.find((c) => c.name === "faz-diario");
 	assert.ok(fazDiario, "Comando !faz-diario deve existir");
@@ -88,16 +96,16 @@ async function testReactionTriggersRegistered() {
 	await reactionsHandler.loadCommands();
 
 	assert.ok(
-		Array.isArray(reactionsHandler.reactionCommands["💜"]) &&
-			reactionsHandler.reactionCommands["💜"].includes("mu-diario"),
-		"ReactionsHandler deve mapear 💜 para mu-diario"
+		!Array.isArray(reactionsHandler.reactionCommands["💜"]) ||
+			!reactionsHandler.reactionCommands["💜"].includes("mu-diario"),
+		"ReactionsHandler não deve mapear 💜 para mu-diario"
 	);
 	assert.ok(
 		Array.isArray(reactionsHandler.reactionCommands["🎁"]) &&
 			reactionsHandler.reactionCommands["🎁"].includes("faz-diario"),
 		"ReactionsHandler deve mapear 🎁 para faz-diario"
 	);
-	console.log("✓ Gatilhos 💜 -> mu-diario e 🎁 -> faz-diario registrados.");
+	console.log("✓ Gatilho 🎁 -> faz-diario registrado; 💜 sem trigger (só feedback).");
 }
 
 async function testFazDiarioClaimAndCooldownCache() {
@@ -193,7 +201,7 @@ async function testFazDiarioClaimAndCooldownCache() {
 }
 
 async function testReactionDispatchForBothGames() {
-	console.log("\n[3] Disparo por reação 💜 (Waifus) e 🎁 (Jardim) via ReactionsHandler...");
+	console.log("\n[3] Reação 💜 inerte (Waifus) e disparo 🎁 (Jardim) via ReactionsHandler...");
 
 	const originals = {
 		waifuPost: WaifuCommands.api.post,
@@ -249,28 +257,16 @@ async function testReactionDispatchForBothGames() {
 	await reactionsHandler.loadCommands();
 
 	try {
-		// 1ª reação 💜: coleta Zinthos
+		// Reação 💜: sem trigger, não dispara nada (resgate só via !mu-diario)
 		const handledWaifu1 = await reactionsHandler.processReaction(bot, {
 			reaction: "💜",
 			msgId: "msg-reacao-1",
 			senderId: `${WAIFU_REACTOR}@s.whatsapp.net`,
 			chatId: GROUP
 		});
-		assert.strictEqual(handledWaifu1, true, "Reação 💜 deve ser tratada");
-		assert.strictEqual(waifuCalls, 1, "Primeira reação 💜 deve chamar /kakera/daily 1 vez");
-		assert.strictEqual(executed[0].cmd, "mu-diario");
-		assert.ok(textOf(executed[0].res).includes("+510 Zinthos"));
-
-		// 2ª reação 💜: usa cache sem novo request
-		const handledWaifu2 = await reactionsHandler.processReaction(bot, {
-			reaction: "💜",
-			msgId: "msg-reacao-2",
-			senderId: `${WAIFU_REACTOR}@s.whatsapp.net`,
-			chatId: GROUP
-		});
-		assert.strictEqual(handledWaifu2, true, "Segunda reação 💜 deve responder cooldown");
-		assert.strictEqual(waifuCalls, 1, "Segunda reação 💜 não pode chamar /kakera/daily de novo");
-		assert.ok(textOf(executed[1].res).includes("Cooldown Diário ativo"));
+		assert.strictEqual(handledWaifu1, false, "Reação 💜 não deve ser tratada (sem trigger)");
+		assert.strictEqual(waifuCalls, 0, "Reação 💜 não pode chamar /kakera/daily");
+		assert.strictEqual(executed.length, 0, "Reação 💜 não pode executar comando");
 
 		// 1ª reação 🎁: coleta Sacola do Coveiro
 		const handledFarm1 = await reactionsHandler.processReaction(bot, {
@@ -281,8 +277,8 @@ async function testReactionDispatchForBothGames() {
 		});
 		assert.strictEqual(handledFarm1, true, "Reação 🎁 deve ser tratada");
 		assert.strictEqual(farmCalls, 1, "Primeira reação 🎁 deve chamar claimDaily 1 vez");
-		assert.strictEqual(executed[2].cmd, "faz-diario");
-		assert.ok(textOf(executed[2].res).includes("+199 Petalitas"));
+		assert.strictEqual(executed[0].cmd, "faz-diario");
+		assert.ok(textOf(executed[0].res).includes("+199 Petalitas"));
 
 		// 2ª reação 🎁: usa cache sem novo request
 		const handledFarm2 = await reactionsHandler.processReaction(bot, {
@@ -293,10 +289,10 @@ async function testReactionDispatchForBothGames() {
 		});
 		assert.strictEqual(handledFarm2, true, "Segunda reação 🎁 deve responder cooldown");
 		assert.strictEqual(farmCalls, 1, "Segunda reação 🎁 não pode chamar claimDaily de novo");
-		assert.ok(textOf(executed[3].res).includes("Sacola do Coveiro já resgatada"));
-		assert.ok(textOf(executed[3].res).includes("+199 Petalitas"));
+		assert.ok(textOf(executed[1].res).includes("Sacola do Coveiro já resgatada"));
+		assert.ok(textOf(executed[1].res).includes("+199 Petalitas"));
 
-		console.log("✓ Reações 💜 e 🎁 disparam coleta e reaproveitam cache sem request repetido.");
+		console.log("✓ Reação 💜 inerte; 🎁 dispara coleta e reaproveita cache sem request repetido.");
 	} finally {
 		WaifuCommands.api.post = originals.waifuPost;
 		ShadowGardenClient.prototype.claimDaily = originals.farmClaimDaily;
@@ -306,7 +302,7 @@ async function testReactionDispatchForBothGames() {
 }
 
 async function testHelpTextsAnnounceButtons() {
-	console.log("\n[4] Ajuda de !mu-ajuda e !faz-ajuda anunciam os botões de reação...");
+	console.log("\n[4] Ajuda de !mu-ajuda e !faz-ajuda (💜 sem reação, 🎁 com botão)...");
 
 	const bot = new FakeBot({ id: "teste-ajuda-diario", grupoLogs: LOGS_GROUP });
 	const originals = {
@@ -334,11 +330,9 @@ async function testHelpTextsAnnounceButtons() {
 			{ id: GROUP }
 		);
 		const muText = textOf(muRes);
-		assert.ok(muText.includes("💜"), "!mu-ajuda deve anunciar o botão de reação 💜");
-		assert.ok(
-			muText.includes("reagindo com 💜"),
-			"!mu-ajuda deve explicar a coleta reagindo com 💜"
-		);
+		assert.ok(muText.includes("!mu-diario"), "!mu-ajuda deve listar !mu-diario");
+		assert.ok(!muText.includes("reagindo com 💜"), "!mu-ajuda não deve anunciar reação 💜");
+		assert.ok(!muText.includes("| reação 💜"), "!mu-ajuda não deve anunciar reação 💜 nos aliases");
 
 		const fazAjuda = FazendaCommands.commands.find((c) => c.name === "faz-ajuda");
 		assert.ok(fazAjuda, "Comando !faz-ajuda deve existir");
@@ -359,7 +353,7 @@ async function testHelpTextsAnnounceButtons() {
 			"!faz-ajuda deve anunciar o botão de reação 🎁"
 		);
 
-		console.log("✓ !mu-ajuda e !faz-ajuda anunciam os botões 💜 e 🎁.");
+		console.log("✓ !mu-ajuda sem reação 💜; !faz-ajuda anuncia o botão 🎁.");
 	} finally {
 		WaifuCommands.api.get = originals.waifuGet;
 		ShadowGardenClient.prototype.claimDaily = originals.farmClaimDaily;

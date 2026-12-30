@@ -3592,6 +3592,56 @@ function scheduleMarriageTimer({
 	});
 }
 
+/**
+ * Resolve o personagem alvo quando a chamada de casamento vem de reação (💍).
+ * Retorna `{ characterId, matchedRoll }` apenas para rolls individuais válidos;
+ * retorna `null` para multi-roll, texto comum ou fallback sem texto.
+ */
+function resolveMarryReactionTarget(message, groupId = null) {
+	if (!message) return null;
+	const targetMsgId =
+		message.id || message.originReaction?.msgId?._serialized || message.originReaction?.msgId;
+	const rollData = getRollByMessageId(targetMsgId);
+	if (rollData) {
+		// Se for multi-roll e a reação for 💍, ignorar conforme solicitado pelo usuário
+		if (rollData.isMultiRoll) {
+			return null;
+		}
+		return { characterId: rollData.characterId, matchedRoll: rollData };
+	}
+
+	const text =
+		message.caption ||
+		(typeof message.content === "string" ? message.content : "") ||
+		message.body ||
+		"";
+	// Se o texto indicar multi-roll e a reação for 💍, ignorar!
+	const textSlots = extractMultiRollSlotsFromText(text);
+	if (
+		textSlots.length > 1 ||
+		/🎲\s*Waifuletes!\s*\*?\d+\*?\s*rolls:/i.test(text) ||
+		(text.match(/!mu-casar\s+([a-zA-Z0-9_-]+)/gi) || []).length > 1
+	) {
+		return null;
+	}
+	const extractedChar = extractCharacterFromRollText(text);
+	if (!extractedChar) return null;
+
+	const resolvedGroupId = groupId ?? getGroupId(message);
+	const extractedClaim = findActiveClaim(resolvedGroupId, extractedChar);
+	const characterId = extractedClaim?.characterId || extractedChar;
+	const matchedRoll =
+		extractedClaim ||
+		(pendingClaims.get(resolvedGroupId)?.characterId === characterId
+			? pendingClaims.get(resolvedGroupId)
+			: null);
+	return { characterId, matchedRoll };
+}
+
+function canMarryReactionTrigger(message) {
+	return Boolean(resolveMarryReactionTarget(message));
+}
+
 async function casarWaifu(bot, message, args) {
 	const chatId = message.group ?? message.author;
 	const groupId = getGroupId(message);
@@ -3607,42 +3657,12 @@ async function casarWaifu(bot, message, args) {
 
 	// 1. Se a chamada foi disparada por uma reação (💍) ou originReaction na mensagem de roll
 	if (isReactionCall) {
-		const targetMsgId =
-			message.id || message.originReaction?.msgId?._serialized || message.originReaction?.msgId;
-		const rollData = getRollByMessageId(targetMsgId);
-		if (rollData) {
-			// Se for multi-roll e a reação for 💍, ignorar conforme solicitado pelo usuário
-			if (rollData.isMultiRoll) {
-				return false;
-			}
-			characterId = rollData.characterId;
-			matchedRoll = rollData;
-		} else {
-			const text =
-				message.caption ||
-				(typeof message.content === "string" ? message.content : "") ||
-				message.body ||
-				"";
-			// Se o texto indicar multi-roll e a reação for 💍, ignorar!
-			const textSlots = extractMultiRollSlotsFromText(text);
-			if (
-				textSlots.length > 1 ||
-				/🎲\s*Waifuletes!\s*\*?\d+\*?\s*rolls:/i.test(text) ||
-				(text.match(/!mu-casar\s+([a-zA-Z0-9_-]+)/gi) || []).length > 1
-			) {
-				return false;
-			}
-			const extractedChar = extractCharacterFromRollText(text);
-			if (extractedChar) {
-				const extractedClaim = findActiveClaim(groupId, extractedChar);
-				characterId = extractedClaim?.characterId || extractedChar;
-				matchedRoll =
-					extractedClaim ||
-					(pendingClaims.get(groupId)?.characterId === characterId
-						? pendingClaims.get(groupId)
-						: null);
-			}
+		const reactionTarget = resolveMarryReactionTarget(message, groupId);
+		if (!reactionTarget) {
+			return false;
 		}
+		characterId = reactionTarget.characterId;
+		matchedRoll = reactionTarget.matchedRoll;
 	}
 
 	// 1b. Lote de slots: !mu-casar 1,2,3 (vírgula/espaço/;) citando o roll ou
@@ -8724,7 +8744,7 @@ const WAIFU_CATEGORY_DETAILS = {
 			{
 				cmd: "/mu_diario",
 				aliases: ["/mu_daily", "/mu_dz"],
-				desc: "Coleta sua recompensa diária de Zinthos (no WhatsApp, também reagindo com 💜)."
+				desc: "Coleta sua recompensa diária de Zinthos."
 			},
 			{
 				cmd: "/mu_saldo",
@@ -9021,7 +9041,7 @@ async function ajudaWaifus(bot, message) {
 		const daily = publicConstants?.daily;
 		const maxDays = daily?.streakMaxDays ?? 15;
 		const penalty = daily?.streakMissPenalty ?? 3;
-		text += `• Resgate sua recompensa diária (reseta todos os dias às 04:00) usando \`!mu-diario\` ou reagindo com 💜 a qualquer mensagem.\n`;
+		text += `• Resgate sua recompensa diária (reseta todos os dias às 04:00) usando \`!mu-diario\`.\n`;
 		text += `• O diário é influenciado pela quantidade de personagens no seu harém e pela raridade deles, e cresce com a sequência de dias seguidos até o *dia ${maxDays}*. Cada dia sem resgatar tira *${penalty} dias* da sequência (nunca fica negativa).\n`;
 	}
 	text += `• Quando alguém rola um personagem que já é seu, um cristal de Zinthos é gerado com base no valor da sua waifu.\n`;
@@ -9110,7 +9130,7 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-col-ordem <pasta1> | <pasta2> | ...\` (alias: \`!mu-col-ordenar\`) — Define a ordem de exibição das coleções.\n\n`;
 
 	text += `💰 *Economia & Perfil:*\n`;
-	text += `• \`!mu-diario\` (aliases: \`!mu-daily\`, \`!mu-dz\`, \`!mu-dk\` | reação 💜) — Coleta sua recompensa diária de Zinthos.\n`;
+	text += `• \`!mu-diario\` (aliases: \`!mu-daily\`, \`!mu-dz\`, \`!mu-dk\`) — Coleta sua recompensa diária de Zinthos.\n`;
 	text += `• \`!mu-saldo\` (aliases: \`!mu-zinthos\`, \`!mu-z\`, \`!mu-k\`) — Consulta seu saldo atual de Zinthos.\n`;
 	text += `• \`!mu-perfil\` (aliases: \`!mu-p\`, \`!mu-eu\`) — Exibe seu perfil de jogador, estatísticas e favorita.\n`;
 	text += `• \`!mu-ranking [top]\` (aliases: \`!mu-top\`, \`!mu-rank\`) — Ranking dos jogadores mais ricos em Zinthos. Use \`!mu-rank zinthos semanal\` ou \`!mu-rank zinthos fortuna\` para o acumulado de ganhos.\n`;
@@ -11368,7 +11388,13 @@ const commands = [
 		description: "Casa com o personagem sorteado recentemente (janela 300s)",
 		category: "mudae",
 		group: "muwaifu-casar",
-		reactions: { trigger: "💍", before: "💍", after: "💍", error: "❌" },
+		reactions: {
+			trigger: "💍",
+			before: "💍",
+			after: "💍",
+			error: "❌",
+			shouldTrigger: canMarryReactionTrigger
+		},
 		reply: true,
 		method: casarWaifu
 	}),
@@ -11378,7 +11404,13 @@ const commands = [
 		description: "Alias de !mu-casar",
 		category: "mudae",
 		group: "muwaifu-casar",
-		reactions: { trigger: "💍", before: "💍", after: "💍", error: "❌" },
+		reactions: {
+			trigger: "💍",
+			before: "💍",
+			after: "💍",
+			error: "❌",
+			shouldTrigger: canMarryReactionTrigger
+		},
 		reply: true,
 		method: casarWaifu
 	}),
@@ -11388,7 +11420,13 @@ const commands = [
 		description: "Alias curto de !mu-casar",
 		category: "mudae",
 		group: "muwaifu-casar",
-		reactions: { trigger: "💍", before: "💍", after: "💍", error: "❌" },
+		reactions: {
+			trigger: "💍",
+			before: "💍",
+			after: "💍",
+			error: "❌",
+			shouldTrigger: canMarryReactionTrigger
+		},
 		reply: true,
 		method: casarWaifu
 	}),
@@ -11398,7 +11436,13 @@ const commands = [
 		description: "Alias em inglês de !mu-casar",
 		category: "mudae",
 		group: "muwaifu-casar",
-		reactions: { trigger: "💍", before: "💍", after: "💍", error: "❌" },
+		reactions: {
+			trigger: "💍",
+			before: "💍",
+			after: "💍",
+			error: "❌",
+			shouldTrigger: canMarryReactionTrigger
+		},
 		reply: true,
 		method: casarWaifu
 	}),
@@ -11538,7 +11582,7 @@ const commands = [
 		description: "Coleta sua recompensa diária de Zinthos (💜)",
 		category: "mudae",
 		group: "muwaifu-daily",
-		reactions: { trigger: "💜", before: "💜", after: "💜", error: "❌" },
+		reactions: { before: "💜", after: "💜", error: "❌" },
 		reply: true,
 		method: diariosKakera
 	}),
@@ -12854,7 +12898,7 @@ const helper = {
 		},
 		{
 			cmd: "!mu-diario",
-			desc: "Resgata a recompensa diária de Zinthos (💜 — também funciona reagindo com 💜)",
+			desc: "Resgata a recompensa diária de Zinthos (💜)",
 			usage: ["!mu-diario", "!mu-dz", "!mu-dk"],
 			category: "mudae"
 		},

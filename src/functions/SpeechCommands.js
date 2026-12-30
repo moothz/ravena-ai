@@ -1056,7 +1056,7 @@ const commands = [
 		description: `Converte texto para voz com personagem e blend aleatórios`,
 		category: "voz",
 		reactions: {
-			trigger: ["🗣️", "🦇"],
+			trigger: "🗣️",
 			before: process.env.LOADING_EMOJI ?? "⌛️",
 			after: "🔊"
 		},
@@ -1069,7 +1069,6 @@ const commands = [
 		group: "ttsMulher",
 		category: "voz",
 		reactions: {
-			trigger: "👩",
 			before: process.env.LOADING_EMOJI ?? "⌛️",
 			after: "🔊"
 		},
@@ -1082,7 +1081,6 @@ const commands = [
 		category: "voz",
 		group: "ttsHomem",
 		reactions: {
-			trigger: "👨",
 			before: process.env.LOADING_EMOJI ?? "⌛️",
 			after: "🔊"
 		},
@@ -1095,7 +1093,6 @@ const commands = [
 		group: "ttsHomem",
 		category: "voz",
 		reactions: {
-			trigger: "🎙️",
 			before: process.env.LOADING_EMOJI ?? "⌛️",
 			after: "🔊"
 		},
