@@ -3645,6 +3645,13 @@ async function casarWaifu(bot, message, args) {
 		}
 	}
 
+	// Reação (💍) em mensagem que não é roll (texto comum ou fallback sem
+	// texto): ignora silenciosamente — sem mensagem de erro e sem casar o
+	// claim pendente de outra rolagem.
+	if (isReactionCall && !characterId) {
+		return false;
+	}
+
 	// 1b. Lote de slots: !mu-casar 1,2,3 (vírgula/espaço/;) citando o roll ou
 	// sem citação. Só numérico com ≥2 tokens; slug, número único, reação e
 	// citação sem args seguem pelos caminhos existentes abaixo.
@@ -8724,7 +8731,7 @@ const WAIFU_CATEGORY_DETAILS = {
 			{
 				cmd: "/mu_diario",
 				aliases: ["/mu_daily", "/mu_dz"],
-				desc: "Coleta sua recompensa diária de Zinthos (no WhatsApp, também reagindo com 💜)."
+				desc: "Coleta sua recompensa diária de Zinthos."
 			},
 			{
 				cmd: "/mu_saldo",
@@ -9021,7 +9028,7 @@ async function ajudaWaifus(bot, message) {
 		const daily = publicConstants?.daily;
 		const maxDays = daily?.streakMaxDays ?? 15;
 		const penalty = daily?.streakMissPenalty ?? 3;
-		text += `• Resgate sua recompensa diária (reseta todos os dias às 04:00) usando \`!mu-diario\` ou reagindo com 💜 a qualquer mensagem.\n`;
+		text += `• Resgate sua recompensa diária (reseta todos os dias às 04:00) usando \`!mu-diario\`.\n`;
 		text += `• O diário é influenciado pela quantidade de personagens no seu harém e pela raridade deles, e cresce com a sequência de dias seguidos até o *dia ${maxDays}*. Cada dia sem resgatar tira *${penalty} dias* da sequência (nunca fica negativa).\n`;
 	}
 	text += `• Quando alguém rola um personagem que já é seu, um cristal de Zinthos é gerado com base no valor da sua waifu.\n`;
@@ -9110,7 +9117,7 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-col-ordem <pasta1> | <pasta2> | ...\` (alias: \`!mu-col-ordenar\`) — Define a ordem de exibição das coleções.\n\n`;
 
 	text += `💰 *Economia & Perfil:*\n`;
-	text += `• \`!mu-diario\` (aliases: \`!mu-daily\`, \`!mu-dz\`, \`!mu-dk\` | reação 💜) — Coleta sua recompensa diária de Zinthos.\n`;
+	text += `• \`!mu-diario\` (aliases: \`!mu-daily\`, \`!mu-dz\`, \`!mu-dk\`) — Coleta sua recompensa diária de Zinthos.\n`;
 	text += `• \`!mu-saldo\` (aliases: \`!mu-zinthos\`, \`!mu-z\`, \`!mu-k\`) — Consulta seu saldo atual de Zinthos.\n`;
 	text += `• \`!mu-perfil\` (aliases: \`!mu-p\`, \`!mu-eu\`) — Exibe seu perfil de jogador, estatísticas e favorita.\n`;
 	text += `• \`!mu-ranking [top]\` (aliases: \`!mu-top\`, \`!mu-rank\`) — Ranking dos jogadores mais ricos em Zinthos. Use \`!mu-rank zinthos semanal\` ou \`!mu-rank zinthos fortuna\` para o acumulado de ganhos.\n`;
@@ -11538,7 +11545,7 @@ const commands = [
 		description: "Coleta sua recompensa diária de Zinthos (💜)",
 		category: "mudae",
 		group: "muwaifu-daily",
-		reactions: { trigger: "💜", before: "💜", after: "💜", error: "❌" },
+		reactions: { before: "💜", after: "💜", error: "❌" },
 		reply: true,
 		method: diariosKakera
 	}),
@@ -12854,7 +12861,7 @@ const helper = {
 		},
 		{
 			cmd: "!mu-diario",
-			desc: "Resgata a recompensa diária de Zinthos (💜 — também funciona reagindo com 💜)",
+			desc: "Resgata a recompensa diária de Zinthos (💜)",
 			usage: ["!mu-diario", "!mu-dz", "!mu-dk"],
 			category: "mudae"
 		},
