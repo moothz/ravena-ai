@@ -25,6 +25,7 @@ async function runTests() {
 	assert.ok(cmdNames.has("mu-col-nova"), "Comando !mu-col-nova deve estar registrado");
 	assert.ok(cmdNames.has("mu-col-del"), "Comando !mu-col-del deve estar registrado");
 	assert.ok(cmdNames.has("mu-col-add"), "Comando !mu-col-add deve estar registrado");
+	assert.ok(cmdNames.has("mu-col-favoritar"), "Comando !mu-col-favoritar deve estar registrado");
 	assert.ok(cmdNames.has("mu-col-rem"), "Comando !mu-col-rem deve estar registrado");
 	assert.ok(cmdNames.has("mu-col-editar"), "Comando !mu-col-editar deve estar registrado");
 	console.log("✓ Todos os comandos de coleções registrados com sucesso!");
@@ -91,6 +92,7 @@ async function runTests() {
 		}
 	];
 
+	const favoritePatchCalls = [];
 	WaifuCommands.api.get = async (url, config) => {
 		if (url.startsWith("/characters/")) {
 			const idOrQuery = decodeURIComponent(url.replace("/characters/", ""));
@@ -108,6 +110,23 @@ async function runTests() {
 							likeCount: 99,
 							description: "Empregada demônio leal a Subaru",
 							tags: ["oni", "maid", "blue hair"],
+							imageUrl: ""
+						}
+					}
+				};
+			}
+			if (idOrQuery === "emilia-re-zero" || idOrQuery.toLowerCase().includes("emilia")) {
+				return {
+					data: {
+						success: true,
+						data: {
+							id: "emilia-re-zero",
+							name: "Emilia",
+							series: "Re:Zero",
+							baseRarity: "LEGENDARY",
+							gender: "FEMALE",
+							claimCount: 30,
+							likeCount: 50,
 							imageUrl: ""
 						}
 					}
@@ -136,21 +155,31 @@ async function runTests() {
 		}
 
 		if (url === "/characters") {
+			const search = String((config && config.params && config.params.search) || "").toLowerCase();
+			const hit = search.includes("emilia")
+				? {
+						id: "emilia-re-zero",
+						name: "Emilia",
+						series: "Re:Zero",
+						baseRarity: "LEGENDARY",
+						gender: "FEMALE",
+						claimCount: 30,
+						likeCount: 50
+					}
+				: {
+						id: "rem-re-zero",
+						name: "Rem",
+						series: "Re:Zero",
+						baseRarity: "LEGENDARY",
+						gender: "FEMALE",
+						claimCount: 42,
+						likeCount: 99
+					};
 			return {
 				data: {
 					success: true,
 					data: {
-						data: [
-							{
-								id: "rem-re-zero",
-								name: "Rem",
-								series: "Re:Zero",
-								baseRarity: "LEGENDARY",
-								gender: "FEMALE",
-								claimCount: 42,
-								likeCount: 99
-							}
-						]
+						data: [hit]
 					}
 				}
 			};
@@ -288,6 +317,28 @@ async function runTests() {
 	};
 
 	WaifuCommands.api.patch = async (url, body) => {
+		if (url.endsWith("/favorite")) {
+			const charId = decodeURIComponent(url.split("/harem/")[1].split("/")[1]);
+			favoritePatchCalls.push(charId);
+			for (const col of mockCollections) {
+				const member = (col.characters || []).find((c) => c.id === charId);
+				if (member) {
+					member.isFavorite = !member.isFavorite;
+					return {
+						data: {
+							success: true,
+							data: {
+								isFavorite: member.isFavorite,
+								message: member.isFavorite
+									? `${member.name} foi definida como sua waifu favorita em destaque. ⭐`
+									: `${member.name} foi removida das suas favoritas em destaque. 💔`
+							}
+						}
+					};
+				}
+			}
+			throw new Error("NOT_IN_HAREM");
+		}
 		if (
 			url.includes("/collections/") &&
 			!url.endsWith("/privacy") &&
@@ -900,6 +951,116 @@ async function runTests() {
 			"'limpar' deveria apagar a descrição"
 		);
 		console.log("✓ !mu-col-editar edita título/descrição e limpa com sucesso!");
+
+		// [Teste 16] !mu-col-favoritar alterna favorito dentro da pasta (toggle via PATCH)
+		console.log("[Teste 16] Testando !mu-col-favoritar dentro da pasta...");
+		// O Teste 8 removeu a Rem de col-1; devolve à pasta para exercitar o pertencimento
+		const col1 = mockCollections.find((c) => c.id === "col-1");
+		if (!col1.characters.some((c) => c.id === "rem-re-zero")) {
+			col1.characters.push({
+				id: "rem-re-zero",
+				name: "Rem",
+				series: "Re:Zero",
+				baseRarity: "LEGENDARY",
+				keys: 10,
+				isFavorite: true
+			});
+		}
+		const remMember = col1.characters.find((c) => c.id === "rem-re-zero");
+		assert.strictEqual(remMember.isFavorite, true, "Fixture: Rem começa favorita");
+		const patchCallsBefore = favoritePatchCalls.length;
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgFavOff = createMessage({
+			content: "!mu-col-favoritar Isekai | Rem",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgFavOff);
+		const capFavOff = await waitForCaptured(1);
+		assert.ok(capFavOff.length >= 1, "Deveria capturar resposta de !mu-col-favoritar");
+		assert.ok(
+			(capFavOff[0]?.content || "").includes("removida das suas favoritas"),
+			`Toggle deveria desfavoritar, recebido: ${capFavOff[0]?.content}`
+		);
+		assert.ok(
+			(capFavOff[0]?.content || "").includes("📂 Pasta: *Isekai Renomeada*"),
+			"Resposta cita a pasta (renomeada no teste de editar)"
+		);
+		assert.strictEqual(favoritePatchCalls.length, patchCallsBefore + 1);
+		assert.strictEqual(favoritePatchCalls[favoritePatchCalls.length - 1], "rem-re-zero");
+		assert.strictEqual(remMember.isFavorite, false, "PATCH deveria desfavoritar a Rem");
+
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgFavOn = createMessage({
+			content: "!mu-col-favoritar 1 | rem-re-zero",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgFavOn);
+		const capFavOn = await waitForCaptured(1);
+		assert.ok(
+			(capFavOn[0]?.content || "").includes("definida como sua waifu favorita"),
+			`Segundo toggle deveria favoritar, recebido: ${capFavOn[0]?.content}`
+		);
+		assert.strictEqual(remMember.isFavorite, true, "Segundo PATCH deveria favoritar a Rem");
+
+		// 16b: personagem fora da pasta não dispara PATCH
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgFavOut = createMessage({
+			content: "!mu-col-favoritar Isekai | Emilia",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgFavOut);
+		const capFavOut = await waitForCaptured(1);
+		assert.ok(
+			(capFavOut[0]?.content || "").includes("não está na pasta"),
+			`Emilia não está na pasta, recebido: ${capFavOut[0]?.content}`
+		);
+		assert.strictEqual(
+			favoritePatchCalls.length,
+			patchCallsBefore + 2,
+			"Personagem fora da pasta não chama PATCH"
+		);
+
+		// 16c: pasta inexistente
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgFavNoCol = createMessage({
+			content: "!mu-col-favoritar Inexistente | Rem",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgFavNoCol);
+		const capFavNoCol = await waitForCaptured(1);
+		assert.ok(
+			(capFavNoCol[0]?.content || "").includes('Coleção "Inexistente" não encontrada'),
+			`Pasta inexistente, recebido: ${capFavNoCol[0]?.content}`
+		);
+
+		// 16d: formato inválido (só a pasta)
+		eventHandler.commandHandler.userDebounceMap.clear();
+		eventHandler.commandHandler.cooldownCache?.clear();
+		bot.resetCapture();
+		const msgFavBad = createMessage({
+			content: "!mu-col-favoritar Isekai",
+			author: "5511999999999@s.whatsapp.net",
+			group: "120363000000000000@g.us"
+		});
+		await eventHandler.processMessage(bot, msgFavBad);
+		const capFavBad = await waitForCaptured(1);
+		assert.ok(
+			(capFavBad[0]?.content || "").includes("Formato inválido"),
+			`Formato inválido, recebido: ${capFavBad[0]?.content}`
+		);
+		console.log("✓ !mu-col-favoritar alterna, valida pertencimento e formato com sucesso!");
 
 		console.log("\n🎉 TODOS OS TESTES PASSARAM COM SUCESSO! 🎉");
 		process.exit(0);

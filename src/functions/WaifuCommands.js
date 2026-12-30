@@ -6059,6 +6059,7 @@ async function listarColecoes(bot, message, args) {
 			text += `• Criar pasta: \`!mu-col-nova <nome>\`\n`;
 			text += `• Adicionar waifu: \`!mu-col-add <pasta> | <personagem>\`\n`;
 			text += `• Remover waifu: \`!mu-col-rem <personagem>\`\n`;
+			text += `• Favoritar na pasta: \`!mu-col-favoritar <pasta> | <personagem>\`\n`;
 			text += `• Reordenar pastas: \`!mu-col-ordem <pasta1> | <pasta2>\`\n`;
 			text += `• Alternar privacidade: \`!mu-col-privada <pasta>\`\n`;
 			text += `• Regra de série: \`!mu-col-regra <pasta> | <séries>\`\n`;
@@ -6171,6 +6172,7 @@ async function listarColecoes(bot, message, args) {
 				text += `• Filtrar personagens: \`!mu-colecoes ${selected.name} | <nome/série, raridade ou favoritas>\`\n`;
 				text += `• Adicionar waifu: \`!mu-col-add ${selected.name} | <personagem>\`\n`;
 				text += `• Remover da pasta: \`!mu-col-rem <personagem>\`\n`;
+				text += `• Favoritar na pasta: \`!mu-col-favoritar ${selected.name} | <personagem>\`\n`;
 				text += `• Apagar pasta: \`!mu-col-del ${selected.name}\``;
 			}
 		}
@@ -6448,6 +6450,124 @@ async function adicionarPersonagemColecao(bot, message, args) {
 		});
 	} catch (err) {
 		return handleApiError(err, chatId, "Erro ao adicionar personagem à coleção.");
+	}
+}
+
+/**
+ * Alterna o favorito de um personagem dentro de uma pasta (!mu-col-favoritar <pasta> | <personagem>)
+ * Favorito é global do harém (mesmo PATCH de !mu-favorito); aqui só valida o pertencimento à pasta.
+ */
+async function favoritarPersonagemColecao(bot, message, args) {
+	const chatId = message.group ?? message.author;
+	const userId = getUserId(message);
+	const rawInput = (args || []).join(" ").trim();
+
+	let colInput = "";
+	let charInput = "";
+
+	if (rawInput.includes("|")) {
+		const parts = rawInput.split("|");
+		colInput = parts[0].trim();
+		charInput = parts.slice(1).join("|").trim();
+	} else if (args && args.length >= 2) {
+		colInput = args[0].trim();
+		charInput = args.slice(1).join(" ").trim();
+	}
+
+	if (!colInput || !charInput) {
+		return new ReturnMessage({
+			chatId,
+			content:
+				"❌ Formato inválido.\nUse: `!mu-col-favoritar <pasta> | <personagem>`\nExemplo: `!mu-col-favoritar Isekai | Rem`"
+		});
+	}
+
+	try {
+		const { data: colData } = await api.get(`/user/${userId}/collections`);
+		const collections = colData.data || [];
+
+		const idx = parseInt(colInput, 10);
+		let targetCol = null;
+		if (!isNaN(idx) && idx >= 1 && idx <= collections.length) {
+			targetCol = collections[idx - 1];
+		} else {
+			const qLower = colInput.toLowerCase();
+			targetCol =
+				collections.find((c) => c.id === colInput || c.name.toLowerCase() === qLower) ||
+				collections.find((c) => c.name.toLowerCase().includes(qLower));
+		}
+
+		if (!targetCol) {
+			if (telemetry && typeof telemetry.setAttrs === "function") {
+				telemetry.setAttrs({
+					"ravena.waifu.collection.favorite": true,
+					"app.outcome": "rejected",
+					"app.reject.reason": "collection_not_found"
+				});
+			}
+			return new ReturnMessage({
+				chatId,
+				content: `❌ Coleção "${colInput}" não encontrada.\nUse \`!mu-colecoes\` para ver suas pastas cadastradas.`
+			});
+		}
+
+		// Resolve personagem por slug/ID ou busca (mesmo caminho de !mu-favorito)
+		let character = null;
+		try {
+			const { data: charData } = await api.get(`/characters/${encodeURIComponent(charInput)}`, {
+				timeout: 4000
+			});
+			if (charData?.data?.id) character = charData.data;
+		} catch (_) {
+			try {
+				const { data: searchData } = await api.get("/characters", {
+					params: { search: charInput, limit: 1 },
+					timeout: 4000
+				});
+				if (searchData?.data?.data?.[0]?.id) character = searchData.data.data[0];
+			} catch (__) {}
+		}
+
+		const members = Array.isArray(targetCol.characters) ? targetCol.characters : [];
+		const charLower = charInput.toLowerCase();
+		const member =
+			members.find(
+				(m) =>
+					(character?.id && m.id === character.id) ||
+					m.id === charInput ||
+					String(m.name || "").toLowerCase() === charLower
+			) || null;
+
+		if (!member) {
+			if (telemetry && typeof telemetry.setAttrs === "function") {
+				telemetry.setAttrs({
+					"ravena.waifu.collection.favorite": true,
+					"app.outcome": "rejected",
+					"app.reject.reason": "character_not_in_collection"
+				});
+			}
+			return new ReturnMessage({
+				chatId,
+				content: `❌ *${character?.name || charInput}* não está na pasta 📂 *${targetCol.name}*.\nUse \`!mu-colecoes ${targetCol.name}\` para ver os personagens da pasta.`
+			});
+		}
+
+		const { data } = await api.patch(
+			`/harem/${encodeURIComponent(userId)}/${encodeURIComponent(member.id)}/favorite`,
+			{}
+		);
+		if (telemetry && typeof telemetry.setAttrs === "function") {
+			telemetry.setAttrs({ "ravena.waifu.collection.favorite": true });
+		}
+		const msgText =
+			data.data?.message ||
+			`⭐ *${member.name || member.id}* foi definida como sua waifu favorita em destaque!`;
+		return new ReturnMessage({
+			chatId,
+			content: `${msgText}\n\n📂 Pasta: *${targetCol.name}*`
+		});
+	} catch (err) {
+		return handleApiError(err, chatId, "Erro ao favoritar personagem da coleção.");
 	}
 }
 
@@ -9104,6 +9224,7 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-col-del <nome/nº>\` (aliases: \`!mu-col-rm\`) — Apaga uma pasta (personagens voltam ao harém geral).\n`;
 	text += `• \`!mu-col-add <pasta> | <personagem>\` — Move uma waifu do harém para a pasta.\n`;
 	text += `• \`!mu-col-rem <personagem>\` — Remove a waifu de sua pasta atual.\n`;
+	text += `• \`!mu-col-favoritar <pasta> | <personagem>\` — Alterna o favorito (destaque, até 5) de um personagem dentro da pasta.\n`;
 	text += `• \`!mu-col-privada <pasta>\` (alias: \`!mu-col-priv\`) — Alterna a visibilidade privada de uma coleção.\n`;
 	text += `• \`!mu-col-bloqueada <pasta>\` — Alterna o bloqueio da coleção (protege os personagens contra divórcio e anúncios).\n`;
 	text += `• \`!mu-col-regra <pasta> | <serie1>, <serie2>\` (alias: \`!mu-col-regras\`) — Regra de série: quem casar com personagem da série entra automático na pasta. \`| limpar\` remove a regra.\n`;
@@ -11825,6 +11946,18 @@ const commands = [
 		reactions: { before: "📤", after: "✅", error: "❌" },
 		reply: true,
 		method: removerPersonagemColecao
+	}),
+	new Command({
+		name: "mu-col-favoritar",
+		cooldown: 20,
+		description:
+			"Alterna o favorito de um personagem dentro de uma pasta (!mu-col-favoritar <pasta> | <personagem>)",
+		category: "mudae",
+		group: "muwaifu-colecoes",
+		needsArgs: true,
+		reactions: { before: "⭐", after: "✅", error: "❌" },
+		reply: true,
+		method: favoritarPersonagemColecao
 	}),
 	new Command({
 		name: "mu-col-privada",
