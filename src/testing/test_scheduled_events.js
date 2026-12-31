@@ -556,19 +556,23 @@ async function runTests() {
 		});
 		assert.strictEqual(invalidCreate.status, 400);
 
+		const futureYear = new Date().getUTCFullYear() + 1;
+		const futureStart = `${futureYear}-12-30T18:00`;
+		const futureEnd = `${futureYear + 1}-01-01T18:00`;
+
 		const validCreate = await httpRequest(port, "POST", "/api/events/admin", {
 			headers: { Authorization: authHeader },
 			body: {
-				name: "Virada Ravena 2026",
-				startTime: "2026-12-30T18:00",
-				endTime: "2027-01-01T18:00",
+				name: `Virada Ravena ${futureYear}`,
+				startTime: futureStart,
+				endTime: futureEnd,
 				startGrants: { "waifu.rolls": 5, "fazenda.bags": 3 },
 				ongoingBuffs: { "slots.vitoria": 30 }
 			}
 		});
 		assert.strictEqual(validCreate.status, 201);
 		const evId = validCreate.json.event.id;
-		assert(validCreate.json.event.message.includes("Virada Ravena 2026"));
+		assert(validCreate.json.event.message.includes(`Virada Ravena ${futureYear}`));
 		assert(validCreate.json.event.message.includes("2 dias"));
 
 		const genRes = await httpRequest(port, "POST", "/api/events/admin/generate-message", {
@@ -576,9 +580,9 @@ async function runTests() {
 			body: { id: evId, save: false }
 		});
 		assert.strictEqual(genRes.status, 200);
-		assert(genRes.json.message.includes("Virada Ravena 2026"));
+		assert(genRes.json.message.includes(`Virada Ravena ${futureYear}`));
 
-		const pubApi = await httpRequest(port, "GET", "/api/events/public?year=2026");
+		const pubApi = await httpRequest(port, "GET", `/api/events/public?year=${futureYear}`);
 		assert.strictEqual(pubApi.status, 200);
 		assert.strictEqual(pubApi.json.ok, true);
 		assert(pubApi.json.events.some((e) => e.id === evId && e.status === "proximo"));
@@ -587,8 +591,8 @@ async function runTests() {
 			headers: { Authorization: authHeader },
 			body: {
 				name: "Virada Ravena Editado",
-				startTime: "2026-12-30T18:00",
-				endTime: "2027-01-01T18:00",
+				startTime: futureStart,
+				endTime: futureEnd,
 				startGrants: { "waifu.rolls": 10 },
 				ongoingBuffs: { "slots.vitoria": 40 },
 				message: ""
