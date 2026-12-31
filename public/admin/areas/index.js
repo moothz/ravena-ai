@@ -14,6 +14,7 @@ import eventos from "./eventos.js?v=20261220-waifu-egide";
 import carga from "./carga.js";
 import bicho from "./bicho.js";
 import pessoas from "./pessoas.js";
+import bloqueios from "./bloqueios.js?v=20261231-bloqueios";
 import hub from "./hub.js";
 import feedback from "./feedback.js?v=20261225-filtros";
 import ranking from "./ranking.js?v=20261220-ranking-colaboradores";
@@ -30,6 +31,7 @@ export const AREAS = [
 	carga,
 	bicho,
 	pessoas,
+	bloqueios,
 	hub,
 	feedback,
 	ranking,
