@@ -1345,7 +1345,12 @@ class CustomVariableProcessor {
 		});
 
 		for (const sentinel of fallbackSentinels) {
-			result = result.replace(sentinel, fallbackUnavailable.get(sentinel) || IMG_UNAVAILABLE_TEXT);
+			// Há apenas um anexo por resposta. Se uma alternativa funcionou, sua legenda
+			// não deve anunciar falha das demais. Mantém os avisos quando nenhuma funciona.
+			result =
+				mediaSlot.media && imgMatches.length > 1
+					? stripPlaceholderToken(result, sentinel)
+					: result.replace(sentinel, fallbackUnavailable.get(sentinel) || IMG_UNAVAILABLE_TEXT);
 		}
 
 		return result;
