@@ -222,6 +222,8 @@ class BlocksService {
 	 * @param {(userId: string) => boolean} deps.isSuperAdmin
 	 * @param {(number: string) => Promise<any>} deps.setGeneralBlock - addLocalBlock
 	 * @param {(number: string) => Promise<any>} deps.clearGeneralBlock - removeLocalBlock
+	 * @param {(number: string, reason?: string, addedBy?: string) => Promise<any>} deps.addKnownSpammer
+	 * @param {(number: string) => Promise<any>} deps.removeKnownSpammer
 	 */
 	constructor(deps) {
 		this.repo = deps.repo;
@@ -230,6 +232,8 @@ class BlocksService {
 		this.isSuperAdmin = deps.isSuperAdmin || (() => false);
 		this.setGeneralBlock = deps.setGeneralBlock || (async () => {});
 		this.clearGeneralBlock = deps.clearGeneralBlock || (async () => {});
+		this.addKnownSpammer = deps.addKnownSpammer || (async () => {});
+		this.removeKnownSpammer = deps.removeKnownSpammer || (async () => {});
 		this.logger = deps.logger || new Logger("blocks-service");
 	}
 
@@ -349,12 +353,28 @@ class BlocksService {
 		}
 	}
 
-	async block({ numbers, instanceIds = [], general = false, reason = null, mode = "normal" }) {
+	async block({
+		numbers,
+		instanceIds = [],
+		general = false,
+		reason = null,
+		mode = "normal",
+		knownSpammer = false
+	}) {
 		const results = [];
 		for (const digits of numbers) {
 			if (this.isProtected(digits)) {
 				results.push({ number: digits, ok: false, skipped: "superadmin" });
 				continue;
+			}
+			if (knownSpammer) {
+				try {
+					await this.addKnownSpammer(digits, reason || "Manual", "admin-bloqueios");
+					this.repo.addAudit({ action: "known_spammer", number: digits, mode, reason });
+					results.push({ number: digits, ok: true, knownSpammer: true });
+				} catch (err) {
+					results.push({ number: digits, ok: false, error: err.message, knownSpammer: true });
+				}
 			}
 			for (const instanceId of instanceIds) {
 				const bot = this.findBot(instanceId);
@@ -384,9 +404,18 @@ class BlocksService {
 		return results;
 	}
 
-	async unblock({ numbers, instanceIds = [], general = false }) {
+	async unblock({ numbers, instanceIds = [], general = false, knownSpammer = false }) {
 		const results = [];
 		for (const digits of numbers) {
+			if (knownSpammer) {
+				try {
+					await this.removeKnownSpammer(digits);
+					this.repo.addAudit({ action: "known_spammer_remove", number: digits });
+					results.push({ number: digits, ok: true, knownSpammer: true });
+				} catch (err) {
+					results.push({ number: digits, ok: false, error: err.message, knownSpammer: true });
+				}
+			}
 			for (const instanceId of instanceIds) {
 				const bot = this.findBot(instanceId);
 				if (!bot || !bot.client) {
@@ -501,7 +530,7 @@ class BlocksService {
 	 * @param {{ number: string, general?: boolean, reason?: string|null,
 	 *   groups: Array<{ instanceId: string, groupId: string, leave: boolean, memberNumbers: string[] }> }} input
 	 */
-	async confirmTudo({ number, general = false, reason = null, groups = [] }) {
+	async confirmTudo({ number, general = false, reason = null, knownSpammer = false, groups = [] }) {
 		const results = { number, blocked: [], leftGroups: [], blockedMembers: [], errors: [] };
 		const instanceIds = [...new Set(groups.map((g) => g.instanceId))];
 		// A pessoa em si, nas instâncias do fluxo.
@@ -510,7 +539,8 @@ class BlocksService {
 			instanceIds,
 			general,
 			reason,
-			mode: "tudo"
+			mode: "tudo",
+			knownSpammer
 		});
 		results.blocked = personResults;
 

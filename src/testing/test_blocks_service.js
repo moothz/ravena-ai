@@ -125,6 +125,7 @@ async function runTests() {
 	const botB = fakeBot("bot-b");
 	botB.privado = true;
 	const general = { set: [], cleared: [] };
+	const spammers = { added: [], removed: [] };
 	const service = new BlocksService({
 		repo,
 		getBots: () => [botA, botB],
@@ -141,6 +142,8 @@ async function runTests() {
 			general.cleared.push(n);
 			repo.localBlocks.delete(n);
 		},
+		addKnownSpammer: async (n, reason, addedBy) => spammers.added.push({ n, reason, addedBy }),
+		removeKnownSpammer: async (n) => spammers.removed.push(n),
 		logger: { warn: () => {}, error: () => {}, info: () => {} }
 	});
 
@@ -232,6 +235,24 @@ async function runTests() {
 	assert.ok(botA.calls.unblocked.includes("5511999990001@c.us"));
 	assert.strictEqual(repo.getRecord("5511999990001"), null);
 	console.log("✓ unblock em massa");
+
+	// knownSpammer: só entra com o checkbox; unblock com a flag remove
+	await service.block({ numbers: ["5511888880001"], instanceIds: [], general: false });
+	assert.strictEqual(spammers.added.length, 0, "sem checkbox, não entra nos known spammers");
+	await service.block({
+		numbers: ["5511888880001"],
+		instanceIds: [],
+		general: false,
+		knownSpammer: true,
+		reason: "flood"
+	});
+	assert.deepStrictEqual(spammers.added, [
+		{ n: "5511888880001", reason: "flood", addedBy: "admin-bloqueios" }
+	]);
+	assert.ok(repo.audit.some((a) => a.action === "known_spammer" && a.number === "5511888880001"));
+	await service.unblock({ numbers: ["5511888880001"], knownSpammer: true });
+	assert.deepStrictEqual(spammers.removed, ["5511888880001"]);
+	console.log("✓ known spammers: checkbox adiciona (com motivo), unblock remove");
 
 	console.log("Todos os testes de BlocksService passaram.");
 	process.exit(0);

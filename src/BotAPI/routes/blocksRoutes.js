@@ -39,6 +39,9 @@ function registerBlocksRoutes(api, { service } = {}) {
 			isSuperAdmin: (id) => AdminUtils.getInstance().isSuperAdmin(id),
 			setGeneralBlock: (number) => api.database.addLocalBlock(number),
 			clearGeneralBlock: (number) => api.database.removeLocalBlock(number),
+			addKnownSpammer: (number, reason, addedBy) =>
+				api.database.addKnownSpammer(number, reason, addedBy),
+			removeKnownSpammer: (number) => api.database.removeKnownSpammer(number),
 			logger: api.logger
 		});
 
@@ -95,6 +98,7 @@ function registerBlocksRoutes(api, { service } = {}) {
 					numbers,
 					instanceIds: Array.isArray(req.body.instanceIds) ? req.body.instanceIds : [],
 					general: Boolean(req.body.general),
+					knownSpammer: Boolean(req.body.knownSpammer),
 					reason:
 						typeof req.body.reason === "string" && req.body.reason.trim()
 							? req.body.reason.trim()
@@ -112,7 +116,8 @@ function registerBlocksRoutes(api, { service } = {}) {
 			blocksService.unblock({
 				numbers,
 				instanceIds: Array.isArray(req.body.instanceIds) ? req.body.instanceIds : [],
-				general: Boolean(req.body.general)
+				general: Boolean(req.body.general),
+				knownSpammer: Boolean(req.body.knownSpammer)
 			})
 		);
 		res.json({ status: "ok", data: results });
@@ -185,6 +190,7 @@ function registerBlocksRoutes(api, { service } = {}) {
 			blocksService.confirmTudo({
 				number: digits,
 				general: Boolean(req.body.general),
+				knownSpammer: Boolean(req.body.knownSpammer),
 				reason:
 					typeof req.body.reason === "string" && req.body.reason.trim()
 						? req.body.reason.trim()

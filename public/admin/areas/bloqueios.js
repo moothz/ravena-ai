@@ -62,6 +62,8 @@ function actionLabel(action) {
 		block_tudo: "Bloqueou tudo",
 		leave_group: "Saiu do grupo",
 		block_member: "Bloqueou membro",
+		known_spammer: "Known spammer",
+		known_spammer_remove: "Saiu dos known spammers",
 		reason: "Motivo"
 	}[action] || action;
 }
@@ -100,6 +102,12 @@ function openInstanceConfirm({ root, title, numbers, mode, onConfirm }) {
 			attrs: { id: "bl-general" }
 		}),
 		field({
+			label: "Também adicionar na lista de known spammers",
+			name: "knownSpammer",
+			type: "checkbox",
+			attrs: { id: "bl-known-spammer" }
+		}),
+		field({
 			label: "Motivo (opcional)",
 			name: "reason",
 			type: "text",
@@ -118,9 +126,10 @@ function openInstanceConfirm({ root, title, numbers, mode, onConfirm }) {
 				const selected = [...instanceBox.querySelectorAll("input[data-instance]:checked")].map((c) => c.dataset.instance);
 				const generalEl = panel.querySelector("#bl-general");
 				generalChecked = Boolean(generalEl?.checked);
+				const knownSpammer = Boolean(panel.querySelector("#bl-known-spammer")?.checked);
 				reason = panel.querySelector('input[name="reason"]')?.value.trim() || null;
 				close();
-				await onConfirm({ instanceIds: selected, general: generalChecked, reason });
+				await onConfirm({ instanceIds: selected, general: generalChecked, knownSpammer, reason });
 			} catch (err) {
 				toast(err.message || "Não deu certo", { kind: "error" });
 			} finally {
@@ -211,7 +220,7 @@ function renderActionCard(root, ctx) {
 			title,
 			numbers,
 			mode,
-			onConfirm: async ({ instanceIds, general, reason }) => {
+			onConfirm: async ({ instanceIds, general, knownSpammer, reason }) => {
 				if (mode === "tudo") {
 					if (numbers.length !== 1) {
 						toast("Bloquear tudo é feito pessoa por pessoa: confira os grupos em comum.", { kind: "error" });
@@ -222,10 +231,10 @@ function renderActionCard(root, ctx) {
 						instanceIds
 					});
 					textarea.value = "";
-					renderTudoStep(root, ctx, numbers[0], res.data, { general, reason });
+					renderTudoStep(root, ctx, numbers[0], res.data, { general, knownSpammer, reason });
 					return;
 				}
-				await writeJson("/api/admin/blocks", "POST", { numbers, instanceIds, general, reason });
+				await writeJson("/api/admin/blocks", "POST", { numbers, instanceIds, general, knownSpammer, reason });
 				textarea.value = "";
 				toast("Bloqueio aplicado.");
 				invalidate("/api/admin/blocks");
@@ -259,7 +268,7 @@ function renderActionCard(root, ctx) {
 
 /* ── Passo interativo do "bloquear tudo" ────────────────────────── */
 
-function renderTudoStep(root, ctx, number, preview, { general, reason }) {
+function renderTudoStep(root, ctx, number, preview, { general, knownSpammer, reason }) {
 	const host = h("div", { class: "stack bl-tudo" });
 	root.prepend(host);
 	host.scrollIntoView({ block: "start" });
@@ -373,7 +382,13 @@ function renderTudoStep(root, ctx, number, preview, { general, reason }) {
 									});
 								}
 							}
-							await writeJson("/api/admin/blocks/tudo/confirm", "POST", { number, general, reason, groups });
+							await writeJson("/api/admin/blocks/tudo/confirm", "POST", {
+								number,
+								general,
+								knownSpammer,
+								reason,
+								groups
+							});
 							toast("Bloqueio tudo aplicado.");
 							invalidate("/api/admin/blocks");
 							ctx.refresh();

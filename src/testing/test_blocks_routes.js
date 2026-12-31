@@ -39,6 +39,7 @@ function memoryRepo() {
 async function runTests() {
 	console.log("=== Teste blocksRoutes ===");
 	const repo = memoryRepo();
+	const spammerCalls = [];
 	const bot = {
 		id: "bot-a",
 		privado: false,
@@ -59,6 +60,10 @@ async function runTests() {
 		isSuperAdmin: () => false,
 		setGeneralBlock: async () => {},
 		clearGeneralBlock: async () => {},
+		addKnownSpammer: async (n, reason, addedBy) => {
+			spammerCalls.push({ n, reason, addedBy });
+		},
+		removeKnownSpammer: async () => {},
 		logger: { warn: () => {}, error: () => {} }
 	});
 
@@ -156,6 +161,23 @@ async function runTests() {
 			})
 		).json();
 		assert.deepStrictEqual(preview.data.instances[0].groups, []);
+		// knownSpammer via checkbox da confirmação
+		const withSpammer = await (
+			await fetch(`${base}/api/admin/blocks`, {
+				method: "POST",
+				headers: H,
+				body: JSON.stringify({
+					numbers: ["5511888880001"],
+					general: false,
+					knownSpammer: true,
+					reason: "flood"
+				})
+			})
+		).json();
+		assert.ok(withSpammer.data.some((r) => r.knownSpammer && r.ok));
+		assert.deepStrictEqual(spammerCalls, [
+			{ n: "5511888880001", reason: "flood", addedBy: "admin-bloqueios" }
+		]);
 		// Unblock
 		await fetch(`${base}/api/admin/blocks/unblock`, {
 			method: "POST",
