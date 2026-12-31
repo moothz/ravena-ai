@@ -178,11 +178,13 @@ async function runTests() {
 	assert.ok(service.listGeneral("5511999").some((r) => r.number === "5511999990001"));
 	console.log("✓ listGeneral funde legado e filtra por dígitos");
 
-	// Reason: edita e limpa; sem registro não edita
+	// Reason: edita e limpa; legado em local_blocks é promovido; sem bloqueio não edita
 	assert.strictEqual(service.setReason("5511999990001", ""), true);
 	assert.strictEqual(repo.getRecord("5511999990001").reason, null);
+	assert.strictEqual(service.setReason("5511777770009", "motivo legado"), true);
+	assert.strictEqual(repo.getRecord("5511777770009").reason, "motivo legado");
 	assert.strictEqual(service.setReason("5511000000001", "x"), false);
-	console.log("✓ motivo editável e removível");
+	console.log("✓ motivo editável e removível (incluindo legado)");
 
 	// Refresh substitui o snapshot (segundo refresh sem o primeiro número)
 	const first = await service.refreshInstance("bot-a");
@@ -229,6 +231,18 @@ async function runTests() {
 	assert.ok(repo.audit.some((a) => a.action === "leave_group"));
 	assert.ok(repo.audit.some((a) => a.action === "block_member" && a.number === "5511999990002"));
 	console.log("✓ confirm executa só o marcado (saída + membros)");
+
+	// Confirm sem grupos marcados ainda bloqueia a pessoa nas instâncias selecionadas
+	const blockedBeforeNoGroup = botA.calls.blocked.length;
+	const confirmedNoGroups = await service.confirmTudo({
+		number: "5511999990001",
+		instanceIds: ["bot-a"],
+		general: false,
+		reason: "tudo-sem-grupo",
+		groups: []
+	});
+	assert.strictEqual(botA.calls.blocked.length, blockedBeforeNoGroup + 1);
+	assert.ok(confirmedNoGroups.blocked.some((r) => r.instanceId === "bot-a" && r.ok));
 
 	// Unblock em massa
 	await service.unblock({ numbers: ["5511999990001"], instanceIds: ["bot-a"], general: true });

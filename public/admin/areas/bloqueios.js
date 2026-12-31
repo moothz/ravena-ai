@@ -384,6 +384,7 @@ function renderTudoStep(root, ctx, number, preview, { general, knownSpammer, rea
 							}
 							await writeJson("/api/admin/blocks/tudo/confirm", "POST", {
 								number,
+								instanceIds: state.map((inst) => inst.instanceId),
 								general,
 								knownSpammer,
 								reason,
@@ -414,11 +415,34 @@ async function renderGeneral(root, ctx, q) {
 	}
 
 	const selected = new Set();
+	const rowCheckboxes = new Map();
+	let selectAll = null;
+	let bulkBtn = null;
+	const syncBulk = () => {
+		if (bulkBtn) {
+			bulkBtn.disabled = selected.size === 0;
+			bulkBtn.textContent = selected.size
+				? `Desbloquear selecionados (${selected.size})`
+				: "Desbloquear selecionados";
+		}
+		if (selectAll) {
+			selectAll.checked = rows.length > 0 && selected.size === rows.length;
+			selectAll.indeterminate = selected.size > 0 && selected.size < rows.length;
+		}
+	};
 	const unblockOne = async (number, { general = true, instanceIds = [] } = {}) => {
-		await writeJson("/api/admin/blocks/unblock", "POST", { numbers: [number], instanceIds, general });
-		toast(`Desbloqueado ${number}.`);
-		invalidate("/api/admin/blocks");
-		ctx.refresh();
+		try {
+			await writeJson("/api/admin/blocks/unblock", "POST", {
+				numbers: [number],
+				instanceIds,
+				general
+			});
+			toast(`Desbloqueado ${number}.`);
+			invalidate("/api/admin/blocks");
+			ctx.refresh();
+		} catch (err) {
+			toast(err.message || "Não deu certo", { kind: "error" });
+		}
 	};
 
 	const editReason = (row) => {
@@ -426,6 +450,13 @@ async function renderGeneral(root, ctx, q) {
 		const panel = h("div", { class: "bl-modal", role: "dialog", "aria-modal": "true" });
 		overlay.append(panel);
 		document.body.append(overlay);
+		const close = () => overlay.remove();
+		overlay.addEventListener("mousedown", (ev) => {
+			if (ev.target === overlay) close();
+		});
+		panel.addEventListener("keydown", (ev) => {
+			if (ev.key === "Escape") close();
+		});
 		const reasonField = field({
 			label: "Motivo do bloqueio",
 			name: "reason",
@@ -435,27 +466,37 @@ async function renderGeneral(root, ctx, q) {
 			hint: "Deixe vazio para remover o motivo."
 		});
 		panel.append(
-			h("div", { class: "bl-modal-hd" }, h("h2", { class: "bl-modal-title", text: `Motivo — ${row.number}` })),
+			h(
+				"div",
+				{ class: "bl-modal-hd" },
+				h("h2", { class: "bl-modal-title", text: `Motivo — ${row.number}` })
+			),
 			h("div", { class: "bl-modal-body" }, reasonField),
 			h(
 				"div",
 				{ class: "form-actions" },
-				h("button", { type: "button", class: "btn btn-quiet", text: "Cancelar", onclick: () => overlay.remove() }),
-				h(
-					"button",
-					{
-						type: "button",
-						class: "btn btn-primary",
-						text: "Salvar motivo",
-						onclick: async () => {
+				h("button", { type: "button", class: "btn btn-quiet", text: "Cancelar", onclick: close }),
+				h("button", {
+					type: "button",
+					class: "btn btn-primary",
+					text: "Salvar motivo",
+					onclick: async (ev) => {
+						ev.target.disabled = true;
+						try {
 							const value = panel.querySelector('input[name="reason"]')?.value ?? "";
-							await writeJson(`/api/admin/blocks/${enc(row.number)}/reason`, "PATCH", { reason: value });
-							overlay.remove();
+							await writeJson(`/api/admin/blocks/${enc(row.number)}/reason`, "PATCH", {
+								reason: value
+							});
+							close();
 							toast("Motivo salvo.");
 							invalidate("/api/admin/blocks");
 							ctx.refresh();
+						} catch (err) {
+							toast(err.message || "Não deu certo", { kind: "error" });
+							ev.target.disabled = false;
 						}
-					})
+					}
+				})
 			)
 		);
 	};
@@ -465,7 +506,20 @@ async function renderGeneral(root, ctx, q) {
 			{
 				label: "Número",
 				primary: true,
-				value: (row) => mono(row.number)
+				value: (row) => {
+					const cb = h("input", {
+						type: "checkbox",
+						checked: selected.has(row.number),
+						"aria-label": `Selecionar ${row.number}`,
+						onchange: (ev) => {
+							if (ev.target.checked) selected.add(row.number);
+							else selected.delete(row.number);
+							syncBulk();
+						}
+					});
+					rowCheckboxes.set(row.number, cb);
+					return h("label", { class: "fld fld-check" }, cb, mono(row.number));
+				}
 			},
 			{
 				label: "Motivo",
@@ -474,7 +528,12 @@ async function renderGeneral(root, ctx, q) {
 						"span",
 						{ class: "bl-reason" },
 						row.reason ? mono(row.reason) : pill("sem motivo"),
-						h("button", { type: "button", class: "btn btn-quiet btn-sm", text: "Editar", onclick: () => editReason(row) })
+						h("button", {
+							type: "button",
+							class: "btn btn-quiet btn-sm",
+							text: "Editar",
+							onclick: () => editReason(row)
+						})
 					)
 			},
 			{ label: "Bloqueado em", value: (row) => when(row.updatedAt) },
@@ -495,10 +554,21 @@ async function renderGeneral(root, ctx, q) {
 							class: "btn btn-quiet btn-sm",
 							text: "Bloquear tudo…",
 							onclick: async () => {
-								const instances = (await api("/api/admin/blocks/instances", { fresh: true }))?.data || [];
-								const instanceIds = instances.filter((i) => !i.privado).map((i) => i.id);
-								const res = await writeJson("/api/admin/blocks/tudo/preview", "POST", { number: row.number, instanceIds });
-								renderTudoStep(root, ctx, row.number, res.data, { general: true, reason: row.reason || null });
+								try {
+									const instances =
+										(await api("/api/admin/blocks/instances", { fresh: true }))?.data || [];
+									const instanceIds = instances.filter((i) => !i.privado).map((i) => i.id);
+									const res = await writeJson("/api/admin/blocks/tudo/preview", "POST", {
+										number: row.number,
+										instanceIds
+									});
+									renderTudoStep(root, ctx, row.number, res.data, {
+										general: true,
+										reason: row.reason || null
+									});
+								} catch (err) {
+									toast(err.message || "Não deu certo", { kind: "error" });
+								}
 							}
 						})
 					)
@@ -511,38 +581,46 @@ async function renderGeneral(root, ctx, q) {
 	const bulkBar = h(
 		"div",
 		{ class: "bl-bulk" },
-		h("label", { class: "fld fld-check" }, h("input", { type: "checkbox", id: "bl-select-all" }), h("span", { text: "Selecionar todos" })),
 		h(
-			"button",
-			{
-				type: "button",
-				class: "btn btn-quiet",
-				text: "Desbloquear selecionados",
-				disabled: true,
-				onclick: async () => {
-					await writeJson("/api/admin/blocks/unblock", "POST", { numbers: [...selected], general: true });
-					toast(`${selected.size} desbloqueado(s).`);
+			"label",
+			{ class: "fld fld-check" },
+			h("input", { type: "checkbox", id: "bl-select-all" }),
+			h("span", { text: "Selecionar todos" })
+		),
+		h("button", {
+			type: "button",
+			class: "btn btn-quiet",
+			text: "Desbloquear selecionados",
+			disabled: true,
+			onclick: async () => {
+				try {
+					const nums = [...selected];
+					await writeJson("/api/admin/blocks/unblock", "POST", { numbers: nums, general: true });
+					toast(`${nums.length} desbloqueado(s).`);
 					invalidate("/api/admin/blocks");
 					ctx.refresh();
+				} catch (err) {
+					toast(err.message || "Não deu certo", { kind: "error" });
 				}
-			})
+			}
+		})
 	);
-	// Seleção por linha: injeta checkboxes na 1ª coluna via delegação no card.
 	const cardEl = card({
 		title: "Bloqueados na Ravena (geral)",
 		actions: bulkBar,
 		body: table
 	});
 	root.append(cardEl);
-	const selectAll = cardEl.querySelector("#bl-select-all");
-	const bulkBtn = bulkBar.querySelector("button");
-	const syncBulk = () => {
-		bulkBtn.disabled = selected.size === 0;
-		bulkBtn.textContent = selected.size ? `Desbloquear selecionados (${selected.size})` : "Desbloquear selecionados";
-	};
+	selectAll = cardEl.querySelector("#bl-select-all");
+	bulkBtn = bulkBar.querySelector("button");
 	if (selectAll) {
 		selectAll.addEventListener("change", () => {
-			rows.forEach((row) => (selectAll.checked ? selected.add(row.number) : selected.delete(row.number)));
+			rows.forEach((row) => {
+				if (selectAll.checked) selected.add(row.number);
+				else selected.delete(row.number);
+				const cb = rowCheckboxes.get(row.number);
+				if (cb) cb.checked = selectAll.checked;
+			});
 			syncBulk();
 		});
 	}
@@ -594,13 +672,17 @@ async function renderInstances(root, ctx) {
 											class: "btn btn-quiet btn-sm",
 											text: "Desbloquear aqui",
 											onclick: async () => {
-												await writeJson("/api/admin/blocks/unblock", "POST", {
-													numbers: [e.number],
-													instanceIds: [inst.id],
-													general: false
-												});
-												toast(`Desbloqueado em ${inst.name}.`);
-												renderList();
+												try {
+													await writeJson("/api/admin/blocks/unblock", "POST", {
+														numbers: [e.number],
+														instanceIds: [inst.id],
+														general: false
+													});
+													toast(`Desbloqueado em ${inst.name}.`);
+													renderList();
+												} catch (err) {
+													toast(err.message || "Não deu certo", { kind: "error" });
+												}
 											}
 										})
 							}

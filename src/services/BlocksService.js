@@ -139,11 +139,12 @@ function createBlocksRepo(database) {
 		},
 		listAudit({ q = "", limit = 50, offset = 0 } = {}) {
 			try {
-				const like = `%${String(q).replace(/%/g, "%%")}%`;
+				const escaped = String(q).replace(/[\\%_]/g, "\\$&");
+				const like = `%${escaped}%`;
 				const rows = q.trim()
 					? mappers.all(
 							DB,
-							"SELECT * FROM block_audit WHERE number LIKE ? OR instance_id LIKE ? OR action LIKE ? OR reason LIKE ? ORDER BY id DESC LIMIT ? OFFSET ?",
+							"SELECT * FROM block_audit WHERE number LIKE ? ESCAPE '\\' OR instance_id LIKE ? ESCAPE '\\' OR action LIKE ? ESCAPE '\\' OR reason LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ? OFFSET ?",
 							[like, like, like, like, limit, offset]
 						)
 					: mappers.all(DB, "SELECT * FROM block_audit ORDER BY id DESC LIMIT ? OFFSET ?", [
@@ -445,8 +446,16 @@ class BlocksService {
 	}
 
 	setReason(number, reason) {
-		const updated = this.repo.setReason(number, reason || null);
-		if (updated) this.repo.addAudit({ action: "reason", number, reason: reason || null });
+		const normalized = reason || null;
+		let updated = this.repo.setReason(number, normalized);
+		if (!updated) {
+			const isLegacy = this.repo.listLocalBlocks().some((row) => row.number === number);
+			if (isLegacy) {
+				this.repo.upsertRecord(number, { reason: normalized, source: "legado" });
+				updated = true;
+			}
+		}
+		if (updated) this.repo.addAudit({ action: "reason", number, reason: normalized });
 		return updated;
 	}
 
@@ -530,9 +539,18 @@ class BlocksService {
 	 * @param {{ number: string, general?: boolean, reason?: string|null,
 	 *   groups: Array<{ instanceId: string, groupId: string, leave: boolean, memberNumbers: string[] }> }} input
 	 */
-	async confirmTudo({ number, general = false, reason = null, knownSpammer = false, groups = [] }) {
+	async confirmTudo({
+		number,
+		instanceIds: explicitInstanceIds = [],
+		general = false,
+		reason = null,
+		knownSpammer = false,
+		groups = []
+	}) {
 		const results = { number, blocked: [], leftGroups: [], blockedMembers: [], errors: [] };
-		const instanceIds = [...new Set(groups.map((g) => g.instanceId))];
+		const instanceIds = [
+			...new Set([...(explicitInstanceIds || []), ...groups.map((g) => g.instanceId)])
+		];
 		// A pessoa em si, nas instâncias do fluxo.
 		const personResults = await this.block({
 			numbers: [number],

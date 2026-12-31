@@ -186,9 +186,13 @@ function registerBlocksRoutes(api, { service } = {}) {
 					.map((m) => normalizePhoneInput(String(m)))
 					.filter(Boolean)
 			}));
+		const instanceIds = (Array.isArray(req.body.instanceIds) ? req.body.instanceIds : [])
+			.map((id) => String(id || "").trim())
+			.filter(Boolean);
 		const data = await telemetry.withSpan("blocks tudo.confirm", () =>
 			blocksService.confirmTudo({
 				number: digits,
+				instanceIds,
 				general: Boolean(req.body.general),
 				knownSpammer: Boolean(req.body.knownSpammer),
 				reason:
