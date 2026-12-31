@@ -221,7 +221,10 @@ async function main() {
 	const casarReply = bot.capturedMessages[0];
 	const casarCaption = casarReply.options?.caption || casarReply.caption || "";
 	assert.ok(casarCaption, "Mensagem deve conter caption com texto do casamento");
-	assert.ok(casarCaption.includes("Você se casou com *Rem*!"), "Legenda deve parabenizar o casal");
+	assert.ok(
+		casarCaption.includes("Você se casou com *Rem* — _Re:Zero_!"),
+		"Legenda deve parabenizar o casal"
+	);
 	assert.ok(casarReply.content, "Mensagem deve conter mídia anexada");
 	console.log("✓ Teste 5 passou: !mu-casar entregou foto oficial com legenda.");
 
