@@ -71,6 +71,7 @@ const KEPT = {
 	"core.blocked_invites": "moderação: apagar deixaria o bloqueio ser contornado",
 	"core.known_spammers": "moderação: apagar deixaria o bloqueio ser contornado",
 	"core.global_ignored_users": "moderação: apagar deixaria o bloqueio ser contornado",
+	"core.instance_block_lists": "moderação: snapshot da blocklist de cada instância do WhatsApp",
 	"core.invite_history": "histórico de convites dos grupos",
 	"sorteios.sorteios": "histórico do sorteio do grupo (criador e vencedor)",
 	"lists_v2.list_items": "item de lista compartilhada do grupo",

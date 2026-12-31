@@ -141,6 +141,47 @@ class CoreRepository {
 				number TEXT PRIMARY KEY,
 				timestamp INTEGER
 			)`,
+			block_records: `CREATE TABLE IF NOT EXISTS block_records (
+				number TEXT PRIMARY KEY,
+				reason TEXT,
+				source TEXT,
+				created_at INTEGER,
+				updated_at INTEGER
+			)`,
+			block_audit: `CREATE TABLE IF NOT EXISTS block_audit (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				action TEXT,
+				number TEXT,
+				instance_id TEXT,
+				mode TEXT,
+				reason TEXT,
+				detail TEXT,
+				created_at INTEGER
+			)`,
+			instance_block_lists: `CREATE TABLE IF NOT EXISTS instance_block_lists (
+				instance_id TEXT,
+				number TEXT,
+				jid TEXT,
+				synced_at INTEGER,
+				PRIMARY KEY (instance_id, number)
+			)`,
+			block_person_groups: `CREATE TABLE IF NOT EXISTS block_person_groups (
+				number TEXT,
+				instance_id TEXT,
+				group_jid TEXT,
+				group_name TEXT,
+				captured_at INTEGER,
+				PRIMARY KEY (number, instance_id, group_jid)
+			)`,
+			block_group_members: `CREATE TABLE IF NOT EXISTS block_group_members (
+				number TEXT,
+				instance_id TEXT,
+				group_jid TEXT,
+				member_number TEXT,
+				is_admin INTEGER DEFAULT 0,
+				captured_at INTEGER,
+				PRIMARY KEY (number, instance_id, group_jid, member_number)
+			)`,
 			known_spammers: `CREATE TABLE IF NOT EXISTS known_spammers (
 				number TEXT PRIMARY KEY,
 				reason TEXT,
