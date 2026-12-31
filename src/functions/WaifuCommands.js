@@ -1233,6 +1233,16 @@ function getCharacterWebUrl(characterIdOrChar) {
  * @param {object} char personagem retornado pela API do Waifuletes (campos rank/waifuRank)
  * @returns {string} linha pronta com quebra de linha final, ou "" se sem ranks
  */
+/**
+ * Rótulo de personagem com a série de origem: `*Nome* — _Série_`.
+ * Sem série (vazia/ausente), devolve só `*Nome*`.
+ */
+function formatCharacterNameWithSeries(char) {
+	const name = char?.name ? `*${char.name}*` : "";
+	const series = char?.series ? String(char.series).trim() : "";
+	return series ? `${name} — _${series}_` : name;
+}
+
 function buildRollRankLine(char) {
 	if (!char || typeof char !== "object") return "";
 	const rawWaifu = Number(char.waifuRank);
@@ -2526,7 +2536,7 @@ function makeRollHandler(genderFilter) {
 				if (firstRollData?.instantMarriage) {
 					const shares = firstRollData.instantMarriageShares || 1;
 					const displayName = await getUserName(message);
-					let marryText = `💍 *Parabéns, ${displayName}!* Você se casou com *${character.name}*! 🎉\n`;
+					let marryText = `💍 *Parabéns, ${displayName}!* Você se casou com ${formatCharacterNameWithSeries(character)}! 🎉\n`;
 					marryText += buildRollRankLine(character);
 					marryText += `⚡ *CASAMENTO INSTANTÂNEO POR COTA!* Você possuía *${shares}/4 cotas* (${shares * 25}%) e o casamento ocorreu imediatamente sem consumir cooldown!\n`;
 					marryText += `🔑 Chaves: *1/10*\n`;
@@ -2604,7 +2614,7 @@ function makeRollHandler(genderFilter) {
 							text += `\n💖 *Já é Soulmate!* +*${firstRollData.soulmateBonusRolls} rolls grátis* adicionados ao seu saldo!`;
 						}
 						if (keyProgress?.becameSoulmateNow) {
-							text += `\n\n💖 *PARABÉNS! ${character.name} agora é oficialmente sua SOULMATE permanente!*`;
+							text += `\n\n💖 *PARABÉNS!* ${formatCharacterNameWithSeries(character)} agora é oficialmente sua SOULMATE permanente!`;
 							notifySoulmateAchievement(bot, character, name).catch((eNotif) => {
 								logger.error("Erro ao notificar conquista de Soulmate:", eNotif);
 							});
@@ -3466,11 +3476,11 @@ async function executeMarriageCall(bot, message, userId, groupId, characterId, n
 	}
 
 	const displayName = await getUserName(message);
-	let text = `💍 *Parabéns, ${displayName}!* Você se casou com *${character.name}*! 🎉\n`;
+	let text = `💍 *Parabéns, ${displayName}!* Você se casou com ${formatCharacterNameWithSeries(character)}! 🎉\n`;
 	text += `🔑 Chaves: *${keys}/10*\n`;
 	text += `💜 Saldo atual: *${kakeraBalance} Zinthos*`;
 	if (isSoulmate) {
-		text += `\n💖 *${character.name} é sua Soulmate definitiva!*`;
+		text += `\n💖 ${formatCharacterNameWithSeries(character)} é sua Soulmate definitiva!`;
 	}
 
 	return await buildMarriageReturnMessage(bot, message, character, userId, name, text, {
@@ -4502,11 +4512,11 @@ async function processWaifuReaction(bot, message, args, group) {
 		const { character, keys, isSoulmate, kakeraBalance } = data.data;
 
 		const displayName = await getUserName(message);
-		let text = `💍 *Parabéns, ${displayName}!* Você se casou com *${character.name}* (Slot ${slot})! 🎉\n`;
+		let text = `💍 *Parabéns, ${displayName}!* Você se casou com ${formatCharacterNameWithSeries(character)} (Slot ${slot})! 🎉\n`;
 		text += `🔑 Chaves: *${keys}/10*\n`;
 		text += `💜 Saldo atual: *${kakeraBalance} Zinthos*`;
 		if (isSoulmate) {
-			text += `\n💖 *${character.name} é sua Soulmate definitiva!*`;
+			text += `\n💖 ${formatCharacterNameWithSeries(character)} é sua Soulmate definitiva!`;
 		}
 
 		return await buildMarriageReturnMessage(bot, message, character, userId, name, text, {
@@ -4562,8 +4572,8 @@ async function divorciarWaifu(bot, message, args) {
 		const rarityLabel = RARITY_LABEL[normRarity] || normRarity;
 
 		let text = isSoulmate
-			? `💖 *Divórcio Dourado (Soulmate)!*\nVocê se separou de *${character.name}*.\n\n`
-			: `💔 *Divórcio concluído!*\nVocê se separou de *${character.name}*.\n\n`;
+			? `💖 *Divórcio Dourado (Soulmate)!*\nVocê se separou de ${formatCharacterNameWithSeries(character)}.\n\n`
+			: `💔 *Divórcio concluído!*\nVocê se separou de ${formatCharacterNameWithSeries(character)}.\n\n`;
 
 		text += `💰 *Rendimento do Divórcio:* *+${Number(refundedKakera).toLocaleString("pt-BR")} Zinthos*`;
 		if (typeof rankMultiplier === "number" && rankMultiplier > 1) {
@@ -10070,7 +10080,7 @@ async function investirWaifuCmd(bot, message, args) {
 		if (res.acquired) {
 			// Casamento concluído com 4 cotas (100%) em waifu livre!
 			const displayName = await getUserName(message);
-			let text = `💍 *Parabéns, ${displayName}!* Você adquiriu as 4 cotas (100%) e se casou com *${character.name}*! 🎉\n`;
+			let text = `💍 *Parabéns, ${displayName}!* Você adquiriu as 4 cotas (100%) e se casou com ${formatCharacterNameWithSeries(character)}! 🎉\n`;
 			text += `💎 Investimento total: *${res.cost.toLocaleString("pt-BR")} Zinthos*\n`;
 			text += `🔑 Chaves: *1/10*\n`;
 			text += `💜 Saldo atual: *${res.newBalance.toLocaleString("pt-BR")} Zinthos*`;
@@ -10101,12 +10111,12 @@ async function investirWaifuCmd(bot, message, args) {
 				const keyDiscountText = res.discountPercent
 					? ` com ${res.discountPercent}% de desconto`
 					: "";
-				text += `💍 Parabéns, ${displayName}! Você completou as 4 cotas da sua esposa *${character.name}*${keyDiscountText}!\n`;
+				text += `💍 Parabéns, ${displayName}! Você completou as 4 cotas da sua esposa ${formatCharacterNameWithSeries(character)}${keyDiscountText}!\n`;
 				text += `🔑 Total de Chaves: *${res.currentKeys}/10*\n`;
 				text += `💰 Valor pago: *${res.cost.toLocaleString("pt-BR")} Zinthos*\n`;
 				text += `💜 Saldo restante: *${res.newBalance.toLocaleString("pt-BR")} Zinthos*\n`;
 				if (res.becameSoulmate) {
-					text += `\n💖✨ *ALMA GÊMEA (SOULMATE) ALCANÇADA!* ✨💖\nSeu laço com *${character.name}* atingiu o ápice! Ela agora é um Soulmate e vale *3.000 pontos* no Ranking de Colecionadores! 👑`;
+					text += `\n💖✨ *ALMA GÊMEA (SOULMATE) ALCANÇADA!* ✨💖\nSeu laço com ${formatCharacterNameWithSeries(character)} atingiu o ápice! Ela agora é um Soulmate e vale *3.000 pontos* no Ranking de Colecionadores! 👑`;
 					notifySoulmateAchievement(bot, character, displayName || name).catch((eNotif) => {
 						logger.error("Erro ao notificar conquista de Soulmate por cota:", eNotif);
 					});
@@ -13625,6 +13635,7 @@ module.exports = {
 	escapeXml,
 	getCharacterWebUrl,
 	buildRollRankLine,
+	formatCharacterNameWithSeries,
 	truncateRollText,
 	resolveWaifuImageUrl,
 	generateSingleRollPlaceholderBuffer,

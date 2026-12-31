@@ -301,7 +301,10 @@ async function runTests() {
 
 		const resInvestir4 = await WaifuCommands.investirWaifuCmd(bot, msgInvestir4, ["makima", "3"]);
 		const caption4 = resInvestir4.options?.caption || resInvestir4.content;
-		assert(caption4.includes("se casou com *Makima*!"), "Deve disparar celebração de casamento");
+		assert(
+			caption4.includes("se casou com *Makima* — _Chainsaw Man_!"),
+			"Deve disparar celebração de casamento"
+		);
 		assert(caption4.includes("Chaves: *1/10*"), "Deve conter status de chaves");
 		assert(caption4.includes("50% de reembolso"), "Deve informar estorno de concorrentes");
 		console.log(
@@ -358,7 +361,7 @@ async function runTests() {
 			"Roll deve conter anúncio de casamento instantâneo por cota"
 		);
 		assert(
-			rollCaption.includes("Você se casou com *Makima*!"),
+			rollCaption.includes("Você se casou com *Makima* — _Chainsaw Man_!"),
 			"Roll deve casar o usuário na hora"
 		);
 		assert(
