@@ -3492,7 +3492,8 @@ function scheduleMarriageTimer({
 	name,
 	matchedRoll,
 	waitMs,
-	reasonText
+	reasonText,
+	retryCount = 0
 }) {
 	const timerKey = `${groupId}:${characterId}:${userId}`;
 	const mentions = matchedRoll?.rollerUserId ? [toJid(matchedRoll.rollerUserId)] : undefined;
@@ -3569,10 +3570,20 @@ function scheduleMarriageTimer({
 							await bot.sendReturnMessages(marriageResult);
 						}
 					} catch (timerErr) {
-						telemetry.recordError(span, timerErr);
 						const resData = timerErr?.response?.data;
 						const apiErr =
 							typeof resData?.error === "object" && resData?.error !== null ? resData.error : null;
+						if (apiErr?.code) {
+							telemetry.setAttrs(
+								{
+									"app.outcome": "rejected",
+									"app.reject.reason": String(apiErr.code).toLowerCase()
+								},
+								span
+							);
+						} else {
+							telemetry.recordError(span, timerErr);
+						}
 						logger.warn(
 							`[ScheduledMarry] Casamento agendado não pôde ser completado para ${userId} (${characterId})${apiErr?.code ? ` [${apiErr.code}]` : ""}: ${apiErr?.message || timerErr?.message}`
 						);
@@ -3580,6 +3591,7 @@ function scheduleMarriageTimer({
 						// Cooldown do chamador ainda ativo: se a espera couber na janela
 						// do roll, re-agenda em vez de perder o casamento em silêncio.
 						if (
+							retryCount < 3 &&
 							apiErr?.code === "CLAIM_COOLDOWN_ACTIVE" &&
 							typeof apiErr.remainingSeconds === "number" &&
 							apiErr.remainingSeconds > 0
@@ -3598,7 +3610,8 @@ function scheduleMarriageTimer({
 									name,
 									matchedRoll,
 									waitMs: retryWaitMs,
-									reasonText: `Seu cooldown para casar com *${label}* encerra em *${apiErr.remainingSeconds}s*. O casamento será tentado novamente.`
+									reasonText: `Seu cooldown para casar com *${label}* encerra em *${apiErr.remainingSeconds}s*. O casamento será tentado novamente.`,
+									retryCount: retryCount + 1
 								});
 								if (rescheduled && bot && typeof bot.sendReturnMessages === "function") {
 									await bot.sendReturnMessages(rescheduled);
