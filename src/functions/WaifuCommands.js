@@ -3570,9 +3570,55 @@ function scheduleMarriageTimer({
 						}
 					} catch (timerErr) {
 						telemetry.recordError(span, timerErr);
+						const resData = timerErr?.response?.data;
+						const apiErr =
+							typeof resData?.error === "object" && resData?.error !== null ? resData.error : null;
 						logger.warn(
-							`[ScheduledMarry] Casamento agendado não pôde ser completado para ${userId} (${characterId}): ${timerErr?.message}`
+							`[ScheduledMarry] Casamento agendado não pôde ser completado para ${userId} (${characterId})${apiErr?.code ? ` [${apiErr.code}]` : ""}: ${apiErr?.message || timerErr?.message}`
 						);
+
+						// Cooldown do chamador ainda ativo: se a espera couber na janela
+						// do roll, re-agenda em vez de perder o casamento em silêncio.
+						if (
+							apiErr?.code === "CLAIM_COOLDOWN_ACTIVE" &&
+							typeof apiErr.remainingSeconds === "number" &&
+							apiErr.remainingSeconds > 0
+						) {
+							const retryWaitMs = apiErr.remainingSeconds * 1000 + 500;
+							const charExpiresAt = matchedRoll?.expiresAt || Date.now() + 300000;
+							if (retryWaitMs < charExpiresAt - Date.now()) {
+								const normRarity = apiErr.rarity ? String(apiErr.rarity).toUpperCase() : "";
+								const label = RARITY_LABEL[normRarity] || apiErr.rarity || "esta raridade";
+								const rescheduled = scheduleMarriageTimer({
+									bot,
+									message,
+									userId,
+									groupId,
+									characterId,
+									name,
+									matchedRoll,
+									waitMs: retryWaitMs,
+									reasonText: `Seu cooldown para casar com *${label}* encerra em *${apiErr.remainingSeconds}s*. O casamento será tentado novamente.`
+								});
+								if (rescheduled && bot && typeof bot.sendReturnMessages === "function") {
+									await bot.sendReturnMessages(rescheduled);
+								}
+								return;
+							}
+						}
+
+						const failureMessage = handleApiError(
+							timerErr,
+							message.group ?? message.author,
+							"O casamento agendado não pôde ser completado.",
+							{
+								quotedMessageId: message.origin?.id?._serialized,
+								goReply: message.origin
+							}
+						);
+						if (bot && typeof bot.sendReturnMessages === "function") {
+							await bot.sendReturnMessages(failureMessage);
+						}
 					}
 				}
 			)
@@ -13585,6 +13631,8 @@ module.exports = {
 	maskedPlayerName,
 	downloadImageBuffer,
 	processWaifuReaction,
+	scheduleMarriageTimer,
+	scheduledMarryTimers,
 	recordRollMessage,
 	recordCharSearchMessage,
 	getCharSearchByMessageId,
