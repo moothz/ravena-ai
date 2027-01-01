@@ -5234,11 +5234,21 @@ async function verHarem(bot, message, args) {
 			10
 		) || 1;
 	const limit = 15;
+	// Token de filtro combinável com menção e página: `!mu-harem @x 2 soulmate`
+	const soulmateOnly = (args || []).some((a) =>
+		["soulmate", "sm", "almas"].includes(String(a).toLowerCase())
+	);
 
 	try {
 		const [haremRes, colsRes] = await Promise.all([
 			api.get(`/harem/${targetUserId}`, {
-				params: { page, limit, sort: "keys", withoutCollection: true }
+				params: {
+					page,
+					limit,
+					sort: "keys",
+					withoutCollection: !soulmateOnly,
+					...(soulmateOnly ? { soulmate: true } : {})
+				}
 			}),
 			api.get(`/user/${targetUserId}/collections`).catch(() => ({ data: { data: [] } }))
 		]);
@@ -5276,11 +5286,14 @@ async function verHarem(bot, message, args) {
 
 		// Filtra coleções e waifus privadas se for outro usuário visualizando
 		// (visualizador de etiqueta compartilhada não filtra, como o dono)
-		const visibleCollections = canSeePrivate
+		let visibleCollections = canSeePrivate
 			? collections
 			: collections.filter((col) => !col.isPrivate);
 
 		// Filtra waifus de coleções privadas se for outro usuário visualizando
+		// (visualizador de etiqueta compartilhada não filtra, como o dono)
+		if (soulmateOnly) visibleCollections = [];
+
 		const visibleEntries = canSeePrivate
 			? entries
 			: entries.filter((item) => !item.collection?.isPrivate);
@@ -5306,14 +5319,14 @@ async function verHarem(bot, message, args) {
 			});
 		}
 
-		let text = `👰 ${haremTitle} (Total: ${total} | Pág ${page}/${totalPages}):\n`;
+		let text = `👰 ${haremTitle}${soulmateOnly ? " 💞 (só soulmates)" : ""} (Total: ${total} | Pág ${page}/${totalPages}):\n`;
 		if (isSelf && haremData.haremPrivate) {
 			text += `🔒 _(Seu harém está privado para outros jogadores)_\n`;
 		}
 		text += `\n`;
 
 		// Se for a primeira página, agrupa míticos, favoritas e lista coleções completas com árvore
-		if (page === 1) {
+		if (page === 1 && !soulmateOnly) {
 			const mythics = visibleEntries.filter(
 				(item) =>
 					item.character?.isMythic ||
@@ -5338,7 +5351,7 @@ async function verHarem(bot, message, args) {
 				text += `⭐ *Favoritas em Destaque:*\n`;
 				favorites.forEach((item, index) => {
 					const char = item.character;
-					const sm = item.keys >= 10 ? " 💖" : "";
+					const sm = item.isSoulmate || item.keys >= 10 ? " 💖" : "";
 					const emojiRarity = RARITY_EMOJI[char.baseRarity || char.rarity] || "⚪";
 
 					const numStr = String(index + 1).padStart(2, "0");
@@ -5419,7 +5432,7 @@ async function verHarem(bot, message, args) {
 				rest.forEach((item, index) => {
 					const char = item.character;
 					const pos = favorites.length + index + 1;
-					const sm = item.keys >= 10 ? " 💖" : "";
+					const sm = item.isSoulmate || item.keys >= 10 ? " 💖" : "";
 					const emojiRarity = RARITY_EMOJI[char.baseRarity || char.rarity] || "⚪";
 
 					const numStr = String(pos).padStart(2, "0");
@@ -5429,12 +5442,14 @@ async function verHarem(bot, message, args) {
 			}
 		} else {
 			// Páginas seguintes (page > 1): omite as que estão em coleção
-			const pageEntries = visibleEntries.filter((item) => !item.collectionId);
+			const pageEntries = soulmateOnly
+				? visibleEntries
+				: visibleEntries.filter((item) => !item.collectionId);
 			pageEntries.forEach((item, index) => {
 				const char = item.character;
 				const pos = (page - 1) * limit + index + 1;
 				const fav = item.isFavorite ? "⭐ " : "";
-				const sm = item.keys >= 10 ? " 💖" : "";
+				const sm = item.isSoulmate || item.keys >= 10 ? " 💖" : "";
 				const emojiRarity = RARITY_EMOJI[char.baseRarity || char.rarity] || "⚪";
 				const numStr = String(pos).padStart(2, "0");
 
@@ -5445,10 +5460,10 @@ async function verHarem(bot, message, args) {
 
 		if (page < totalPages) {
 			if (isSelf) {
-				text += `\n_Digite \`!mu-harem ${page + 1}\` para a próxima página._`;
+				text += `\n_Digite \`!mu-harem ${soulmateOnly ? "soulmate " : ""}${page + 1}\` para a próxima página._`;
 			} else {
 				const targetPhone = targetUserId.split("@")[0];
-				text += `\n_Digite \`!mu-harem @${targetPhone} ${page + 1}\` para a próxima página._`;
+				text += `\n_Digite \`!mu-harem @${targetPhone} ${page + 1}${soulmateOnly ? " soulmate" : ""}\` para a próxima página._`;
 			}
 		}
 
@@ -9179,7 +9194,7 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-casar\` (aliases: \`!mu-c\`, \`!mu-claim\`, \`!mu-marry\`) — Casa com o personagem rolado nos últimos 300s. Para casar vários slots de um multi-roll de uma vez, cite o roll e use \`!mu-casar 1,2,3\`.\n`;
 	text += `• \`!mu-foto [nova] <nome> [idFoto]\` (aliases: \`!mu-photo\`, \`!mu-fotocasal\`) — Consulta ou gera a foto oficial de casamento do casal (permite escolher a foto base).\n`;
 	text += `• \`!mu-divorciar <id>\` (aliases: \`!mu-div\`, \`!mu-d\`) — Divorcia um personagem e resgata Zinthos (com soft limite diário por raridade; 4 cotas para Soulmates).\n`;
-	text += `• \`!mu-harem [@usuário | página]\` (alias: \`!mu-h\`) — Lista todas as waifus/husbandos que você ou outro usuário possui.\n`;
+	text += `• \`!mu-harem [@usuário | página | soulmate]\` (alias: \`!mu-h\`) — Lista todas as waifus/husbandos que você ou outro usuário possui. O token \`soulmate\` (aliases: \`sm\`, \`almas\`) mostra só os soulmates, combinável com menção e página.\n`;
 	text += `• \`!mu-harem-nome <nome>\` (aliases: \`!mu-hnome\`, \`!mu-nomeharem\`) — Define um nome personalizado para o seu harém (até 20 caracteres).\n`;
 	text += `• \`!mu-harem-privado\` (alias: \`!mu-hprivado\`) — Alterna a privacidade do seu harém entre público e privado.\n`;
 	text += `• \`!mu-harem-foto <personagem> [índice | casamento | reset]\` (alias: \`!mu-hfoto\`) — Consulta fotos ou fixa uma foto no card do harém.\n`;
