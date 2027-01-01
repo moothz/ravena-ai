@@ -2598,7 +2598,7 @@ class CommandHandler {
 					chatId: message.group ?? message.author,
 					content: processedResponse.content,
 					options: {
-						quotedMessageId: command.reply ? message.origin.id._serialized : undefined,
+						quotedMessageId: command.reply ? message.origin?.id?._serialized : undefined,
 						goReply: message.origin,
 						...processedResponse.options
 					}

@@ -287,3 +287,54 @@ live("modo texto, reduzido ou ausente não carrega nenhum arquivo de mídia", as
 		assert.equal(world.reads.length, 0);
 	}
 });
+
+live("grupo @g.us anexa metadados GameReceiptDelivery (mídia e fallback textual)", async () => {
+	const GameReceiptDelivery = require("../utils/GameReceiptDelivery");
+	const groupScope = "120363000000000099@g.us";
+	const rule = defaultRule();
+	rule.scope = groupScope;
+	process.env.RAVENA_RECEIPT_STICKER_RULES = JSON.stringify([rule]);
+
+	const mediaOut = await call({ scope: groupScope, inbound: "msg-wa-1" });
+	const mediaMeta = GameReceiptDelivery.meta(mediaOut.options);
+	assert.ok(mediaMeta, "sticker deve carregar marcador GameReceiptDelivery");
+	assert.equal(GameReceiptDelivery.canSend(mediaOut.options, groupScope), true);
+	assert.equal(mediaOut.options.skipDedup, false);
+	assert.equal(mediaOut.options.linkPreview, false);
+	assert.equal(mediaOut.options.quotedMessageId, "msg-wa-1");
+
+	reset();
+	process.env.RAVENA_RECEIPT_STICKER_RULES = JSON.stringify([rule]);
+	world.modify = (b) => {
+		b.presentation.mode = "text";
+	};
+	const textOut = await call({ scope: groupScope, inbound: "msg-wa-2" });
+	assert.ok(GameReceiptDelivery.meta(textOut.options), "fallback textual também deve ter marcador");
+	assert.equal(GameReceiptDelivery.canSend(textOut.options, groupScope), true);
+	assert.equal(GameReceiptDelivery.canSend(textOut.options, "120363000000000000@g.us"), false);
+	assert.equal(
+		GameReceiptDelivery.acceptance(
+			{
+				id: { _serialized: "wamid-ok" },
+				_data: { data: { Info: { ID: "wamid-ok", Chat: groupScope } } }
+			},
+			groupScope
+		),
+		"wamid-ok"
+	);
+	assert.equal(
+		GameReceiptDelivery.acceptance(
+			{
+				id: { _serialized: "dedup_123" },
+				deduplicated: true,
+				_data: { data: { Info: { ID: "dedup_123", Chat: groupScope } } }
+			},
+			groupScope
+		),
+		null
+	);
+});
+
+test.after(() => {
+	Module._load = original;
+});
