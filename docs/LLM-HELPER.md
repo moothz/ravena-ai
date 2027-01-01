@@ -1550,7 +1550,7 @@ Estes comandos e utilitários são carregados dinamicamente e podem ser usados p
   - *Uso/Exemplos:* `!mu-diario`, `!mu-dz`, `!mu-dk`
 - **`!mu-harem`**: Lista os personagens que você ou outro usuário possui em seu harém
   - *Categoria:* mudae
-  - *Uso/Exemplos:* `!mu-harem`, `!mu-h 2`, `!mu-harem @usuario`
+  - *Uso/Exemplos:* `!mu-harem`, `!mu-h 2`, `!mu-harem @usuario`, `!mu-harem soulmate`, `!mu-harem @usuario 2 soulmate` (só soulmates; aliases `sm`/`almas`)
 - **`!mu-harem-privado`**: Alterna a privacidade do seu harém entre público e privado
   - *Categoria:* mudae
   - *Uso/Exemplos:* `!mu-harem-privado`, `!mu-hprivado`
