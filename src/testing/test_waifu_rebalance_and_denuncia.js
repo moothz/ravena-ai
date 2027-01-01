@@ -151,7 +151,7 @@ async function runTests() {
 	// 3.2 Ranking Casamentos All
 	const haremAllRes = await WaifuCommands.verRanking(bot, rankMsg, ["casamentos", "all"], null);
 	assert.ok(
-		haremAllRes.content.includes("Ranking de Colecionadores de Waifus"),
+		haremAllRes.content.includes("*Haréns mais Valiosos*"),
 		"Deve conter cabeçalho de colecionadores"
 	);
 	assert.ok(haremAllRes.content.includes("Harem Master"), "Deve listar jogador");

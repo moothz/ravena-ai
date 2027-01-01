@@ -7103,12 +7103,14 @@ async function verRanking(bot, message, args, group) {
 	const isAll = subcmd === "all" || arg1 === "all";
 	const limit = isAll ? 500 : Math.min(parseInt(args[1] || args[0], 10) || 10, 50);
 
-	// Cenário A: Ranking detalhado de Casamentos / Harém
-	if (
-		["casamentos", "casamento", "c", "harem", "harém", "h", "colecao", "coleção"].includes(subcmd)
-	) {
+	// Cenário A: Ranking de harém — maiores-harem (quantidade) / harem-pontos (pontos).
+	// casamentos/harem/h/colecao continuam como pontos (compatibilidade).
+	const HAREM_COUNT_TOKENS = ["maiores-harem", "maiores-harems", "maiores-haréms", "harem-quantidade", "quantidade", "maior-harem"];
+	const HAREM_POINTS_TOKENS = ["casamentos", "casamento", "c", "harem", "harém", "h", "colecao", "coleção", "harem-pontos", "harem-pontos", "pontuacao", "pontuação", "valiosos", "harens-mais-valiosos", "haréns-mais-valiosos"];
+	const haremSort = HAREM_COUNT_TOKENS.includes(subcmd) ? "count" : HAREM_POINTS_TOKENS.includes(subcmd) ? "points" : null;
+	if (haremSort) {
 		try {
-			const { data } = await api.get("/leaderboard/harem", { params: { limit } });
+			const { data } = await api.get("/leaderboard/harem", { params: { limit, sort: haremSort } });
 			const rawTopHarem = data.data?.topHarem || [];
 			const topHarem = rawTopHarem.filter((u) => !isTestRankingUser(u));
 
@@ -7123,28 +7125,32 @@ async function verRanking(bot, message, args, group) {
 				topHarem.map(async (u, idx) => {
 					const pos = medals[idx] || `${idx + 1}.`;
 					const displayName = await resolveDisplayName(currentGroup, u.id, u.name);
-					let line = `${pos} ${formatRankingPlayerName(displayName, u)} — *${u.collectionPoints} pts* (${u.totalMarriages} waifus | ${u.totalKeys} 🔑)\n`;
-					line += `   └ ⚪${u.commonCount}  🟢${u.uncommonCount}  🔵${u.rareCount}  🟣${u.epicCount}  ⭐${u.legendaryCount}\n`;
-					line += rankingHaremLinkLine(u);
-					return line;
+					const value = haremSort === "count"
+						? `*${u.totalCharacters ?? u.totalMarriages ?? 0} personagens*`
+						: `*${u.collectionPoints} pts*`;
+					return `${pos} ${formatRankingPlayerName(displayName, u)} — ${value}\n${rankingHaremLinkLine(u)}`;
 				})
 			);
 
 			telemetry.setAttrs({
-				"ravena.waifu.rank_scope": "casamentos",
+				"ravena.waifu.rank_scope": haremSort === "count" ? "maiores_harem" : "harem_pontos",
 				"ravena.waifu.rank_all": isAll,
 				"ravena.waifu.rank_count": topHarem.length
 			});
 
-			const header = `👑 *Ranking de Colecionadores de Waifus (Harém & Raridade)* [${topHarem.length} jogadores]:`;
-			let footer = !isAll ? `\n💡 Para ver todos os jogadores: \`!mu-rank casamentos all\`` : "";
+			const header = haremSort === "count"
+				? `🏆 *Maiores Haréns* [${topHarem.length} jogadores]:`
+				: `👑 *Haréns mais Valiosos* [${topHarem.length} jogadores]:`;
+			let footer = !isAll
+				? `\n💡 Para ver todos os jogadores: \`!mu-rank ${haremSort === "count" ? "maiores-harem" : "harem-pontos"} all\``
+				: "";
 			if (topHarem.some((u) => getRankingPublicHaremUrl(u))) {
 				footer += `\n🔗 Toque no link ao lado de um nome para abrir o harém público dele.`;
 			}
 
 			return buildRankingReturnMessages(chatId, header, lines, footer);
 		} catch (err) {
-			return handleApiError(err, chatId, "Erro ao consultar ranking de casamentos.");
+			return handleApiError(err, chatId, haremSort === "count" ? "Erro ao consultar maiores haréns." : "Erro ao consultar haréns mais valiosos.");
 		}
 	}
 
@@ -9228,7 +9234,7 @@ async function ajudaWaifus(bot, message) {
 	text += `• \`!mu-diario\` (aliases: \`!mu-daily\`, \`!mu-dz\`, \`!mu-dk\`) — Coleta sua recompensa diária de Zinthos.\n`;
 	text += `• \`!mu-saldo\` (aliases: \`!mu-zinthos\`, \`!mu-z\`, \`!mu-k\`) — Consulta seu saldo atual de Zinthos.\n`;
 	text += `• \`!mu-perfil\` (aliases: \`!mu-p\`, \`!mu-eu\`) — Exibe seu perfil de jogador, estatísticas e favorita.\n`;
-	text += `• \`!mu-ranking [top]\` (aliases: \`!mu-top\`, \`!mu-rank\`) — Ranking dos jogadores mais ricos em Zinthos. Use \`!mu-rank zinthos semanal\` ou \`!mu-rank zinthos fortuna\` para o acumulado de ganhos.\n`;
+	text += `• \`!mu-ranking [top]\` (aliases: \`!mu-top\`, \`!mu-rank\`) — Ranking dos jogadores mais ricos em Zinthos. Use \`!mu-rank maiores-harem\` (quantidade de personagens) ou \`!mu-rank harem-pontos\` (pontuação) para os haréns, e \`!mu-rank zinthos semanal\` ou \`!mu-rank zinthos fortuna\` para o acumulado de ganhos.\n`;
 	text += `• \`!mu-topgrupo\` (aliases: \`!mu-rankgrupo\`, \`!mu-topg\`) — Ranking de jogadores e waifus exclusivo do grupo atual.\n`;
 	text += `• \`!mu-cooldowns\` (aliases: \`!mu-cd\`, \`!mu-tempo\`) — Consulta o tempo restante dos seus cooldowns.\n\n`;
 
@@ -13064,9 +13070,11 @@ const helper = {
 		},
 		{
 			cmd: "!mu-ranking",
-			desc: "Painel de líderes consolidado (Zinthos e Casamentos por raridade). Use 'all' para ver todos; 'zinthos semanal'/'zinthos fortuna' para o acumulado de ganhos.",
+			desc: "Painel de líderes consolidado (Zinthos e Haréns). Use 'maiores-harem' para a quantidade de personagens ou 'harem-pontos' para a pontuação; 'zinthos semanal'/'zinthos fortuna' para o acumulado de ganhos.",
 			usage: [
 				"!mu-ranking",
+				"!mu-rank maiores-harem",
+				"!mu-rank harem-pontos",
 				"!mu-rank zinthos all",
 				"!mu-rank zinthos semanal",
 				"!mu-rank zinthos fortuna",
