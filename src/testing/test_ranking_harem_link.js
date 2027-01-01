@@ -213,7 +213,11 @@ async function runTests() {
 		// Cenário A4 — casamentos continua como pontos (compatibilidade)
 		const casCompat = await WaifuCommands.verRanking(bot, rankMsg, ["casamentos"], null);
 		assert.deepStrictEqual(haremCalls[3].params, { limit: 10, sort: "points" });
-		assert.ok((Array.isArray(casCompat) ? casCompat[0].content : casCompat.content).includes("*Haréns mais Valiosos*"));
+		assert.ok(
+			(Array.isArray(casCompat) ? casCompat[0].content : casCompat.content).includes(
+				"*Haréns mais Valiosos*"
+			)
+		);
 		console.log("✓ Cenário A4 (casamentos): compatível com sort=points");
 
 		// Cenário B — zinthos

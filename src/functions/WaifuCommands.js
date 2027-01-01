@@ -7105,9 +7105,39 @@ async function verRanking(bot, message, args, group) {
 
 	// Cenário A: Ranking de harém — maiores-harem (quantidade) / harem-pontos (pontos).
 	// casamentos/harem/h/colecao continuam como pontos (compatibilidade).
-	const HAREM_COUNT_TOKENS = ["maiores-harem", "maiores-harems", "maiores-haréms", "harem-quantidade", "quantidade", "maior-harem"];
-	const HAREM_POINTS_TOKENS = ["casamentos", "casamento", "c", "harem", "harém", "h", "colecao", "coleção", "harem-pontos", "harem-pontos", "pontuacao", "pontuação", "valiosos", "harens-mais-valiosos", "haréns-mais-valiosos"];
-	const haremSort = HAREM_COUNT_TOKENS.includes(subcmd) ? "count" : HAREM_POINTS_TOKENS.includes(subcmd) ? "points" : null;
+	const HAREM_COUNT_TOKENS = [
+		"maiores-harem",
+		"maiores-harém",
+		"maiores-harens",
+		"maiores-haréns",
+		"maiores-harems",
+		"maiores-haréms",
+		"harem-quantidade",
+		"quantidade",
+		"maior-harem"
+	];
+	const HAREM_POINTS_TOKENS = [
+		"casamentos",
+		"casamento",
+		"c",
+		"harem",
+		"harém",
+		"h",
+		"colecao",
+		"coleção",
+		"harem-pontos",
+		"harém-pontos",
+		"pontuacao",
+		"pontuação",
+		"valiosos",
+		"harens-mais-valiosos",
+		"haréns-mais-valiosos"
+	];
+	const haremSort = HAREM_COUNT_TOKENS.includes(subcmd)
+		? "count"
+		: HAREM_POINTS_TOKENS.includes(subcmd)
+			? "points"
+			: null;
 	if (haremSort) {
 		try {
 			const { data } = await api.get("/leaderboard/harem", { params: { limit, sort: haremSort } });
@@ -7125,9 +7155,10 @@ async function verRanking(bot, message, args, group) {
 				topHarem.map(async (u, idx) => {
 					const pos = medals[idx] || `${idx + 1}.`;
 					const displayName = await resolveDisplayName(currentGroup, u.id, u.name);
-					const value = haremSort === "count"
-						? `*${u.totalCharacters ?? u.totalMarriages ?? 0} personagens*`
-						: `*${u.collectionPoints} pts*`;
+					const value =
+						haremSort === "count"
+							? `*${u.totalCharacters ?? u.totalMarriages ?? 0} personagens*`
+							: `*${u.collectionPoints} pts*`;
 					return `${pos} ${formatRankingPlayerName(displayName, u)} — ${value}\n${rankingHaremLinkLine(u)}`;
 				})
 			);
@@ -7138,9 +7169,10 @@ async function verRanking(bot, message, args, group) {
 				"ravena.waifu.rank_count": topHarem.length
 			});
 
-			const header = haremSort === "count"
-				? `🏆 *Maiores Haréns* [${topHarem.length} jogadores]:`
-				: `👑 *Haréns mais Valiosos* [${topHarem.length} jogadores]:`;
+			const header =
+				haremSort === "count"
+					? `🏆 *Maiores Haréns* [${topHarem.length} jogadores]:`
+					: `👑 *Haréns mais Valiosos* [${topHarem.length} jogadores]:`;
 			let footer = !isAll
 				? `\n💡 Para ver todos os jogadores: \`!mu-rank ${haremSort === "count" ? "maiores-harem" : "harem-pontos"} all\``
 				: "";
@@ -7150,7 +7182,13 @@ async function verRanking(bot, message, args, group) {
 
 			return buildRankingReturnMessages(chatId, header, lines, footer);
 		} catch (err) {
-			return handleApiError(err, chatId, haremSort === "count" ? "Erro ao consultar maiores haréns." : "Erro ao consultar haréns mais valiosos.");
+			return handleApiError(
+				err,
+				chatId,
+				haremSort === "count"
+					? "Erro ao consultar maiores haréns."
+					: "Erro ao consultar haréns mais valiosos."
+			);
 		}
 	}
 
