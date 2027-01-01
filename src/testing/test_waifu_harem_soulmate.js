@@ -31,6 +31,8 @@ async function runTests() {
 
 	const origGet = WaifuCommands.api.get;
 	let lastHaremParams = null;
+	let collectionsCalls = 0;
+	let returnEmptyHarem = false;
 
 	const entry = (id, name, keys, isSoulmate, extra = {}) => ({
 		id: `entry-${id}`,
@@ -53,22 +55,25 @@ async function runTests() {
 				data: {
 					success: true,
 					data: {
-						total: 2,
+						total: returnEmptyHarem ? 0 : 2,
 						page: config?.params?.page || 1,
 						limit: 15,
-						totalPages: 3,
+						totalPages: returnEmptyHarem ? 1 : 3,
 						haremName: null,
 						userName: "Jogador Teste",
 						haremPrivate: false,
-						data: [
-							entry("char-record-only", "Só Registro", 2, true),
-							entry("char-by-keys", "Dez Chaves", 10, true)
-						]
+						data: returnEmptyHarem
+							? []
+							: [
+									entry("char-record-only", "Só Registro", 2, true),
+									entry("char-by-keys", "Dez Chaves", 10, true)
+								]
 					}
 				}
 			};
 		}
 		if (url.endsWith("/collections")) {
+			collectionsCalls += 1;
 			return { data: { success: true, data: [] } };
 		}
 		if (url.includes("/shared-access")) {
@@ -78,7 +83,8 @@ async function runTests() {
 	};
 
 	try {
-		// 1. `!mu-harem soulmate` repassa soulmate=true e sem withoutCollection
+		// 1. `!mu-harem soulmate` repassa soulmate=true e sem withoutCollection (sem buscar coleções)
+		collectionsCalls = 0;
 		eventHandler.commandHandler.userDebounceMap.clear();
 		bot.resetCapture();
 		await eventHandler.processMessage(
@@ -92,6 +98,7 @@ async function runTests() {
 			false,
 			"soulmate inclui personagens em coleção"
 		);
+		assert.strictEqual(collectionsCalls, 0, "soulmate não deve consultar /collections");
 		assert.ok(
 			bot.capturedMessages[0].content.includes("só soulmates"),
 			"cabeçalho indica o filtro"
@@ -133,7 +140,23 @@ async function runTests() {
 		assert.strictEqual(lastHaremParams.soulmate, undefined);
 		assert.strictEqual(lastHaremParams.withoutCollection, true);
 		assert.ok(!bot.capturedMessages[0].content.includes("só soulmates"));
+		assert.strictEqual(collectionsCalls, 1, "modo padrão deve consultar /collections");
 		console.log("✓ sem token, comportamento padrão preservado");
+
+		// 4. Sem soulmates, exibe mensagem específica de filtro vazio
+		returnEmptyHarem = true;
+		eventHandler.commandHandler.userDebounceMap.clear();
+		bot.resetCapture();
+		await eventHandler.processMessage(
+			bot,
+			createMessage({ content: "!mu-harem soulmate", author: testUser, group: testGroup })
+		);
+		await waitForCaptured(bot, 1);
+		assert.ok(
+			bot.capturedMessages[0].content.includes("ainda não tem soulmates"),
+			"estado vazio do filtro deve mencionar soulmates"
+		);
+		console.log("✓ estado vazio de soulmates tratado corretamente");
 
 		console.log("✅ Todos os testes de !mu-harem soulmate passaram!");
 	} finally {

@@ -5238,6 +5238,7 @@ async function verHarem(bot, message, args) {
 	const soulmateOnly = (args || []).some((a) =>
 		["soulmate", "sm", "almas"].includes(String(a).toLowerCase())
 	);
+	telemetry.setAttrs({ "ravena.waifu.harem.soulmate_only": soulmateOnly });
 
 	try {
 		const [haremRes, colsRes] = await Promise.all([
@@ -5250,7 +5251,9 @@ async function verHarem(bot, message, args) {
 					...(soulmateOnly ? { soulmate: true } : {})
 				}
 			}),
-			api.get(`/user/${targetUserId}/collections`).catch(() => ({ data: { data: [] } }))
+			soulmateOnly
+				? Promise.resolve({ data: { data: [] } })
+				: api.get(`/user/${targetUserId}/collections`).catch(() => ({ data: { data: [] } }))
 		]);
 
 		const haremData = haremRes.data?.data || {};
@@ -5311,6 +5314,14 @@ async function verHarem(bot, message, args) {
 		}
 
 		if (visibleEntries.length === 0 && totalInCols === 0) {
+			if (soulmateOnly) {
+				return new ReturnMessage({
+					chatId,
+					content: isSelf
+						? `💞 Você ainda não tem soulmates em ${haremTitle}!`
+						: `💞 ${haremTitle} ainda não tem soulmates!`
+				});
+			}
 			return new ReturnMessage({
 				chatId,
 				content: isSelf
