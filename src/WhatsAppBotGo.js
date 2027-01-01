@@ -15,7 +15,6 @@ const telemetry = require("./telemetry");
 const WhatsgoClient = require("./services/WhatsgoClient");
 const CacheManager = require("./services/CacheManager");
 const ReturnMessage = require("./models/ReturnMessage");
-const GameReceiptDelivery = require("./utils/GameReceiptDelivery");
 const ReactionsHandler = require("./ReactionsHandler");
 const LLMService = require("./services/LLMService");
 const MentionHandler = require("./MentionHandler");
@@ -1892,24 +1891,21 @@ class WhatsAppBotGo {
 		if (group && group.autoTranslateTo) {
 			const fields = [];
 			for (const message of validMessages) {
-				if (GameReceiptDelivery.meta(message.options)) continue;
 				for (const key of ["content", "caption"]) {
 					if (message[key] && typeof message[key] === "string") fields.push({ message, key });
 				}
 			}
-			if (fields.length > 0) {
-				try {
-					const translated = await llmTranslateMany(
-						fields.map(({ message, key }) => message[key]),
-						group.autoTranslateTo,
-						this.llmService
-					);
-					fields.forEach(({ message, key }, idx) => {
-						message[key] = translated[idx];
-					});
-				} catch (e) {
-					this.logger.error(`[sendReturnMessages] Translation error`, e);
-				}
+			try {
+				const translated = await llmTranslateMany(
+					fields.map(({ message, key }) => message[key]),
+					group.autoTranslateTo,
+					this.llmService
+				);
+				fields.forEach(({ message, key }, idx) => {
+					message[key] = translated[idx];
+				});
+			} catch (e) {
+				this.logger.error(`[sendReturnMessages] Translation error`, e);
 			}
 		}
 
@@ -1942,14 +1938,6 @@ class WhatsAppBotGo {
 
 			const contentToSend = message.content;
 			const options = { ...(message.options ?? {}) }; // Clone options
-			const gameReceipt = GameReceiptDelivery.meta(options);
-			if (gameReceipt && !GameReceiptDelivery.canSend(options, message.chatId)) {
-				results.push({
-					error: new Error("GAME_RECEIPT_SCOPE_INVALID"),
-					gameReceiptState: "unknown"
-				});
-				continue;
-			}
 			if (message.poll) {
 				options.poll = message.poll;
 			}
@@ -1964,7 +1952,7 @@ class WhatsAppBotGo {
 				try {
 					result = await this.sendMessage(message.chatId, contentToSend, options);
 				} catch (firstSendErr) {
-					if (gameReceipt || !isTransientSendError(firstSendErr)) throw firstSendErr;
+					if (!isTransientSendError(firstSendErr)) throw firstSendErr;
 					// Um retry curto antes de marcar como falha: evita estornar roll
 					// (ou perder a resposta) por oscilação momentânea de rede.
 					this.logger.warn(
@@ -1986,22 +1974,7 @@ class WhatsAppBotGo {
 						skipDedup: true
 					});
 				}
-				if (gameReceipt) {
-					const providerRef = GameReceiptDelivery.acceptance(result, message.chatId);
-					if (!providerRef) {
-						results.push({
-							error: new Error("GAME_RECEIPT_ACCEPTANCE_UNKNOWN"),
-							gameReceiptState: "unknown"
-						});
-						continue;
-					}
-					results.push({
-						...result,
-						gameReceiptState: "accepted",
-						receiptId: gameReceipt.receiptId,
-						providerRef
-					});
-				} else results.push(result);
+				results.push(result);
 				if (wantsVcard) {
 					pvVcardChats.set(message.chatId, options);
 				}
@@ -2183,13 +2156,6 @@ class WhatsAppBotGo {
 					}
 				}
 			} catch (sendError) {
-				if (gameReceipt) {
-					results.push({
-						error: new Error("GAME_RECEIPT_ACCEPTANCE_UNKNOWN"),
-						gameReceiptState: "unknown"
-					});
-					continue;
-				}
 				if (PvSafetyService.isColdBlockedError(sendError)) {
 					// Envio frio no PV bloqueado: registra como não entregue sem tratar como falha do bot
 					results.push({
@@ -3982,8 +3948,7 @@ class WhatsAppBotGo {
 				contentFingerprint = `other:${String(content)}`;
 			}
 
-			const gameReceipt = GameReceiptDelivery.meta(options);
-			const rawKey = `${this.id}|${chatId}|${quotedMsgId}|${asSticker}|${caption}|${contentFingerprint}${gameReceipt ? `|receipt:${gameReceipt.receiptId}` : ""}`;
+			const rawKey = `${this.id}|${chatId}|${quotedMsgId}|${asSticker}|${caption}|${contentFingerprint}`;
 			return createHash("sha256").update(rawKey).digest("hex");
 		} catch (err) {
 			this.logger.debug(`[${this.id}] Erro ao calcular checksum de envio: ${err.message}`);
@@ -4285,7 +4250,7 @@ class WhatsAppBotGo {
 					}
 				}
 			} else if (typeof content === "string") {
-				if (!GameReceiptDelivery.meta(options) && this.validURL(content)) {
+				if (this.validURL(content)) {
 					// Facilidade pra enviar mídia
 					endpoint = "/send/media";
 					payload.url = content;

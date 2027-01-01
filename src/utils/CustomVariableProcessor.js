@@ -4,7 +4,6 @@ const axios = require("axios").default;
 const { processFileVariable } = require("../functions/FileManager");
 const ProfilePictureHelper = require("./ProfilePictureHelper");
 const telemetry = require("../telemetry");
-const ReceiptSticker = require("./ReceiptSticker");
 const {
 	DEFAULT_TIMEOUT_MS,
 	MAX_API_BODY_BYTES,
@@ -260,7 +259,6 @@ class CustomVariableProcessor {
 				messageVariables,
 				apiMediaSlot
 			);
-			if (ReceiptSticker.isResult(processedText)) return processedText;
 			if (typeof processedText === "string" && processedText.includes("{img-")) {
 				processedText = await this.processImageUrlVariable(
 					processedText,
@@ -1428,17 +1426,6 @@ class CustomVariableProcessor {
 			// Encontra todas as variáveis de solicitação de API
 			const matches = Array.from(text.matchAll(apiRegex));
 			if (matches.length === 0) return text;
-			const receiptMode = matches.some(
-				(m) => m[3].split("\n").slice(1).join("\n").trim() === ReceiptSticker.SELECTOR
-			);
-			if (
-				receiptMode &&
-				(matches.length !== 1 ||
-					matches[0][0] !== text.trim() ||
-					matches[0][1] !== "POST" ||
-					matches[0][2] !== "JSON")
-			)
-				return ReceiptSticker.unavailable();
 			messageVariables ??= await this.getMessageVariables(text, context);
 
 			this.logger.debug(`Encontradas ${matches.length} variáveis de API para processar`);
@@ -1493,15 +1480,6 @@ class CustomVariableProcessor {
 					const { requestMethod, requestUrl, requestData, requestHeaders } =
 						this.buildApiRequestParams(method, url, headers);
 
-					if (receiptMode) {
-						return await ReceiptSticker.run({
-							context,
-							params: { requestMethod, requestUrl, requestData, requestHeaders },
-							configJson: process.env.RAVENA_RECEIPT_STICKER_RULES,
-							safeRequest: safeAxiosRequest,
-							storage: require("../services/StorageService")
-						});
-					}
 					if (API_MEDIA_KIND[responseType] && !template) {
 						// Endpoint retorna bytes de mídia diretamente (ou URL em text/plain)
 						if (!mediaSlot.media) {

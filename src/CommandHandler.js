@@ -15,7 +15,6 @@ const AdminAuditService = require("./services/AdminAuditService");
 const ProfilePictureHelper = require("./utils/ProfilePictureHelper");
 const PhoneUtils = require("./utils/PhoneUtils");
 const storageService = require("./services/StorageService");
-const ReceiptSticker = require("./utils/ReceiptSticker");
 const { clampInteractCooldown } = require("./utils/interactCooldown");
 const {
 	CommandLimitTracker,
@@ -2592,18 +2591,6 @@ class CommandHandler {
 				embeddingDepth: cmdOptions.embeddingDepth ?? 0
 			};
 			const processedResponse = await this.variableProcessor.process(responseText, context);
-			if (ReceiptSticker.isResult(processedResponse)) {
-				if (processedResponse.suppress) return null;
-				return new ReturnMessage({
-					chatId: message.group ?? message.author,
-					content: processedResponse.content,
-					options: {
-						quotedMessageId: command.reply ? message.origin?.id?._serialized : undefined,
-						goReply: message.origin,
-						...processedResponse.options
-					}
-				});
-			}
 
 			this.logger.debug(
 				`Processando resposta: '${processedResponse}', options ${JSON.stringify(options)}`
