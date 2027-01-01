@@ -16,6 +16,7 @@ const PUBLIC_USER = {
 	haremPrivate: false,
 	kakera: 5000,
 	collectionPoints: 420,
+	totalCharacters: 15,
 	totalMarriages: 10,
 	totalKeys: 25,
 	commonCount: 2,
@@ -33,6 +34,7 @@ const PRIVATE_USER = {
 	haremPrivate: true,
 	kakera: 3200,
 	collectionPoints: 300,
+	totalCharacters: 9,
 	totalMarriages: 8,
 	totalKeys: 12,
 	commonCount: 1,
@@ -49,6 +51,7 @@ const NO_PUBLIC_ID_USER = {
 	haremPrivate: false,
 	kakera: 100,
 	collectionPoints: 50,
+	totalCharacters: 3,
 	totalMarriages: 3,
 	totalKeys: 4,
 	commonCount: 1,
@@ -124,6 +127,7 @@ async function runTests() {
 	// ── verRanking com mock da API ──
 	const origGet = WaifuCommands.api.get;
 	const earnedCalls = [];
+	const haremCalls = [];
 	let earnedEmpty = false;
 	WaifuCommands.api.get = async (url, options) => {
 		if (url.includes("/leaderboard/zinthos-earned")) {
@@ -152,6 +156,7 @@ async function runTests() {
 			};
 		}
 		if (url.includes("/leaderboard/harem")) {
+			haremCalls.push({ url, params: options?.params });
 			return {
 				data: {
 					success: true,
@@ -186,6 +191,34 @@ async function runTests() {
 		assert.ok(Array.isArray(casRes) || casRes.content, "cenário A retorna ReturnMessage");
 		assertLinkShape(Array.isArray(casRes) ? casRes[0].content : casRes.content, "cenário A");
 		console.log("✓ Cenário A (casamentos): 🔗 público, 🔒 privado, sem publicId sem link");
+
+		// Cenário A2 — maiores-harem: sort=count, linha só com quantidade (míticos incluídos)
+		const mhRes = await WaifuCommands.verRanking(bot, rankMsg, ["maiores-harem"], null);
+		const mhContent = Array.isArray(mhRes) ? mhRes[0].content : mhRes.content;
+		assert.deepStrictEqual(haremCalls[1].params, { limit: 10, sort: "count" });
+		assert.ok(mhContent.includes("*Maiores Haréns*"), "maiores-harem: cabeçalho");
+		assert.ok(mhContent.includes("*15 personagens*"), "maiores-harem: totalCharacters, não pontos");
+		assert.ok(!mhContent.includes("420 pts"), "maiores-harem: sem pontos na linha");
+		console.log("✓ Cenário A2 (maiores-harem): sort=count, só quantidade");
+
+		// Cenário A3 — harem-pontos: sort=points, linha só com pontos
+		const hpRes = await WaifuCommands.verRanking(bot, rankMsg, ["harem-pontos"], null);
+		const hpContent = Array.isArray(hpRes) ? hpRes[0].content : hpRes.content;
+		assert.deepStrictEqual(haremCalls[2].params, { limit: 10, sort: "points" });
+		assert.ok(hpContent.includes("*Haréns mais Valiosos*"), "harem-pontos: cabeçalho");
+		assert.ok(hpContent.includes("*420 pts*"), "harem-pontos: pontos na linha");
+		assert.ok(!hpContent.includes("15 personagens"), "harem-pontos: sem quantidade na linha");
+		console.log("✓ Cenário A3 (harem-pontos): sort=points, só pontos");
+
+		// Cenário A4 — casamentos continua como pontos (compatibilidade)
+		const casCompat = await WaifuCommands.verRanking(bot, rankMsg, ["casamentos"], null);
+		assert.deepStrictEqual(haremCalls[3].params, { limit: 10, sort: "points" });
+		assert.ok(
+			(Array.isArray(casCompat) ? casCompat[0].content : casCompat.content).includes(
+				"*Haréns mais Valiosos*"
+			)
+		);
+		console.log("✓ Cenário A4 (casamentos): compatível com sort=points");
 
 		// Cenário B — zinthos
 		const zinRes = await WaifuCommands.verRanking(bot, rankMsg, ["zinthos"], null);
